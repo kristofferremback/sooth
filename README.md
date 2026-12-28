@@ -83,8 +83,8 @@ them.
 
 ## Android
 
-A bubble floats over every app. Tap it, talk, and the text lands in the field you are in. It works without the app being
-open: the bubble, recording and typing are Kotlin, and React Native only draws the app's own screens.
+Tap a text field in any app and a bubble appears with the keyboard. Tap it, talk, and the text lands in the field. It works
+without the app being open: the bubble, recording and typing are Kotlin, and React Native only draws the app's own screens.
 
 You need JDK 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`). From `apps/android/android`:
 

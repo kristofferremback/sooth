@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
+import build.seer.sooth.screen.isForWords
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -46,7 +47,7 @@ class BubbleService : AccessibilityService() {
     override fun onCreateInputMethod(): InputMethod = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
-            dictation?.bubble?.fieldFocused(currentInputConnection != null)
+            dictation?.bubble?.fieldFocused(currentInputConnection != null && attribute.isForWords())
         }
 
         override fun onFinishInput() {

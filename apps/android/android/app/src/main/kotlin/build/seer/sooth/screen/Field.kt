@@ -19,6 +19,11 @@ fun EditorInfo.isPassword(): Boolean {
     }
 }
 
+/** Whether someone would dictate into it, rather than fill in a number, a date, an address or a password. */
+fun EditorInfo.isForWords(): Boolean =
+    inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !isPassword() &&
+        inputType and InputType.TYPE_MASK_VARIATION != InputType.TYPE_TEXT_VARIATION_URI
+
 /** Password fields give their text in the clear, so a field that doesn't say what it is may not be read either. */
 fun EditorInfo?.isReadable(): Boolean =
     this != null && inputType and InputType.TYPE_MASK_CLASS != 0 && !isPassword()

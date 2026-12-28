@@ -112,9 +112,8 @@ export class Phone {
   }
 
   async tap(target: "stone" | "cross" | "tick"): Promise<void> {
-    const at = (await this.look()).targets[target]
-    if (!at) throw new Error(`There is no ${target} to tap`)
-    await this.shell(`input tap ${at[0]} ${at[1]}`)
+    const { targets } = await this.until((inside) => !!inside.targets[target], `a ${target} to tap`)
+    await this.shell(`input tap ${targets[target]!.join(" ")}`)
   }
 
   /** Another app that is still opening may cover it at first, for which `am start -W` waits forever. */
@@ -242,7 +241,7 @@ export class Phone {
   }
 
   /** Another app, with a field that has the focus and `text` in it. */
-  async openField(kind: "text" | "password" | "none", text = ""): Promise<void> {
+  async openField(kind: "text" | "password" | "number" | "address" | "none", text = ""): Promise<void> {
     await this.adb("logcat", "-c")
     await this.shell(`am start -S -W -n ${FIELDS}/.FieldsActivity --es field ${kind} --es text ${quote(text)}`)
     if (kind === "none") return
@@ -251,6 +250,11 @@ export class Phone {
       if (/mInputShown=true/.test(input) && input.includes(`packageName=${FIELDS}`)) return void (await Bun.sleep(300))
     }
     throw new Error("The keyboard didn't open")
+  }
+
+  /** The field keeps the focus. */
+  closeKeyboard(): Promise<string> {
+    return this.shell("input keyevent KEYCODE_BACK")
   }
 
   /** What the field holds since something was last typed there, or null when nothing was. */

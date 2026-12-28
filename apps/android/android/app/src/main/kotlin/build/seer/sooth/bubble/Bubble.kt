@@ -32,7 +32,9 @@ private const val ROOM_DP = 112f
 
 /** Android shows what was copied in the lower left. A notice about it stays above that. */
 private const val CLIPBOARD_PREVIEW_DP = 150f
-private const val RESTING_ALPHA = 0.6f
+
+/** The focus often leaves one field a moment before it is in the next. */
+private const val LEAVE_AFTER_MS = 150L
 
 sealed interface BubbleState {
     data object Rest : BubbleState
@@ -69,6 +71,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private var panel: Panel? = null
     private var sliding: ValueAnimator? = null
     private var added = false
+    private var leaving = false
 
     var state: BubbleState = BubbleState.Rest
         private set
@@ -77,6 +80,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private var keyboardTop: Int? = null
     private var fieldFocused = false
     private var hidden = false
+
+    /** At rest it is only there for someone who types: with a field for words in use and the keyboard open. */
+    private val wanted: Boolean
+        get() = state !is BubbleState.Rest || !hidden && fieldFocused && keyboardTop != null
 
     fun show(next: BubbleState) {
         val old = state
@@ -91,11 +98,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         }
         closePanel()
         describe()
-        announce(old)
         openPanel()
         update()
         place()
-        fade()
+        // Only a stone that is on the screen can say something.
+        announce(old)
     }
 
     private fun update() {
@@ -118,7 +125,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     fun fieldFocused(focused: Boolean) {
         if (fieldFocused == focused) return
         fieldFocused = focused
-        fade()
+        place()
     }
 
     fun keyboard(top: Int?) {
@@ -152,16 +159,18 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     fun remove() {
         sliding?.cancel()
+        stone.animate().cancel()
         panel?.let(windows::removeViewImmediate)
         panel = null
         if (added) windows.removeViewImmediate(stone)
         added = false
+        leaving = false
     }
 
     /** For tests: the middle of each thing that can be tapped now. */
     fun targets(): Map<String, Pair<Int, Int>> {
         val views = mutableMapOf<String, View>()
-        if (added) views["stone"] = stone
+        if (added && !leaving) views["stone"] = stone
         (panel as? LivePanel)?.let { views += mapOf("cross" to it.cross, "tick" to it.tick) }
         return views.mapValues { (_, view) ->
             val at = IntArray(2).also(view::getLocationOnScreen)
@@ -170,7 +179,6 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun createStone() = Stone(context, look).apply {
-        alpha = if (state is BubbleState.Rest && !fieldFocused) RESTING_ALPHA else 1f
         setOnClickListener { actions.tapStone() }
         setOnTouchListener(Drag())
         accessibilityDelegate = AsButton
@@ -217,11 +225,6 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     @Suppress("DEPRECATION")
     private fun say(words: CharSequence?) {
         if (words != null) stone.announceForAccessibility(words)
-    }
-
-    private fun fade() {
-        val target = if (state is BubbleState.Rest && !fieldFocused) RESTING_ALPHA else 1f
-        stone.animate().alpha(target).setDuration(MORPH_MS).setInterpolator(MORPH).start()
     }
 
     private fun openPanel() {
@@ -273,7 +276,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun place() {
-        if (hidden && state is BubbleState.Rest) return remove()
+        if (!wanted) return leave()
         val free = free()
         val spot = settings.spot(landscape())
         val x = if (spot.right) free.right - stoneAt.width else free.left
@@ -286,15 +289,34 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             whole.roundToInt().coerceIn(free.top, maxOf(free.top, free.bottom - stoneAt.height))
         }
         if (added) slideTo(x, y) else addStone(x, y)
+        stay()
         placePanel(free, spot.right, x, y)
     }
 
     private fun addStone(x: Int, y: Int) {
         stoneAt.x = x
         stoneAt.y = y
+        stone.alpha = 0f
         windows.addView(stone, stoneAt)
         added = true
+        fade(1f)
     }
+
+    private fun leave() {
+        if (!added || leaving) return
+        leaving = true
+        fade(0f).setStartDelay(LEAVE_AFTER_MS).withEndAction(::remove)
+    }
+
+    private fun stay() {
+        if (!leaving) return
+        leaving = false
+        fade(1f)
+    }
+
+    /** Takes the place of the fade before it, and of what was to happen after that. */
+    private fun fade(alpha: Float) = stone.animate().alpha(alpha).setStartDelay(0).withEndAction(null)
+        .setDuration(MORPH_MS).setInterpolator(MORPH)
 
     private fun placePanel(free: Rect, stoneOnRight: Boolean, stoneX: Int, stoneY: Int) {
         val panel = panel ?: return

@@ -14,7 +14,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** `field` is `text`, `password` or `none`, and `text` is already in it. Every change is logged for the tests. */
+/**
+ * `field` is `text`, `password`, `number`, `address` or `none`, and `text` is already in it. Every change is logged for
+ * the tests.
+ */
 class FieldsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,9 +38,11 @@ class FieldsActivity : Activity() {
         column.addView(label)
         if (kind == "none") return
         val field = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or when (kind) {
-                "password" -> InputType.TYPE_TEXT_VARIATION_PASSWORD
-                else -> InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            inputType = when (kind) {
+                "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                "address" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                "number" -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             }
             setText(intent.getStringExtra("text").orEmpty())
             setSelection(length())
