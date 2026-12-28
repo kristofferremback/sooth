@@ -1,6 +1,6 @@
 import { ApiRequestError } from "@sooth/client"
 import type { DeviceRequest } from "@sooth/protocol"
-import { useState, type SubmitEvent } from "react"
+import { useEffect, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { Mark } from "./mark"
 import { Link, navigate, useLocation } from "./router"
@@ -9,7 +9,15 @@ import { explain, Failure, Field, Loading, Screen, useBusy, useLoad } from "./ui
 
 export function DeviceApproval() {
   const code = useLocation().searchParams.get("code")
-  return code ? <Request key={code} code={code} /> : <EnterCode />
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  if (answer && (!code || code === answer.code)) return <Answered {...answer} />
+  return code ? <Request key={code} code={code} answered={setAnswer} /> : <EnterCode />
+}
+
+interface Answer {
+  code: string
+  request: DeviceRequest
+  allowed: boolean
 }
 
 function EnterCode({ missing = false }: { missing?: boolean }) {
@@ -45,15 +53,15 @@ function EnterCode({ missing = false }: { missing?: boolean }) {
   )
 }
 
-function Request({ code }: { code: string }) {
+function Request({ code, answered }: { code: string; answered(answer: Answer): void }) {
   const { api, me } = useAccount()
-  const [answer, setAnswer] = useState<"allowed" | "denied" | "missing" | null>(null)
+  const [missing, setMissing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
   const { data: request, error, reload } = useLoad(() => api.deviceRequest(code))
 
   const isMissing = (error: unknown) => error instanceof ApiRequestError && error.status === 404
-  if (answer === "missing" || isMissing(error)) return <EnterCode missing />
+  if (missing || isMissing(error)) return <EnterCode missing />
   if (error) {
     return (
       <Screen title="Connect a device">
@@ -64,25 +72,28 @@ function Request({ code }: { code: string }) {
     )
   }
   if (!request) return <Loading />
-  if (answer) return <Answered request={request} allowed={answer === "allowed"} />
 
   const respond = (allow: boolean) =>
     run(async () => {
       try {
         await api.answerDevice(code, allow)
-        setAnswer(allow ? "allowed" : "denied")
+        answered({ code, request, allowed: allow })
       } catch (error) {
-        if (isMissing(error)) setAnswer("missing")
+        if (isMissing(error)) setMissing(true)
         else setProblem(explain(error))
       }
     })
   return (
-    <Screen title={`Let “${request.name}” use Sooth?`}>
+    <Screen title="Let a device use Sooth?">
       <div className="inset">
+        <p className="name">
+          It says its name is <bdi>“{request.name}”</bdi>.
+        </p>
         <p>
           It will act as {me.email}. Only allow it if your {DEVICE_KINDS[request.kind]} shows this code:
         </p>
         <p className="key">{request.userCode}</p>
+        <p className="warning">If you didn’t start this, press Deny.</p>
         <div className="tools">
           <button className="primary" disabled={busy} onClick={() => respond(true)}>
             Allow
@@ -99,12 +110,16 @@ function Request({ code }: { code: string }) {
   )
 }
 
-function Answered({ request, allowed }: { request: DeviceRequest; allowed: boolean }) {
+function Answered({ request, allowed }: Answer) {
   const { me } = useAccount()
+  // The code is used up, so reloading the page must not ask about it again.
+  useEffect(() => navigate("/device", { replace: true }), [])
   if (!allowed) {
     return (
       <Screen title="Not let in">
-        <p className="inset">“{request.name}” can’t use your account. You can close this page.</p>
+        <p className="inset">
+          <bdi>“{request.name}”</bdi> can’t use your account. You can close this page.
+        </p>
       </Screen>
     )
   }
@@ -117,7 +132,9 @@ function Answered({ request, allowed }: { request: DeviceRequest; allowed: boole
         </div>
       }
     >
-      <p className="inset">“{request.name}” is connected.</p>
+      <p className="inset">
+        <bdi>“{request.name}”</bdi> is connected.
+      </p>
       {!me.publicKey && (
         <>
           <p className="inset">Before you can record, you need a recovery key.</p>

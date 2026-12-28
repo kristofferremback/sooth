@@ -1,3 +1,4 @@
+import { normalizeRecoveryKey, RECOVERY_KEY_LENGTH } from "@sooth/crypto"
 import { CliError } from "./command"
 
 const color = (code: number) => (text: string) =>
@@ -36,20 +37,27 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 }
 
-export async function askHidden(question: string): Promise<string> {
+/** Reads on over line breaks until the key is complete, because a key may be copied as several lines. */
+export async function askRecoveryKey(): Promise<string> {
   const { stdin, stderr } = process
-  stderr.write(question)
+  stderr.write("Recovery key (hidden): ")
   stdin.setRawMode(true)
   stdin.setEncoding("utf8")
   const answer = Promise.withResolvers<string>()
   let typed = ""
   const read = (chunk: string) => {
     for (const char of chunk) {
-      if (char === "\r" || char === "\n" || char === "\x04") return answer.resolve(typed)
+      if (char === "\x04") return answer.resolve(typed)
       if (char === "\x03") return answer.reject(new CliError("Cancelled.", "cancelled"))
-      if (char === "\x7f" || char === "\b") typed = typed.slice(0, -1)
+      if (char === "\r" || char === "\n") {
+        const { length } = normalizeRecoveryKey(typed)
+        if (!length || length >= RECOVERY_KEY_LENGTH) return answer.resolve(typed)
+      } else if (char === "\x7f" || char === "\b") typed = typed.slice(0, -1)
       else typed += char
     }
+    if (!/[\r\n]$/.test(chunk)) return
+    const { length } = normalizeRecoveryKey(typed)
+    stderr.write(`\n${length} of ${RECOVERY_KEY_LENGTH} characters so far. Add the rest, or press Ctrl-C to stop: `)
   }
   stdin.on("data", read)
   try {

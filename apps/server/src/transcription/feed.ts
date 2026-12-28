@@ -5,32 +5,35 @@ import type { Upstream } from "./index"
 import type { RealtimeSession } from "./session"
 
 const CHUNK_BYTES = FRAME_MS * BYTES_PER_MS
-const REWIND_BYTES = 500 * BYTES_PER_MS
+const BYTES_PER_SAMPLE = 2
 /** Lets a frame that arrives a little early through, without letting a backlog exceed the provider's speed. */
 const FEED_AHEAD_MS = 200
+/** How much real time a provider's answer may take, for finals that don't say what they cover. */
+const UNKNOWN_LAG_MS = 1_000
 
-export interface StretchEvents {
-  /** There are new finals, another partial, or the stretch is done. */
-  changed(stretch: Stretch, isFinal: boolean): void
+export interface FeedEvents {
+  partial(text: string): void
+  final(text: string): void
+  /** Everything up to `finishAt` has been transcribed. */
+  done(): void
   unavailable(): void
 }
 
 /**
- * A stretch of a take, from `start` until `finishAt`, transcribed by one provider session at a time.
- * It feeds the audio, and replaces a failed session with one that starts just before the last final.
+ * Feeds a take's audio to one provider session at a time. A session that failed or got old is dropped, and the next one
+ * starts exactly where the audio covered by finals ends.
  */
-export class Stretch {
-  readonly finals: string[] = []
-  partial = ""
-  done = false
+export class Feed {
   /** The next byte to send. */
-  sent: number
-  end: number | null = null
+  private sent = 0
+  /** Where the audio covered by finals ends. */
+  private covered = 0
+  private end: number | null = null
+  private partial = ""
   private session: RealtimeSession | null = null
   private open = false
   private flushing = false
   private closed = false
-  private resumeFrom: number
   private failures = 0
   /** How much audio there was when the last session failed. */
   private lengthAtFailure = -1
@@ -39,25 +42,17 @@ export class Stretch {
   private timer: Timer | null = null
 
   constructor(
-    private readonly start: number,
     private readonly audio: PcmBuffer,
     private readonly upstream: Upstream,
     private readonly timing: Timing,
-    private readonly events: StretchEvents,
+    private readonly events: FeedEvents,
   ) {
-    this.sent = start
-    this.resumeFrom = start
     this.pump()
-  }
-
-  get rotationDue(): boolean {
-    const { session, flushing, timing } = this
-    return session !== null && !flushing && this.sent !== this.end && session.ageMs >= timing.rotateMs
   }
 
   finishAt(end: number): void {
     this.end = end
-    if (end === this.start) this.complete()
+    if (end === 0) this.complete()
     else this.pump()
   }
 
@@ -103,8 +98,11 @@ export class Stretch {
     }, ms)
   }
 
+  /** Starts a session at `covered`, in place of the one there may be. */
   private connect(): void {
-    this.sent = this.resumeFrom
+    this.session?.close()
+    const start = this.covered
+    this.sent = start
     this.paidUntil = 0
     this.open = false
     this.flushing = false
@@ -113,22 +111,33 @@ export class Stretch {
         this.open = true
         this.pump()
       },
-      delta: (text, isFinal) => this.receive(text, isFinal),
+      partial: (text) => this.show(text),
+      final: (text, endMs) => this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs)),
       failed: () => this.retry(),
       ended: () => this.complete(),
     })
   }
 
-  private receive(text: string, isFinal: boolean): void {
-    if (isFinal) {
-      this.partial = ""
-      if (text) this.finals.push(text)
+  private show(text: string): void {
+    this.partial = text
+    this.events.partial(text)
+  }
+
+  private settle(text: string, end?: number): void {
+    // Repeating a word is better than losing one.
+    const covered = end ?? this.sent - toBytes(UNKNOWN_LAG_MS * this.upstream.maxSpeed)
+    if (covered > this.covered) {
+      // The last chunk is filled up with silence, so a final can cover more than there is.
+      this.covered = Math.min(covered, this.sent)
       this.failures = 0
-      this.resumeFrom = Math.max(this.start, this.sent - REWIND_BYTES)
-    } else {
-      this.partial = text
     }
-    this.events.changed(this, isFinal)
+    if (text) {
+      this.partial = ""
+      this.events.final(text)
+    } else {
+      this.show("")
+    }
+    if (!this.flushing && this.session!.ageMs >= this.timing.rotateMs) this.connect()
   }
 
   private retry(): void {
@@ -147,10 +156,10 @@ export class Stretch {
 
   private complete(): void {
     // Words the provider heard but never settled are still the user's words.
-    if (this.partial) this.finals.push(this.partial)
-    this.partial = ""
-    this.done = true
+    if (this.partial) this.events.final(this.partial)
     this.close()
-    this.events.changed(this, true)
+    this.events.done()
   }
 }
+
+const toBytes = (ms: number) => Math.round((ms * BYTES_PER_MS) / BYTES_PER_SAMPLE) * BYTES_PER_SAMPLE

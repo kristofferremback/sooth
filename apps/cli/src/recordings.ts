@@ -7,6 +7,9 @@ import { formatDuration, formatTime, progress } from "./terminal"
 
 const DEFAULT_LIMIT = 20
 
+/** What `list` and `search` give for a recording that can't be opened. */
+type Unopened = Omit<RecordingSummary, "payload"> & { error: { code: string; message: string } }
+
 export const list = command({
   usage: "list [--limit N]",
   summary: `List your recordings, newest first (${DEFAULT_LIMIT} unless you say otherwise).`,
@@ -16,13 +19,13 @@ export const list = command({
     const limit = Number(values.limit ?? DEFAULT_LIMIT)
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError("--limit must be a whole number above 0.")
     const session = await requireKey()
-    const recordings: OpenedRecording[] = []
+    const recordings: (OpenedRecording | Unopened)[] = []
     for await (const sealed of session.api.recordings(Math.min(limit, 200))) {
-      recordings.push(await openSealed(session, sealed))
+      recordings.push(await openIfPossible(session, sealed))
       if (recordings.length === limit) break
     }
     if (!recordings.length) progress("No recordings yet.")
-    for (const recording of recordings) print(formatRow(recording, recording.text))
+    for (const recording of recordings) print(formatRow(recording))
     return { json: { recordings } }
   },
 })
@@ -35,15 +38,20 @@ export const search = command({
   async run({ args: [text], print }) {
     if (!text!.trim()) throw new UsageError("Say what to search for.")
     const session = await requireKey()
-    const recordings: OpenedRecording[] = []
+    const recordings: (OpenedRecording | Unopened)[] = []
     for await (const sealed of session.api.recordings()) {
-      const recording = await openSealed(session, sealed)
+      const recording = await openIfPossible(session, sealed)
+      if ("error" in recording) {
+        recordings.push(recording)
+        print(formatRow(recording))
+        continue
+      }
       const match = findInRecording(recording, text!)
       if (!match) continue
       recordings.push(recording)
       print(formatRow(recording, match.at > 30 ? `...${match.text.slice(match.at - 27)}` : match.text))
     }
-    if (!recordings.length) progress("Nothing found.")
+    if (recordings.every((recording) => "error" in recording)) progress("Nothing found.")
     return { json: { recordings } }
   },
 })
@@ -110,11 +118,25 @@ export async function openSealed(
   })
 }
 
+/** One damaged recording must not hide the others. */
+async function openIfPossible(session: UnlockedSession, sealed: RecordingSummary): Promise<OpenedRecording | Unopened> {
+  try {
+    return await openSealed(session, sealed)
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error
+    const { payload: _, ...summary } = sealed
+    return { ...summary, error: { code: error.code, message: error.message } }
+  }
+}
+
 export async function openAudio({ api, privateKey, userId }: UnlockedSession, id: string): Promise<Uint8Array> {
   return fetchAudio(api, privateKey, userId, id)
 }
 
-function formatRow({ id, createdAt, durationMs }: RecordingSummary | OpenedRecording, text: string): string {
+function formatRow(recording: OpenedRecording | Unopened, found?: string): string {
+  const { id, createdAt, durationMs } = recording
+  const unopened = "Can't be opened with your recovery key. It may be damaged."
+  const text = found ?? ("error" in recording ? unopened : recording.text)
   const details = `${id.slice(5, 13)}  ${formatTime(createdAt)}  ${formatDuration(durationMs).padStart(5)}  `
   const room = Math.max((process.stdout.columns || 120) - details.length, 20)
   const line = text.replace(/\s+/g, " ")

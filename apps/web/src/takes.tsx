@@ -24,6 +24,12 @@ function useReturn(returned: () => void) {
   })
 }
 
+/** Newest first, like the server's pages. A take can be saved after a later one, so new ones go anywhere. */
+function merge(takes: Take[], added: Take[]): Take[] {
+  const byId = new Map([...takes, ...added].map((take) => [take.id, take]))
+  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
+}
+
 function useTakes(privateKey: CryptoKey) {
   const { api, me } = useAccount()
   const [takes, setTakes] = useState<Take[]>([])
@@ -38,13 +44,16 @@ function useTakes(privateKey: CryptoKey) {
   }
   const loadNew = async () => {
     const known = new Set(takes.map(({ id }) => id))
-    const added: Take[] = []
-    for await (const sealed of api.recordings(PAGE_SIZE)) {
-      if (known.has(sealed.id)) break
-      added.push(await openTake(sealed))
-    }
-    // Two returns in a row can find the same ones.
-    setTakes((takes) => [...added.filter(({ id }) => !takes.some((take) => take.id === id)), ...takes])
+    let before: string | null = null
+    let added: RecordingSummary[]
+    do {
+      const page = await api.recordingPage(PAGE_SIZE, before)
+      added = page.recordings.filter(({ id }) => !known.has(id))
+      const opened = await Promise.all(added.map(openTake))
+      setTakes((takes) => merge(takes, opened))
+      // A page with nothing known on it means that there may be more new ones after it.
+      before = added.length === page.recordings.length ? page.next : null
+    } while (before)
   }
   useReturn(() => {
     // Nobody asked for this, so when it fails the list stays as it is until the next return.
@@ -60,7 +69,7 @@ function useTakes(privateKey: CryptoKey) {
       try {
         const page = await api.recordingPage(PAGE_SIZE, next)
         const opened = await Promise.all(page.recordings.map(openTake))
-        setTakes((takes) => [...takes, ...opened])
+        setTakes((takes) => merge(takes, opened))
         setNext(page.next)
         setStatus(page.next ? "more" : "all")
       } catch (error) {
@@ -89,20 +98,6 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
   const found = query ? takes.filter(({ opened }) => opened && findInRecording(opened, query)) : takes
   const newest = query ? undefined : found[0]
   const older = newest ? found.slice(1) : found
-  const view = (take: Take, isNewest = false) => (
-    <TakeView
-      key={take.id}
-      take={take}
-      privateKey={privateKey}
-      query={query}
-      newest={isNewest}
-      remove={async () => {
-        await remove(take.id)
-        say({ text: "Deleted" })
-        search.current?.focus({ preventScroll: true })
-      }}
-    />
-  )
 
   if (status === "all" && !takes.length) return <NoTakes />
   return (
@@ -120,16 +115,34 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
       />
       {query && (
         <p className="inset quiet" role="status">
-          {summarize(found.length, takes.length, status === "all")}
+          {summarize(found.length, takes.length, status)}
         </p>
       )}
-      {newest && view(newest, true)}
-      {[...Map.groupBy(older, (take) => day(take.createdAt))].map(([day, takes]) => (
-        <section key={day} aria-label={day}>
-          <h2 className="inset">{day}</h2>
-          {takes.map((take) => view(take))}
-        </section>
-      ))}
+      {/* One flat list, so that a take plays on when a newer one takes its place at the top. */}
+      {found.flatMap((take, i) => {
+        const at = newest ? i - 1 : i
+        const name = day(take.createdAt)
+        const startsDay = at === 0 || (at > 0 && day(older[at - 1]!.createdAt) !== name)
+        return [
+          startsDay && (
+            <h2 key={name} className="day inset">
+              {name}
+            </h2>
+          ),
+          <TakeView
+            key={take.id}
+            take={take}
+            privateKey={privateKey}
+            query={query}
+            newest={take === newest}
+            remove={async () => {
+              await remove(take.id)
+              say({ text: "Deleted" })
+              search.current?.focus({ preventScroll: true })
+            }}
+          />,
+        ]
+      })}
       {status === "loading" && <Loading />}
       {status === "failed" && (
         <div className="inset">
@@ -141,9 +154,10 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
   )
 }
 
-function summarize(found: number, searched: number, done: boolean): string {
+function summarize(found: number, searched: number, status: ReturnType<typeof useTakes>["status"]): string {
   const takes = (n: number) => `${n} ${n === 1 ? "take" : "takes"}`
-  if (!done) return `${takes(found)} found. Still searching, ${searched} so far.`
+  if (status === "failed") return `${takes(found)} found in the ${searched} searched so far.`
+  if (status !== "all") return `${takes(found)} found. Still searching, ${searched} so far.`
   return found ? `${takes(found)} found` : "Nothing found. Try fewer or other words."
 }
 

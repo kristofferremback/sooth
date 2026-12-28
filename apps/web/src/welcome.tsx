@@ -50,12 +50,12 @@ export function Welcome({ expired }: { expired: boolean }) {
   )
 }
 
-export function SignInFailed({ code, message }: { code: string; message: string }) {
+export function SignInFailed({ code, message, next }: { code: string; message: string; next: string }) {
   const refused = code === "not_invited"
   return (
     <Screen title={refused ? "You’re not invited yet" : "Signing in didn’t work"}>
       <p className="inset">{message}</p>
-      <SignIn next="/">{refused ? "Use another account" : "Try again"}</SignIn>
+      <SignIn next={next}>{refused ? "Use another account" : "Try again"}</SignIn>
     </Screen>
   )
 }

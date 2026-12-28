@@ -3,11 +3,13 @@ import { Database } from "bun:sqlite"
 import { join } from "node:path"
 import {
   DEFAULT_SETTINGS,
+  type ApiError,
   type Device,
   type DeviceStart,
   type Invite,
   type Me,
   type RecordingPage,
+  type Settings,
 } from "@sooth/protocol"
 import { newTakeId, OWNER, speak, TestServer, type TestUser } from "./harness"
 
@@ -62,6 +64,8 @@ test("should only redirect within the site after signing in", async () => {
   expect(await location("/device?code=ABCD-1234")).toBe("/device?code=ABCD-1234")
   expect(await location("https://evil.example/x")).toBe("/")
   expect(await location("/\\evil.example")).toBe("/")
+  expect(await location("/.//evil.example/x")).toBe("/")
+  expect(await location("/.//host//evil.example/x")).toBe("/")
 })
 
 test("should refuse a callback with another state and a tampered session", async () => {
@@ -202,6 +206,87 @@ test("should merge settings and refuse unknown ones", async () => {
     cleanupLevel: "light",
   })
   expect((await server.request("PATCH", "/api/settings", cookie, { cleanupLevel: "zebra" })).status).toBe(400)
+})
+
+test("should keep both changes when two devices change the words at once", async () => {
+  const server = new TestServer()
+  const { cookie, token } = await server.createUser()
+  const change = (credentials: string, body: object) => server.request("POST", "/api/words", credentials, body)
+  await Promise.all([change(cookie, { add: [" Anna ", "Kubernetes"] }), change(token, { add: ["Bo"], remove: ["THREA"] })])
+  const respelled = await change(token, { add: ["kubernetes"] })
+  expect(respelled.status).toBe(200)
+  const { words } = (await respelled.json()) as Settings
+  expect(words.toSorted()).toEqual(["Anna", "Bo", "kubernetes"])
+
+  const full = await change(cookie, { add: Array.from({ length: 98 }, (_, i) => `word ${i}`) })
+  expect(full.status).toBe(400)
+  expect(((await full.json()) as ApiError).error.code).toBe("too_many_words")
+  expect((await change(cookie, { add: Array.from({ length: 97 }, (_, i) => `word ${i}`) })).status).toBe(200)
+  // Room is made before it is used.
+  expect((await change(cookie, { add: ["one more"], remove: ["Bo"] })).status).toBe(200)
+  expect((await change(cookie, { add: ["x".repeat(51)] })).status).toBe(400)
+  expect((await server.request("PATCH", "/api/settings", cookie, { words: [] })).status).toBe(400)
+})
+
+test("should keep what a lost device must not do to the browser session", async () => {
+  const server = new TestServer()
+  const callback = await server.googleLogin(OWNER)
+  const cookie = callback.headers.getSetCookie()[0]!.split(";")[0]!
+  const token = await server.pairDevice(cookie)
+  const publicKey = Buffer.from(new Uint8Array(32).fill(9)).toString("base64")
+  const requests = [
+    ["PUT", "/api/me/public-key", { publicKey }, 204],
+    ["GET", "/api/invites", undefined, 200],
+    ["POST", "/api/invites", { email: "friend@example.com" }, 201],
+    ["DELETE", "/api/invites/x", undefined, 404],
+    ["GET", "/api/device/request?code=x", undefined, 404],
+    ["POST", "/api/device/approve", { userCode: "x", allow: true }, 404],
+  ] as const
+  for (const [method, path, body, status] of requests) {
+    expect((await server.request(method, path, token, body)).status).toBe(401)
+    expect((await server.request(method, path, cookie, body)).status).toBe(status)
+  }
+})
+
+test("should do nothing for a page of another account than the browser's", async () => {
+  const server = new TestServer()
+  const owner = await server.createUser()
+  await server.request("POST", "/api/invites", owner.cookie, { email: "friend@example.com" })
+  const callback = await server.googleLogin("friend@example.com")
+  const friend = callback.headers.getSetCookie()[0]!.split(";")[0]!
+  const start = (await (
+    await server.request("POST", "/api/device/start", null, { name: "Mac", kind: "mac" })
+  ).json()) as DeviceStart
+  const requests = [
+    ["PUT", "/api/me/public-key", { publicKey: Buffer.from(new Uint8Array(32).fill(9)).toString("base64") }],
+    ["POST", "/api/device/approve", { userCode: start.userCode, allow: true }],
+    ["POST", "/api/words", { add: ["zebra"] }],
+    ["GET", "/api/recordings", undefined],
+    ["POST", "/api/logout", undefined],
+  ] as const
+  for (const [method, path, body] of requests) {
+    const res = await server.request(method, path, friend, body, { "x-sooth-user": owner.id })
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as ApiError).error.code).toBe("account_changed")
+    expect(res.headers.getSetCookie()).toEqual([])
+  }
+  const me = (await (await server.request("GET", "/api/me", friend)).json()) as Me
+  expect(me).toMatchObject({ publicKey: null, settings: { words: [] } })
+  const poll = await server.request("POST", "/api/device/poll", null, { deviceCode: start.deviceCode })
+  expect(await poll.json()).toEqual({ status: "pending" })
+  // A device's token can't change under it.
+  const device = await server.request("GET", "/api/me", owner.token, undefined, { "x-sooth-user": me.id })
+  expect(device.status).toBe(200)
+})
+
+test("should refuse device names that span lines", async () => {
+  const server = new TestServer()
+  const start = async (name: string) =>
+    (await server.request("POST", "/api/device/start", null, { name, kind: "cli" })).status
+  expect(await start("Åsa’s laptop 💻")).toBe(200)
+  for (const character of ["\n", "\r", "\t", "\0", "\x1b", "\x85", "\u2028", "\u2029"]) {
+    expect(await start(`Laptop${character}Allow it`)).toBe(400)
+  }
 })
 
 test("should add security headers to every response and leave pages to the web hook", async () => {

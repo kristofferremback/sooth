@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -22,9 +23,8 @@ interface Result {
 }
 
 class Machine {
-  readonly dir = mkdtempSync(join(tmpdir(), "sooth-cli-"))
-  readonly credentials = join(this.dir, "config/sooth/credentials.json")
-  readonly env = { PATH: process.env.PATH, HOME: this.dir, XDG_CONFIG_HOME: join(this.dir, "config"), NO_COLOR: "1" }
+  readonly credentials: string
+  readonly env: Record<string, string | undefined>
   /** Everything any command printed. */
   output = ""
 
@@ -32,7 +32,11 @@ class Machine {
     readonly server: TestServer,
     readonly cookie: string,
     readonly recoveryKey: string,
+    readonly dir = mkdtempSync(join(tmpdir(), "sooth-cli-")),
   ) {
+    const config = join(dir, "config")
+    this.credentials = join(config, "sooth/credentials.json")
+    this.env = { PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: config, NO_COLOR: "1" }
     cleanups.push(() => rmSync(this.dir, { recursive: true, force: true }))
   }
 
@@ -166,7 +170,11 @@ test("should sign in, keep credentials private and sign out when run headless", 
   expect(machine.output.toUpperCase()).not.toContain(machine.recoveryKey)
 }, 20_000)
 
-test("should ask for the key without echoing it when there is a terminal", async () => {
+test.each([
+  ["on one line", (key: string) => `x\x7f${key}\r`],
+  ["as separate lines", (key: string) => `${key.replaceAll("-", "\r")}\r`],
+  ["as lines in several pastes", (key: string) => `${key.slice(0, 35)}\r\n\n|${key.slice(35)}\r`],
+])("should ask for the key without echoing it when it is given %s", async (_, typed) => {
   const machine = await createMachine()
   let screen = ""
   const child = Bun.spawn([process.execPath, CLI, "login", "--server", machine.server.baseUrl], {
@@ -177,7 +185,12 @@ test("should ask for the key without echoing it when there is a terminal", async
   await until(() => /shows \w{4}-\w{4}/.test(screen))
   await machine.approve(screen.match(/shows (\w{4}-\w{4})/)![1]!)
   await until(() => screen.includes("hidden"))
-  child.terminal!.write(`x\x7f${machine.recoveryKey}\r`)
+  const [first, second] = typed(machine.recoveryKey).split("|")
+  child.terminal!.write(first!)
+  if (second) {
+    await until(() => screen.includes("28 of 56 characters so far"))
+    child.terminal!.write(second)
+  }
   expect(await child.exited).toBe(0)
   child.terminal!.close()
   expect(screen).toContain("Ready.")
@@ -224,6 +237,12 @@ test("should transcribe, change words and settings, but not list when signed in 
     level: "light",
   })
   expect(await machine.run("settings", "level", "loud")).toMatchObject({ code: 2, stdout: "" })
+
+  await Promise.all(["Anna", "Bo", "Cy"].map((word) => machine.run("words", "add", word)))
+  expect((await machine.json<{ words: string[] }>("words")).words.toSorted()).toEqual(["Anna", "Bo", "Cy", "Sooth"])
+  expect(await machine.run("words", "add", "x".repeat(51))).toMatchObject({ code: 2 })
+  const tooMany = await machine.run("words", "add", ...Array.from({ length: 97 }, (_, i) => `word ${i}`))
+  expect(tooMany).toMatchObject({ code: 1, stderr: "There is room for 100 words. Remove some first.\n" })
 }, 20_000)
 
 test("should list, search, show, save and delete recordings", async () => {
@@ -251,6 +270,35 @@ test("should list, search, show, save and delete recordings", async () => {
   expect(machine.server.blobs()).toHaveLength(1)
   machine.expectNoSecrets()
 }, 30_000)
+
+test("should go on past a recording that can't be opened when listing and searching", async () => {
+  const machine = await signedIn()
+  const ids: string[] = []
+  for (const word of [1, 2, 3]) {
+    ids.push((await machine.json<{ id: string }>("transcribe", machine.writeWav(speak(word)))).id)
+  }
+  const db = new Database(join(machine.server.dir, "sooth.db"))
+  db.query("UPDATE recordings SET payload = ? WHERE id = ?").run(new Uint8Array(80), ids[1]!)
+  db.close()
+
+  const list = await machine.run("list")
+  expect(list).toMatchObject({ code: 0, stderr: "" })
+  const rows = list.stdout.trim().split("\n")
+  expect(rows).toHaveLength(3)
+  expect(rows[1]).toContain("Can't be opened")
+  const listed = await machine.json<{ recordings: object[] }>("list")
+  expect(listed.recordings).toMatchObject([
+    { id: ids[2], raw: said(3) },
+    { id: ids[1], error: { code: "cant_open" } },
+    { id: ids[0], raw: said(1) },
+  ])
+  expect(listed.recordings[1]).not.toHaveProperty("payload")
+
+  const search = await machine.run("search", said(1))
+  expect(search.code).toBe(0)
+  expect(search.stdout).toMatch(/Can't be opened.*\n.*ZEBRA1\n$/)
+  expect((await machine.run("search", "nowhere")).stderr).toBe("Nothing found.\n")
+}, 20_000)
 
 test("should lose no words when the connection drops during transcribe", async () => {
   const server = new TestServer({ providers: { deepgram: { maxSpeed: 5 } } })
@@ -330,6 +378,46 @@ async function signedInAgain({ server, cookie, recoveryKey }: Machine): Promise<
   await machine.login(["--no-key"])
   return machine
 }
+
+test("should keep the recovery key when signing in again after the device was revoked", async () => {
+  const machine = await signedIn()
+  const revoke = async () => {
+    const devices = await machine.server.request("GET", "/api/devices", machine.cookie)
+    const [device] = (await devices.json()) as { id: string }[]
+    await machine.server.request("DELETE", `/api/devices/${device!.id}`, machine.cookie)
+  }
+  await revoke()
+  const again = await machine.login([])
+  expect(again).toMatchObject({ code: 0, stdout: "Ready. Try `sooth list`.\n" })
+  expect(again.stderr).not.toContain("hidden")
+  expect(await machine.run("list")).toMatchObject({ code: 0 })
+
+  // Another account must not take the key's place either.
+  await revoke()
+  await machine.server.request("POST", "/api/invites", machine.cookie, { email: "friend@example.com" })
+  const friend = await createMachine(machine.server, "friend@example.com")
+  const before = readFileSync(machine.credentials, "utf8")
+  const other = await new Machine(machine.server, friend.cookie, friend.recoveryKey, machine.dir).login(["--no-key"])
+  expect(other).toMatchObject({ code: 1, stdout: "" })
+  expect(other.stderr).toContain("`sooth logout`")
+  expect(readFileSync(machine.credentials, "utf8")).toBe(before)
+  expect(await (await machine.server.request("GET", "/api/devices", friend.cookie)).json()).toEqual([])
+}, 20_000)
+
+test("should name logout when signing in to another server, and sign out although the old one is gone", async () => {
+  const old = await signedIn()
+  await old.server.stop()
+  const server = new TestServer()
+  await server.createUser()
+  const refused = await old.run("login", "--server", server.baseUrl)
+  expect(refused.code).toBe(1)
+  expect(refused.stderr).toContain(old.server.baseUrl)
+  expect(refused.stderr).toContain("`sooth logout`")
+  const logout = await old.run("logout")
+  expect(logout.code).toBe(1)
+  expect(logout.stderr).toContain("Remove this device there too")
+  expect(existsSync(old.credentials)).toBe(false)
+}, 20_000)
 
 test("should print one JSON document and exit 1 or 2 when something is wrong", async () => {
   const machine = await signedIn()

@@ -24,20 +24,33 @@ export type CleanupLevel = z.infer<typeof cleanupLevelSchema>
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50
 
-const wordsSchema = z
-  .array(z.string().trim().min(1).max(WORD_MAX_LENGTH))
-  .max(WORDS_MAX)
-  .transform((words) => [...new Map(words.map((word) => [word.toLowerCase(), word])).values()])
+const wordSchema = z.string().trim().min(1).max(WORD_MAX_LENGTH)
 
 export const settingsSchema = z.object({
-  words: wordsSchema,
+  words: z.array(wordSchema).max(WORDS_MAX),
   transcriptionModel: transcriptionModelSchema,
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,
 })
 export type Settings = z.infer<typeof settingsSchema>
-export const settingsPatchSchema = settingsSchema.partial().strict()
+/** Words have their own request, `WordsChange`. */
+export const settingsPatchSchema = settingsSchema.omit({ words: true }).partial().strict()
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>
+
+/** What `POST /api/words` takes. Answers with the settings, or `too_many_words` when there is no room. */
+export const wordsChangeSchema = z
+  .object({ add: z.array(wordSchema), remove: z.array(wordSchema) })
+  .partial()
+  .strict()
+export type WordsChange = z.infer<typeof wordsChangeSchema>
+
+/** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
+export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {
+  const byKey = new Map(words.map((word) => [word.toLowerCase(), word]))
+  for (const word of remove) byKey.delete(word.toLowerCase())
+  for (const word of add) byKey.set(word.toLowerCase(), word)
+  return [...byKey.values()]
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   words: [],

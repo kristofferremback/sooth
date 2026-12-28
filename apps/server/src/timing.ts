@@ -1,5 +1,7 @@
 /** Every wait, in one place so tests can shorten them. */
 export interface Timing {
+  /** How often a take socket says that it is still there. */
+  aliveMs: number
   /** Providers end long sessions, so a take moves to a new one after this. */
   rotateMs: number
   /** How long a take waits for its client to come back. */
@@ -20,10 +22,11 @@ export interface Timing {
 }
 
 export const DEFAULT_TIMING: Timing = {
+  aliveMs: 5_000,
   rotateMs: 9 * 60 * 1000,
   resumeMs: 2 * 60 * 1000,
   openTimeoutMs: 5_000,
-  flushWaitMs: 1_500,
+  flushWaitMs: 3_000,
   reopenDelaysMs: [250, 500, 1_000],
   speculateMs: 300,
   cleanupLiveMs: 6_500,

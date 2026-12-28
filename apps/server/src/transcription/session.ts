@@ -5,13 +5,18 @@ import type { Timing } from "../timing"
 /** Adapted from Threa's realtime-session.ts (MIT). */
 const SLOWEST_PROVIDER_SPEED = 1.25
 
+/**
+ * `endMs` is where the audio that the text covers ends, counted from the start of the session. It is left out when the
+ * provider didn't say.
+ */
+type OnFinal = (text: string, endMs?: number) => void
+
 /** What an adapter reports while it reads the provider's messages. */
 export interface ProtocolEvents {
-  delta(text: string, isFinal: boolean): void
+  partial(text: string): void
+  final: OnFinal
   /** `code` is logged, so it must be the provider's error type and never its message. */
   failed(code: string | number): void
-  /** The flush is complete unless more words arrive within `quietMs`. */
-  flushSettledAfterQuiet(quietMs: number): void
   streamEnded(): void
 }
 
@@ -43,7 +48,8 @@ export interface Provider {
 /** After `failed` or `ended` nothing more is reported. */
 export interface SessionEvents {
   opened(): void
-  delta(text: string, isFinal: boolean): void
+  partial(text: string): void
+  final: OnFinal
   failed(): void
   ended(): void
 }
@@ -72,7 +78,6 @@ export class RealtimeSession {
   private readonly createdAt = performance.now()
   private openTimer: Timer | undefined
   private flushTimer: Timer | undefined
-  private quietTimer: Timer | undefined
   private openedAt = 0
   private audioMs = 0
   private flushing = false
@@ -112,18 +117,17 @@ export class RealtimeSession {
     this.ws.send(this.protocol.encodeAudio(audio))
   }
 
-  /** Tells the provider that was all; `ended` follows when the last words are in. */
+  /** Tells the provider that was all. `ended` follows when the last words are in, or `failed` when they don't come. */
   flush(): void {
     this.flushing = true
     for (const message of this.protocol.flushMessages) this.ws.send(message)
-    this.flushTimer = setTimeout(() => this.end("timeout"), this.timing.flushWaitMs + this.catchUpMs())
+    this.flushTimer = setTimeout(() => this.fail("flush_timeout"), this.timing.flushWaitMs + this.catchUpMs())
   }
 
   close(): void {
     this.over = true
     clearTimeout(this.openTimer)
     clearTimeout(this.flushTimer)
-    clearTimeout(this.quietTimer)
     this.ws.close()
   }
 
@@ -137,16 +141,13 @@ export class RealtimeSession {
       return
     }
     this.protocol.handleMessage(message, {
-      delta: (text, isFinal) => {
-        if (!isFinal) clearTimeout(this.quietTimer)
-        if (!this.over) this.events.delta(text, isFinal)
+      partial: (text) => {
+        if (!this.over) this.events.partial(text)
+      },
+      final: (text, endMs) => {
+        if (!this.over) this.events.final(text, endMs)
       },
       failed: (code) => this.fail(code),
-      flushSettledAfterQuiet: (quietMs) => {
-        if (!this.flushing) return
-        clearTimeout(this.quietTimer)
-        this.quietTimer = setTimeout(() => this.end("quiet"), quietMs + this.catchUpMs())
-      },
       streamEnded: () => {
         if (this.flushing) this.end("stream_ended")
       },

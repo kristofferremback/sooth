@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@sooth/client"
+import { WORDS_MAX } from "@sooth/protocol"
 import {
   Component,
   createContext,
@@ -13,6 +14,8 @@ import { Mark } from "./mark"
 /** What went wrong and what to do, for anything a request or the browser can throw. */
 export function explain(error: unknown): string {
   if (error instanceof ApiRequestError) {
+    if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
+    if (error.code === "account_changed") return "This browser is signed in to another account now."
     if (error.status === null) return "Can’t reach Sooth. Check your connection and try again."
     if (error.status === 404) return "That’s already gone. Reload the page to see what’s left."
   }
@@ -135,7 +138,7 @@ export function CopyButton({
   )
 }
 
-/** Acts on the second press. A double click counts as one. */
+/** Acts on the second press. A double click counts as one, and so does holding Enter. */
 export function ConfirmButton({
   label,
   question,
@@ -155,6 +158,7 @@ export function ConfirmButton({
     <button
       className={armed ? "tool danger" : "tool"}
       disabled={busy}
+      onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
       onClick={(event) => {
         if (!armed) setArmed(true)
         else if (event.detail < 2) void run(action).finally(() => setArmed(false))

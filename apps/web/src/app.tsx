@@ -1,6 +1,6 @@
-import { Api, ApiRequestError } from "@sooth/client"
+import { Api, ApiRequestError, type BrowserPage } from "@sooth/client"
 import { toBase64, type Identity } from "@sooth/crypto"
-import { settingsSchema, type Me, type Settings, type SettingsPatch } from "@sooth/protocol"
+import { changeWords, type Me, type Settings, type SettingsPatch, type WordsChange } from "@sooth/protocol"
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
@@ -25,15 +25,20 @@ type State =
   | { kind: "signedOut"; expired: boolean }
   | { kind: "signedIn"; me: Me; privateKey: CryptoKey | null }
 
-type Change = (settings: Settings) => SettingsPatch
+/** `apply` shows a change before the server has answered `send`. */
+interface Change {
+  apply(settings: Settings): Settings
+  send(): Promise<Settings>
+}
 
 export interface Account {
   api: Api
   me: Me
   privateKey: CryptoKey | null
   settings: Settings
-  /** Shows the change at once. Rejects, with the old value back, when it can't be saved. */
-  changeSettings(change: Change): Promise<void>
+  /** These show the change at once. They reject, with the old value back, when it can't be saved. */
+  changeSettings(patch: SettingsPatch): Promise<void>
+  changeWords(change: WordsChange): Promise<void>
   unlock(identity: Identity): Promise<void>
   /** Asks the server for the account again. */
   refresh(): Promise<Me>
@@ -46,24 +51,16 @@ export function App() {
   const { pathname } = useLocation()
   const [state, setState] = useState<State>({ kind: "loading" })
   const [notice, setNotice] = useState<Notice | null>(null)
-  const api = useMemo(
-    () =>
-      new Api(location.origin, null, () =>
-        // Several requests can find out at once.
-        setState((before) =>
-          before.kind === "signedOut" ? before : { kind: "signedOut", expired: before.kind === "signedIn" },
-        ),
-      ),
-    [],
-  )
 
   const load = async () => {
+    setState({ kind: "loading" })
     try {
-      const me = await api.me()
+      const me = await new Api(location.origin, null).me()
       // A browser that won't open its storage is asked for the key, like one that never had it.
       setState({ kind: "signedIn", me, privateKey: await loadKey(me.id).catch(() => null) })
     } catch (error) {
-      if (!(error instanceof ApiRequestError && error.status === 401)) setState({ kind: "failed", error })
+      const signedOut = error instanceof ApiRequestError && error.status === 401
+      setState(signedOut ? { kind: "signedOut", expired: false } : { kind: "failed", error })
     }
   }
   const signInError = document.querySelector<HTMLMetaElement>("meta[name=sign-in-error]")
@@ -75,7 +72,8 @@ export function App() {
 
   const page = (): ReactNode => {
     if (pathname === "/auth/callback" && signInError) {
-      return <SignInFailed code={signInError.dataset.code!} message={signInError.content} />
+      const { code, next } = signInError.dataset
+      return <SignInFailed code={code!} message={signInError.content} next={next!} />
     }
     if (!needsAccount) {
       return (
@@ -89,13 +87,9 @@ export function App() {
     }
     if (state.kind === "loading") return <Loading />
     if (state.kind === "failed") {
-      const retry = () => {
-        setState({ kind: "loading" })
-        void load()
-      }
       return (
         <main className="inset">
-          <Failure error={state.error} retry={retry} />
+          <Failure error={state.error} retry={load} />
         </main>
       )
     }
@@ -104,9 +98,9 @@ export function App() {
       <SignedIn
         key={state.me.id}
         {...state}
-        api={api}
         update={(me, privateKey) => setState({ kind: "signedIn", me, privateKey })}
-        signedOut={() => setState({ kind: "signedOut", expired: false })}
+        lost={(reason) => (reason === "signed_out" ? setState({ kind: "signedOut", expired: true }) : void load())}
+        startOver={load}
       >
         <Page pathname={pathname} />
       </SignedIn>
@@ -150,14 +144,15 @@ function Page({ pathname }: { pathname: string }) {
 }
 
 function SignedIn(props: {
-  api: Api
   me: Me
   privateKey: CryptoKey | null
   update(me: Me, privateKey: CryptoKey | null): void
-  signedOut(): void
+  lost: BrowserPage["lost"]
+  startOver(): Promise<void>
   children: ReactNode
 }) {
-  const { api, me, privateKey, update, signedOut, children } = props
+  const { me, privateKey, update, lost, startOver, children } = props
+  const api = useMemo(() => new Api(location.origin, null, { userId: me.id, lost }), [])
   const account: Account = {
     api,
     me,
@@ -174,34 +169,43 @@ function SignedIn(props: {
       return latest
     },
     async signOut() {
-      await api.logout()
+      await api.logout().catch((error: unknown) => {
+        // Then this account is signed out already, and another one may be signed in.
+        const gone = error instanceof ApiRequestError && (error.status === 401 || error.code === "account_changed")
+        if (!gone) throw error
+      })
       await deleteKey(me.id)
-      signedOut()
+      await startOver()
     },
   }
   return <AccountContext value={account}>{children}</AccountContext>
 }
 
-function useSettings(api: Api, initial: Settings): Pick<Account, "settings" | "changeSettings"> {
+function useSettings(api: Api, initial: Settings): Pick<Account, "settings" | "changeSettings" | "changeWords"> {
   const [saved, setSaved] = useState(initial)
   const [pending, setPending] = useState<Change[]>([])
   const queue = useRef<Promise<void>>(Promise.resolve())
+  const save = (change: Change) => {
+    setPending((changes) => [...changes, change])
+    const saving = queue.current.then(async () => {
+      try {
+        setSaved(await change.send())
+      } finally {
+        setPending((changes) => changes.filter((other) => other !== change))
+      }
+    })
+    queue.current = saving.catch(() => {})
+    return saving
+  }
   return {
-    settings: pending.reduce((settings, change) => settingsSchema.parse({ ...settings, ...change(settings) }), saved),
-    changeSettings(change) {
-      setPending((changes) => [...changes, change])
-      const saving = queue.current.then(async () => {
-        try {
-          // Starts from what the server has, so that words added on another device since then stay.
-          const { settings } = await api.me()
-          setSaved(await api.updateSettings(change(settings)))
-        } finally {
-          setPending((changes) => changes.filter((other) => other !== change))
-        }
-      })
-      queue.current = saving.catch(() => {})
-      return saving
-    },
+    settings: pending.reduce((settings, { apply }) => apply(settings), saved),
+    changeSettings: (patch) =>
+      save({ apply: (settings) => ({ ...settings, ...patch }), send: () => api.updateSettings(patch) }),
+    changeWords: (change) =>
+      save({
+        apply: (settings) => ({ ...settings, words: changeWords(settings.words, change) }),
+        send: () => api.changeWords(change),
+      }),
   }
 }
 

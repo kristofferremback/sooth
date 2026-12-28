@@ -7,6 +7,12 @@ export interface ApiError {
   error: { code: string; message: string }
 }
 
+/**
+ * A page sends the id of the account it shows. When the browser's cookie is for another account by now, the answer is
+ * 409 `account_changed` and nothing happens.
+ */
+export const USER_HEADER = "x-sooth-user"
+
 export interface Me {
   id: string
   email: string
@@ -29,7 +35,14 @@ export interface Device {
   current: boolean
 }
 
-export const deviceStartSchema = z.object({ name: z.string().trim().min(1).max(80), kind: deviceKindSchema })
+/** The name is shown to whoever approves the device, so it must stay on its line. */
+const deviceNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\u2028\u2029]*$/u)
+export const deviceStartSchema = z.object({ name: deviceNameSchema, kind: deviceKindSchema })
 /** The device shows `userCode`, opens `approveUrl` in a browser and polls with `deviceCode`. */
 export interface DeviceStart {
   deviceCode: string

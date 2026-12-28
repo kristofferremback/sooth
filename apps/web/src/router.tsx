@@ -15,8 +15,9 @@ export function useLocation(): URL {
   return new URL(useSyncExternalStore(subscribe, () => location.href))
 }
 
-export function navigate(to: string): void {
-  history.pushState(null, "", to)
+export function navigate(to: string, { replace = false } = {}): void {
+  if (replace) history.replaceState(null, "", to)
+  else history.pushState(null, "", to)
   window.scrollTo(0, 0)
   window.dispatchEvent(new Event(NAVIGATED))
 }

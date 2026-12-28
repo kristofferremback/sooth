@@ -88,9 +88,17 @@ export class InvalidRecoveryKeyError extends Error {
   }
 }
 
+/** Without the groups. */
+export const RECOVERY_KEY_LENGTH = ((KEY_BYTES + CHECKSUM_BYTES) * 8) / 5
+
+/** Undoes what copying and typing do to a key: line breaks, other groups, small letters and lookalikes. */
+export function normalizeRecoveryKey(typed: string): string {
+  return typed.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1")
+}
+
 export async function identityFromRecoveryKey(recoveryKey: string): Promise<Identity> {
-  const text = recoveryKey.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1")
-  if (text.length !== ((KEY_BYTES + CHECKSUM_BYTES) * 8) / 5) throw new InvalidRecoveryKeyError()
+  const text = normalizeRecoveryKey(recoveryKey)
+  if (text.length !== RECOVERY_KEY_LENGTH) throw new InvalidRecoveryKeyError()
   const bytes = new Uint8Array(KEY_BYTES + CHECKSUM_BYTES)
   let buffer = 0
   let bits = 0

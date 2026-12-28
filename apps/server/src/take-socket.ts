@@ -6,6 +6,7 @@ import {
   FRAME_HEADER_BYTES,
   MAX_FRAME_AUDIO_BYTES,
   type ClientMessage,
+  type ServerMessage,
   type StartMessage,
   type TakeErrorCode,
 } from "@sooth/protocol"
@@ -23,6 +24,7 @@ export interface TakeSocketData {
   userId: string
   take: Take | null
   client: TakeClient | null
+  heartbeat: Timer | undefined
 }
 type Socket = ServerWebSocket<TakeSocketData>
 
@@ -43,6 +45,10 @@ export class TakeSockets {
 
   readonly handler: WebSocketHandler<TakeSocketData> = {
     maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
+    open: (ws) => {
+      const alive = JSON.stringify({ type: "alive" } satisfies ServerMessage)
+      ws.data.heartbeat = setInterval(() => ws.send(alive), this.deps.timing.aliveMs)
+    },
     message: (ws, data) => {
       try {
         this.receive(ws, data)
@@ -51,7 +57,8 @@ export class TakeSockets {
         ws.close(1011)
       }
     },
-    close: ({ data: { take, client } }) => {
+    close: ({ data: { take, client, heartbeat } }) => {
+      clearInterval(heartbeat)
       if (take && client) take.detach(client)
     },
   }

@@ -8,6 +8,9 @@ import { cleanupLevelSchema, cleanupModelSchema, transcriptionModelSchema } from
  * Every binary frame starts with a uint32 LE byte offset into the take, so the client can resend
  * after a dropped connection: it reopens the socket, sends the same `start`, and continues from the
  * `received` offset in `ready`. A server that lost the take answers 0 and gets all of it again.
+ *
+ * The server sends `alive` every 5 seconds for as long as the socket is open, whatever else it sends. A client that has
+ * heard nothing for 15 seconds treats the connection as dropped.
  */
 export const SAMPLE_RATE = 16_000
 export const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000
@@ -73,6 +76,7 @@ export type TakeErrorCode =
   | "superseded"
 
 export type ServerMessage =
+  | { type: "alive" }
   /** `settled` is everything final so far; a reconnecting client replaces its text with it. */
   | { type: "ready"; received: number; settled: string }
   | { type: "partial"; text: string }

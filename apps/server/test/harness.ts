@@ -35,7 +35,7 @@ export function speak(...words: number[]): Uint8Array {
   words.forEach((word, i) => samples.fill(word, (i * CHUNK_BYTES) / 2, ((i + 1) * CHUNK_BYTES) / 2))
   return new Uint8Array(samples.buffer)
 }
-/** Long enough for the fake to end the utterance, and for a 500 ms rewind to hold no words. */
+/** Long enough for the fake to end the utterance. */
 export const PAUSE = speak(0, 0, 0, 0, 0, 0, 0)
 export const said = (...words: number[]) => words.map((word) => `zebra${word}`).join(" ")
 export const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
@@ -46,6 +46,9 @@ const SILENT_CHUNKS_BEFORE_FINAL = 6
 interface FakeConnection {
   words: number[]
   silence: number
+  /** In chunks since the start of the session. */
+  heard: number
+  settled: number
 }
 
 /** Speaks Deepgram's protocol. */
@@ -53,28 +56,38 @@ export class FakeProvider {
   readonly urls: URL[] = []
   readonly live = new Set<ServerWebSocket<FakeConnection>>()
   refuse = false
+  /** How many sessions, from now on, never answer when they are told that was all. */
+  stalls = 0
+  /** How far behind the audio its answers are. */
+  lagMs = 0
+  timestamps = true
+  chunks = 0
   private readonly server = Bun.serve<FakeConnection>({
     port: 0,
     fetch: (req, server) => {
       this.urls.push(new URL(req.url))
       if (this.refuse) return new Response("no", { status: 503 })
-      server.upgrade(req, { data: { words: [], silence: 0 } })
+      server.upgrade(req, { data: { words: [], silence: 0, heard: 0, settled: 0 } })
     },
     websocket: {
       open: (ws) => void this.live.add(ws),
       close: (ws) => void this.live.delete(ws),
-      message: (ws, data) => {
+      message: async (ws, data) => {
+        if (this.lagMs) await Bun.sleep(this.lagMs)
         if (typeof data === "string") {
+          if (this.stalls-- > 0) return
           this.finalize(ws)
           ws.send(JSON.stringify({ type: "Metadata" }))
           ws.close(1000)
           return
         }
+        this.chunks++
+        ws.data.heard++
         const word = data.readInt16LE(0)
         if (word) {
           ws.data.silence = 0
           ws.data.words.push(word)
-          ws.send(results(said(...ws.data.words), false))
+          this.answer(ws, false)
         } else if (++ws.data.silence === SILENT_CHUNKS_BEFORE_FINAL) {
           this.finalize(ws)
         }
@@ -84,8 +97,16 @@ export class FakeProvider {
   readonly url = `ws://localhost:${this.server.port}/v1/listen`
 
   private finalize(ws: ServerWebSocket<FakeConnection>): void {
-    if (ws.data.words.length) ws.send(results(said(...ws.data.words), true))
+    if (ws.data.words.length) this.answer(ws, true)
     ws.data.words = []
+    ws.data.settled = ws.data.heard
+  }
+
+  private answer(ws: ServerWebSocket<FakeConnection>, final: boolean): void {
+    const { words, settled, heard } = ws.data
+    const times = { start: (settled * FRAME_MS) / 1000, duration: ((heard - settled) * FRAME_MS) / 1000 }
+    const channel = { alternatives: [{ transcript: said(...words) }] }
+    ws.send(JSON.stringify({ type: "Results", is_final: final, ...(this.timestamps && times), channel }))
   }
 
   crash(): void {
@@ -96,9 +117,6 @@ export class FakeProvider {
     void this.server.stop(true)
   }
 }
-
-const results = (transcript: string, final: boolean) =>
-  JSON.stringify({ type: "Results", is_final: final, channel: { alternatives: [{ transcript }] } })
 
 export interface CleanupRequest {
   model: string
@@ -243,8 +261,14 @@ export class TestServer {
     return (readdirSync(this.blobDir, { recursive: true }) as string[]).filter((path) => path.endsWith(".sealed"))
   }
 
-  request(method: string, path: string, credentials: string | null, body?: object): Promise<Response> {
-    const headers = new Headers({ origin: this.baseUrl })
+  request(
+    method: string,
+    path: string,
+    credentials: string | null,
+    body?: object,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<Response> {
+    const headers = new Headers({ origin: this.baseUrl, ...extraHeaders })
     if (credentials?.startsWith("sooth_session=")) headers.set("cookie", credentials)
     else if (credentials) headers.set("authorization", `Bearer ${credentials}`)
     return fetch(this.baseUrl + path, { method, headers, body: body && JSON.stringify(body), redirect: "manual" })
@@ -276,7 +300,8 @@ export class TestServer {
     const cookie = callback.headers.getSetCookie()[0]!.split(";")[0]!
     const identity = await identityFromRecoveryKey(await createRecoveryKey())
     await this.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(identity.publicKey) })
-    await this.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3", words: ["Threa"] })
+    await this.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3" })
+    await this.request("POST", "/api/words", cookie, { add: ["Threa"] })
     const me = (await (await this.request("GET", "/api/me", cookie)).json()) as Me
     return { id: me.id, cookie, token: await this.pairDevice(cookie), identity }
   }

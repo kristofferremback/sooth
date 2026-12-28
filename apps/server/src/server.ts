@@ -14,10 +14,15 @@ import { createTranscription, type ProviderOverrides } from "./transcription"
 
 const MAX_BODY_BYTES = 256 * 1024
 
-export type Web = (req: Request, signInError?: HttpError) => Response | Promise<Response>
+/** Why signing in with Google failed, and the path it was for. */
+export interface SignInFailure {
+  error: HttpError
+  next: string
+}
+export type Web = (req: Request, failure?: SignInFailure) => Response | Promise<Response>
 
 export interface ServerDeps {
-  /** Serves the HTML routes: every GET that isn't part of the API, and why Google sign-in failed when it did. */
+  /** Serves the HTML routes: every GET that isn't part of the API. */
   web?: Web
   log?: Log
   timing?: Partial<Timing>
@@ -69,7 +74,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
     try {
       return await auth.callback(req)
     } catch (error) {
-      if (error instanceof HttpError && web) return web(req, error)
+      if (error instanceof HttpError && web) return web(req, { error, next: auth.nextPath(req) })
       throw error
     }
   }
@@ -102,7 +107,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const openTake: Handler = (req) => {
     const { user } = auth.requireDevice(req)
     if (takes.closing) throw new HttpError(503, "restarting", "The server is restarting. Try again.")
-    const upgraded = server.upgrade(req, { data: { userId: user.id, take: null, client: null } })
+    const upgraded = server.upgrade(req, { data: { userId: user.id, take: null, client: null, heartbeat: undefined } })
     if (!upgraded) throw new HttpError(426, "upgrade_required", "Expected a WebSocket")
     return new Response()
   }

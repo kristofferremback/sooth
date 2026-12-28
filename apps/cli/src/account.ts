@@ -5,11 +5,10 @@ import { identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@soo
 import {
   CLEANUP_MODELS,
   cleanupLevelSchema,
-  settingsPatchSchema,
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
-  type Settings,
+  wordsChangeSchema,
   type SettingsPatch,
 } from "@sooth/protocol"
 import { CliError, command, UsageError } from "./command"
@@ -19,9 +18,8 @@ import {
   requireSession,
   saveCredentials,
   type Credentials,
-  type Session,
 } from "./session"
-import { askHidden, formatTime, progress } from "./terminal"
+import { askRecoveryKey, formatTime, progress } from "./terminal"
 
 const DEFAULT_SERVER = "https://sooth.seer.build"
 
@@ -36,19 +34,31 @@ export const login = command({
   async run({ values, print }) {
     const { "key-file": keyFile, "no-key": noKey } = values
     if (keyFile !== undefined && noKey) throw new UsageError("Use either --key-file or --no-key.")
-    const server = parseServer(values.server ?? DEFAULT_SERVER)
-    await refuseWhenSignedIn()
+    const existing = loadCredentials()
+    const server = parseServer(values.server ?? existing?.server ?? DEFAULT_SERVER)
+    if (existing) await refuseWhenSignedIn(existing, server)
     // Read before the browser step, so a missing file fails at once.
     const keyFromFile = keyFile === undefined ? null : readKeyFile(keyFile)
 
     const { token, email } = await approveDevice(new Api(server, null))
     const api = new Api(server, token)
     const me = await api.me()
-    const credentials: Credentials = { server, token, userId: me.id, email, recoveryKey: null }
+    const storedKey = existing?.recoveryKey ?? null
+    if (storedKey && existing!.userId !== me.id) {
+      await revokeThisDevice(api)
+      throw new CliError(
+        `This device still has the recovery key of ${existing!.email}. ` +
+          `To sign in as ${email} instead, run \`sooth logout\` first.`,
+        "signed_in",
+      )
+    }
+    const credentials: Credentials = { server, token, userId: me.id, email, recoveryKey: storedKey }
     saveCredentials(credentials)
     progress(`Signed in as ${email}.`)
     if (!me.publicKey) {
       progress(`This account has no recovery key yet. Create it at ${server}, then run \`sooth key\`.`)
+    } else if (storedKey && (await belongsTo(me.publicKey, storedKey).catch(() => false))) {
+      progress("Your recovery key is still on this device.")
     } else if (!noKey) {
       await addKey(credentials, me.publicKey, keyFromFile ?? (await askForKey()))
     }
@@ -84,8 +94,7 @@ export const logout = command({
     const { api } = requireSession()
     let revoked = true
     try {
-      const current = (await api.devices()).find((device) => device.current)
-      if (current) await api.revokeDevice(current.id)
+      await revokeThisDevice(api)
     } catch (error) {
       if (!(error instanceof ApiRequestError)) throw error
       revoked = error.status === 401
@@ -119,15 +128,17 @@ export const words = command({
   async run({ args: [action, ...given], print }) {
     if (action && action !== "add" && action !== "remove") throw new UsageError("Use `words add` or `words remove`.")
     if (action && !given.length) throw new UsageError(`Say which words to ${action}.`)
-    const session = requireSession()
-    let { words } = (await session.api.me()).settings
+    if (given.some((word) => !wordsChangeSchema.safeParse({ add: [word] }).success)) {
+      throw new UsageError(`A word has between 1 and ${WORD_MAX_LENGTH} characters.`)
+    }
+    const { api } = requireSession()
+    let { words } = (await api.me()).settings
     if (action === "add") {
-      ;({ words } = await updateSettings(session, { words: [...words, ...given] }))
+      ;({ words } = await api.changeWords({ add: given }))
     } else if (action === "remove") {
       const missing = given.find((word) => !words.some((other) => sameWord(word, other)))
       if (missing) throw new CliError(`"${missing}" isn't one of your words. See them with \`sooth words\`.`)
-      const kept = words.filter((word) => !given.some((other) => sameWord(word, other)))
-      ;({ words } = await updateSettings(session, { words: kept }))
+      ;({ words } = await api.changeWords({ remove: given }))
     }
     if (words.length) print(words.join("\n"))
     else progress("No words yet. Add some with `sooth words add WORD`.")
@@ -157,8 +168,8 @@ export const settings = command({
     }
     if (name !== undefined && value === undefined) throw new UsageError(`Give a value for ${name}.`)
     const patch = name === undefined ? null : parseSetting(name as SettingName, value!)
-    const session = requireSession()
-    const current = patch ? await updateSettings(session, patch) : (await session.api.me()).settings
+    const { api } = requireSession()
+    const current = patch ? await api.updateSettings(patch) : (await api.me()).settings
     const shown = Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]]))
     for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(8)}${value}`)
     return { json: shown }
@@ -166,7 +177,7 @@ export const settings = command({
 })
 
 /** Checks a setting as people type it, and gives it under the name the server uses. */
-export function parseSetting(name: SettingName, value: string): Omit<SettingsPatch, "words"> {
+export function parseSetting(name: SettingName, value: string): SettingsPatch {
   const { field, choices } = SETTINGS[name]
   if (!(choices as readonly string[]).includes(value)) {
     throw new UsageError(`"${value}" isn't a choice for ${name}. Use one of ${choices.join(", ")}.`)
@@ -218,13 +229,6 @@ export function pickByPrefix<T extends { id: string }>(
 
 const sameWord = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-async function updateSettings({ api }: Session, patch: SettingsPatch): Promise<Settings> {
-  if (!settingsPatchSchema.safeParse(patch).success) {
-    throw new CliError(`You can have ${WORDS_MAX} words of up to ${WORD_MAX_LENGTH} characters each.`)
-  }
-  return api.updateSettings(patch)
-}
-
 function parseServer(text: string): string {
   const url = URL.canParse(text) ? new URL(text) : null
   if (url?.protocol !== "https:" && url?.protocol !== "http:") {
@@ -233,16 +237,23 @@ function parseServer(text: string): string {
   return url.origin
 }
 
-async function refuseWhenSignedIn(): Promise<void> {
-  const existing = loadCredentials()
-  if (!existing) return
+async function refuseWhenSignedIn(existing: Credentials, server: string): Promise<void> {
+  const refuse = (where: string) =>
+    new CliError(`Already signed in as ${existing.email}${where}. Run \`sooth logout\` first.`, "signed_in")
+  // That server may be gone, so it isn't asked.
+  if (existing.server !== server) throw refuse(` on ${existing.server}`)
   try {
     await new Api(existing.server, existing.token).me()
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 401) return
     throw error
   }
-  throw new CliError(`Already signed in as ${existing.email}. Run \`sooth logout\` first.`, "signed_in")
+  throw refuse("")
+}
+
+async function revokeThisDevice(api: Api): Promise<void> {
+  const current = (await api.devices()).find((device) => device.current)
+  if (current) await api.revokeDevice(current.id)
 }
 
 async function approveDevice(api: Api): Promise<{ token: string; email: string }> {
@@ -282,26 +293,28 @@ function readKeyFile(path: string): string {
 }
 
 async function askForKey(): Promise<string> {
-  const typed = process.stdin.isTTY ? await askHidden("Recovery key (hidden): ") : await Bun.stdin.text()
+  const typed = process.stdin.isTTY ? await askRecoveryKey() : await Bun.stdin.text()
   if (typed.trim()) return typed
   throw new CliError("No recovery key given. You're signed in; add the key with `sooth key --key-file PATH`.", "no_key")
 }
 
 async function addKey(credentials: Credentials, publicKey: string, typed: string): Promise<void> {
   const recoveryKey = typed.trim()
-  try {
-    const identity = await identityFromRecoveryKey(recoveryKey)
-    if (toBase64(identity.publicKey) === publicKey) {
-      credentials.recoveryKey = recoveryKey
-      return saveCredentials(credentials)
-    }
-  } catch (error) {
+  const matches = await belongsTo(publicKey, recoveryKey).catch((error: unknown) => {
     if (!(error instanceof InvalidRecoveryKeyError)) throw error
     throw new CliError(`${error.message} You're signed in; try the key again with \`sooth key\`.`, "wrong_key")
+  })
+  if (!matches) {
+    throw new CliError(
+      `That recovery key belongs to another account than ${credentials.email}. ` +
+        "You're signed in; add the right key with `sooth key`.",
+      "wrong_key",
+    )
   }
-  throw new CliError(
-    `That recovery key belongs to another account than ${credentials.email}. ` +
-      "You're signed in; add the right key with `sooth key`.",
-    "wrong_key",
-  )
+  credentials.recoveryKey = recoveryKey
+  saveCredentials(credentials)
+}
+
+async function belongsTo(publicKey: string, recoveryKey: string): Promise<boolean> {
+  return toBase64((await identityFromRecoveryKey(recoveryKey)).publicKey) === publicKey
 }

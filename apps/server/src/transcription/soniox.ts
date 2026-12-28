@@ -13,6 +13,7 @@ export const soniox: Provider = {
     // The whole context may be about 10000 characters.
     const terms = selectTerms(allTerms, { maxTerms: 300, maxLength: 80, maxTotal: 8000 })
     let settledText = ""
+    let settledMs: number | undefined
     let shownText = ""
     return {
       url,
@@ -30,7 +31,7 @@ export const soniox: Provider = {
       encodeAudio: (audio) => audio,
       handleMessage(raw, events) {
         const message = raw as {
-          tokens?: { text: string; is_final: boolean }[]
+          tokens?: { text: string; is_final: boolean; end_ms?: number }[]
           finished?: boolean
           error_code?: number
           error_type?: string
@@ -41,13 +42,15 @@ export const soniox: Provider = {
           const text = settledText.trim()
           settledText = ""
           shownText = ""
-          if (text) events.delta(text, true)
+          if (text) events.final(text, settledMs)
         }
         let interimText = ""
         for (const token of message.tokens ?? []) {
           if (token.text === ENDPOINT_TOKEN) commit()
-          else if (token.is_final) settledText += token.text
-          else interimText += token.text
+          else if (token.is_final) {
+            settledText += token.text
+            settledMs = token.end_ms
+          } else interimText += token.text
         }
         if (message.finished) {
           commit()
@@ -57,7 +60,7 @@ export const soniox: Provider = {
         const text = (settledText + interimText).trim()
         if (text === shownText) return
         shownText = text
-        events.delta(text, false)
+        events.partial(text)
       },
     }
   },

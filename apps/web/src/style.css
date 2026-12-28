@@ -399,19 +399,25 @@ input[type="radio"] {
   width: 11em;
 }
 
+/* The button is on the field's row, whatever the label and the problem take. */
 .add {
-  display: flex;
-  align-items: start;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
 }
 
 .add .field {
-  flex: 1;
+  display: contents;
+}
+
+.add label,
+.add .problem {
+  grid-column: 1 / -1;
 }
 
 .add .primary {
-  /* Level with the field, below its label. */
-  margin-top: calc(1.5em + 6px);
+  grid-area: 2 / 2;
+  align-self: start;
   min-height: 48px;
 }
 
@@ -487,6 +493,22 @@ p.key {
   font-size: var(--text-heading);
 }
 
+p.name {
+  margin-bottom: 12px;
+}
+
+p.warning {
+  margin-bottom: 20px;
+}
+
+p.key + .tools {
+  margin-left: calc(-1 * var(--tool-inset));
+}
+
+.tools + .primary {
+  margin-top: 20px;
+}
+
 main .inset > .key {
   max-width: 24em;
 }
@@ -500,7 +522,8 @@ form.inset > p,
   margin-top: 36px;
 }
 
-form:not(.add) > .primary {
+form:not(.add) > .primary,
+form > .tools {
   margin-top: 16px;
 }
 
@@ -621,7 +644,7 @@ form:not(.add) > .primary {
   -webkit-line-clamp: 8;
 }
 
-section > h2 {
+h2.day {
   margin-top: 48px;
 }
 

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import type { ServerWebSocket } from "bun"
 import type { TranscriptionModel } from "@sooth/protocol"
-import { DEFAULT_TIMING } from "../src/timing"
+import { DEFAULT_TIMING, type Timing } from "../src/timing"
 import { createTranscription, PROVIDERS, type ProviderName } from "../src/transcription"
 
 /** A provider that records what it gets and says what the test tells it to. */
@@ -45,16 +45,22 @@ async function until(check: () => boolean): Promise<void> {
   }
 }
 
-async function connect(name: ProviderName, model: TranscriptionModel, terms: string[] = []) {
+async function connect(
+  name: ProviderName,
+  model: TranscriptionModel,
+  terms: string[] = [],
+  timing: Partial<Timing> = {},
+) {
   const provider = new ScriptedProvider()
   providers.push(provider)
   const events: unknown[] = []
   const logs: unknown[] = []
   const overrides = { [name]: { url: provider.endpoint } }
-  const find = createTranscription({ [name]: "key" }, overrides, DEFAULT_TIMING, (...entry) => logs.push(entry))
+  const find = createTranscription({ [name]: "key" }, overrides, { ...DEFAULT_TIMING, ...timing }, (...entry) => logs.push(entry))
   const session = find(model, terms)!.connect({
     opened: () => events.push("opened"),
-    delta: (text, isFinal) => events.push([text, isFinal]),
+    partial: (text) => events.push(["partial", text]),
+    final: (text, endMs) => events.push(["final", text, endMs]),
     failed: () => events.push("failed"),
     ended: () => events.push("ended"),
   })
@@ -82,9 +88,27 @@ test("should speak ElevenLabs' protocol", async () => {
   expect(chunks.map((chunk) => chunk.commit)).toEqual([false, true, true, true, true])
   const empty = { message_type: "committed_transcript", text: "" }
   provider.say({ message_type: "partial_transcript", text: "hel" }, empty, empty)
-  provider.say({ message_type: "committed_transcript", text: "hello" }, empty, empty, empty, empty)
+  // The real one sends every commit twice when it is asked for timestamps.
+  provider.say({ message_type: "committed_transcript", text: "hello you" })
+  const words = [
+    { text: "hello", start: 0.1, end: 0.5 },
+    { text: "you", start: 0.6, end: 0.92 },
+  ]
+  provider.say({ message_type: "committed_transcript_with_timestamps", text: "hello you", words })
+  provider.say({ message_type: "committed_transcript", text: "ok" })
+  provider.say({ message_type: "committed_transcript_with_timestamps", text: "ok", words: null })
+  provider.say(empty, empty, empty, empty)
   await until(() => events.includes("ended"))
-  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+  expect(provider.url.searchParams.get("include_timestamps")).toBe("true")
+  expect(events).toEqual([
+    "opened",
+    ["partial", "hel"],
+    ["partial", "hello you"],
+    ["final", "hello you", 920],
+    ["partial", "ok"],
+    ["final", "ok", undefined],
+    "ended",
+  ])
 })
 
 test.each([
@@ -126,11 +150,13 @@ test("should speak Deepgram's protocol", async () => {
   const results = (transcript: string, is_final: boolean) => ({
     type: "Results",
     is_final,
+    start: 3.5,
+    duration: 1.25,
     channel: { alternatives: [{ transcript }] },
   })
-  provider.say(results("hel", false), results("hello", true), { type: "Metadata" })
+  provider.say(results("hel", false), results("hello", true), results("", true), { type: "Metadata" })
   await until(() => events.includes("ended"))
-  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+  expect(events).toEqual(["opened", ["partial", "hel"], ["final", "hello", 4750], ["final", "", 4750], "ended"])
 })
 
 test("should speak AssemblyAI's protocol", async () => {
@@ -145,11 +171,17 @@ test("should speak AssemblyAI's protocol", async () => {
   expect(provider.received).toEqual([Buffer.from(AUDIO), `{"type":"Terminate"}`])
   provider.say(
     { type: "Turn", transcript: "hel", end_of_turn: false },
-    { type: "Turn", transcript: "hello", end_of_turn: true },
+    { type: "Turn", transcript: "hello", end_of_turn: true, words: [{ start: 100, end: 420 }] },
+  )
+  await until(() => events.length === 3)
+  // Longer than the silence that used to be taken for the end.
+  await Bun.sleep(400)
+  provider.say(
+    { type: "Turn", transcript: "you", end_of_turn: true, words: [{ start: 900, end: 1100 }] },
     { type: "Termination" },
   )
   await until(() => events.includes("ended"))
-  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+  expect(events).toEqual(["opened", ["partial", "hel"], ["final", "hello", 420], ["final", "you", 1100], "ended"])
 })
 
 test("should speak Soniox's protocol", async () => {
@@ -165,11 +197,25 @@ test("should speak Soniox's protocol", async () => {
   expect(provider.received.slice(1)).toEqual([Buffer.from(AUDIO), ""])
   provider.say(
     { tokens: [{ text: "hel", is_final: false }] },
-    { tokens: [{ text: "hello", is_final: true }, { text: "<end>", is_final: true }] },
-    { tokens: [{ text: " you", is_final: true }], finished: true },
+    {
+      tokens: [
+        { text: "hel", is_final: true, end_ms: 300 },
+        { text: "lo", is_final: true, end_ms: 480 },
+        { text: "<end>", is_final: true },
+        { text: " y", is_final: false, end_ms: 700 },
+      ],
+    },
+    { tokens: [{ text: " you", is_final: true, end_ms: 780 }], finished: true },
   )
   await until(() => events.includes("ended"))
-  expect(events).toEqual(["opened", ["hel", false], ["hello", true], ["you", true], "ended"])
+  expect(events).toEqual([
+    "opened",
+    ["partial", "hel"],
+    ["final", "hello", 480],
+    ["partial", "y"],
+    ["final", "you", 780],
+    "ended",
+  ])
 })
 
 test.each([
@@ -187,6 +233,13 @@ test("should fail when a provider hangs up, even while flushing", async () => {
   const { provider, session, events } = await connect("deepgram", "deepgram/nova-3")
   session.flush()
   provider.hangUp(1011)
+  await until(() => events.includes("failed"))
+  expect(events).toEqual(["opened", "failed"])
+})
+
+test("should fail when a provider never confirms the end", async () => {
+  const { session, events } = await connect("assemblyai", "assemblyai/stt-3.7-realtime", [], { flushWaitMs: 20 })
+  session.flush()
   await until(() => events.includes("failed"))
   expect(events).toEqual(["opened", "failed"])
 })

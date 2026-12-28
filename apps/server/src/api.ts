@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite"
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
-import { deviceStartSchema, settingsPatchSchema, type Me } from "@sooth/protocol"
+import { deviceStartSchema, settingsPatchSchema, wordsChangeSchema, type Me } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
 import {
@@ -16,7 +16,7 @@ import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
-import { patchSettings, setPublicKey } from "./users"
+import { patchSettings, setPublicKey, updateWords, type User } from "./users"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
 export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
@@ -49,10 +49,14 @@ export function createApiRoutes(deps: {
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
   }
-  const owner = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
-    return signedIn((req, actor) => {
-      if (!auth.isOwner(actor.user)) throw new HttpError(403, "owners_only", "Only owners can invite")
-      return handler(req, actor)
+  /** For what a lost device must not be able to do. */
+  const browser = (handler: (req: BunRequest, user: User) => Response | Promise<Response>): Handler => {
+    return (req) => handler(req, auth.requireBrowser(req))
+  }
+  const owner = (handler: (req: BunRequest, user: User) => Response | Promise<Response>): Handler => {
+    return browser((req, user) => {
+      if (!auth.isOwner(user)) throw new HttpError(403, "owners_only", "Only owners can invite")
+      return handler(req, user)
     })
   }
 
@@ -70,7 +74,7 @@ export function createApiRoutes(deps: {
       }),
     },
     "/api/me/public-key": {
-      PUT: signedIn(async (req, { user }) => {
+      PUT: browser(async (req, user) => {
         const publicKey = fromBase64((await readBody(req, publicKeyBody)).publicKey)
         // The key can't be changed later, so one that can't be sealed to must not get in.
         const usable =
@@ -92,6 +96,11 @@ export function createApiRoutes(deps: {
         Response.json(patchSettings(db, user.id, await readBody(req, settingsPatchSchema))),
       ),
     },
+    "/api/words": {
+      POST: signedIn(async (req, { user }) =>
+        Response.json(updateWords(db, user.id, await readBody(req, wordsChangeSchema))),
+      ),
+    },
     "/api/devices": {
       GET: signedIn((_req, { user, deviceId }) => Response.json(listDevices(db, user.id, deviceId))),
     },
@@ -111,24 +120,22 @@ export function createApiRoutes(deps: {
       POST: async (req) => Response.json(pollDeviceRequest(db, (await readBody(req, pollBody)).deviceCode)),
     },
     "/api/device/request": {
-      GET: (req) => {
-        auth.requireBrowser(req)
+      GET: browser((req) => {
         const request = findDeviceRequest(db, new URL(req.url).searchParams.get("code") ?? "")
         if (!request) throw notFound("Code")
         return Response.json(request)
-      },
+      }),
     },
     "/api/device/approve": {
-      POST: async (req) => {
-        const user = auth.requireBrowser(req)
+      POST: browser(async (req, user) => {
         const { userCode, allow } = await readBody(req, approveBody)
         if (!answerDeviceRequest(db, user.id, userCode, allow)) throw notFound("Code")
         return noContent()
-      },
+      }),
     },
     "/api/invites": {
       GET: owner(() => Response.json(listInvites(db, baseUrl))),
-      POST: owner(async (req, { user }) => {
+      POST: owner(async (req, user) => {
         const { email } = await readBody(req, inviteBody)
         return Response.json(createInvite(db, baseUrl, user.id, email), { status: 201 })
       }),

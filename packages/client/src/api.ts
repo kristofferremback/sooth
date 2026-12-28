@@ -1,17 +1,23 @@
-import type {
-  ApiError,
-  Device,
-  DevicePoll,
-  DeviceKind,
-  DeviceRequest,
-  DeviceStart,
-  Invite,
-  Me,
-  RecordingPage,
-  RecordingSummary,
-  Settings,
-  SettingsPatch,
+import {
+  USER_HEADER,
+  type ApiError,
+  type Device,
+  type DevicePoll,
+  type DeviceKind,
+  type DeviceRequest,
+  type DeviceStart,
+  type Invite,
+  type Me,
+  type RecordingPage,
+  type RecordingSummary,
+  type Settings,
+  type SettingsPatch,
+  type WordsChange,
 } from "@sooth/protocol"
+
+const TIMEOUT_MS = 15_000
+/** An hour of audio is 14 MB. */
+const AUDIO_TIMEOUT_MS = 5 * 60_000
 
 export class ApiRequestError extends Error {
   constructor(
@@ -24,20 +30,27 @@ export class ApiRequestError extends Error {
   }
 }
 
+export interface BrowserPage {
+  userId: string
+  /** Called when any request finds that the browser is signed out, or signed in to another account. */
+  lost(reason: "signed_out" | "account_changed"): void
+}
+
 export class Api {
   /** `server` is an origin, such as https://sooth.example.com. */
   constructor(
     readonly server: string,
     /** Null in a browser, which has a cookie instead. */
     readonly token: string | null,
-    /** Called when any request finds that the sign-in is no longer valid. */
-    private readonly signedOut?: () => void,
+    /** The account that a page in a browser shows, once it knows. */
+    private readonly page?: BrowserPage,
   ) {}
 
   me = () => this.json<Me>("GET", "/api/me")
   setPublicKey = (publicKey: string) => this.request("PUT", "/api/me/public-key", { publicKey })
   logout = () => this.request("POST", "/api/logout")
   updateSettings = (patch: SettingsPatch) => this.json<Settings>("PATCH", "/api/settings", patch)
+  changeWords = (change: WordsChange) => this.json<Settings>("POST", "/api/words", change)
 
   startDevice = (name: string, kind: DeviceKind) =>
     this.json<DeviceStart>("POST", "/api/device/start", { name, kind })
@@ -55,10 +68,8 @@ export class Api {
 
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
   deleteRecording = (id: string) => this.request("DELETE", `/api/recordings/${encodeURIComponent(id)}`)
-  async sealedAudio(id: string): Promise<Uint8Array> {
-    const response = await this.request("GET", `/api/recordings/${encodeURIComponent(id)}/audio`)
-    return new Uint8Array(await response.arrayBuffer())
-  }
+  sealedAudio = (id: string) =>
+    this.fetch("GET", `/api/recordings/${encodeURIComponent(id)}/audio`, undefined, AUDIO_TIMEOUT_MS)
 
   recordingPage(limit: number, before: string | null = null): Promise<RecordingPage> {
     const query = new URLSearchParams({ limit: String(limit), ...(before && { before }) })
@@ -76,23 +87,41 @@ export class Api {
   }
 
   private async json<T>(method: string, path: string, body?: object): Promise<T> {
-    return (await (await this.request(method, path, body)).json()) as T
+    return JSON.parse(new TextDecoder().decode(await this.fetch(method, path, body))) as T
   }
 
-  private async request(method: string, path: string, body?: object): Promise<Response> {
+  private async request(method: string, path: string, body?: object): Promise<void> {
+    await this.fetch(method, path, body)
+  }
+
+  private async fetch(method: string, path: string, body?: object, timeoutMs = TIMEOUT_MS): Promise<Uint8Array> {
     const headers: Record<string, string> = {}
     if (this.token) headers.authorization = `Bearer ${this.token}`
+    if (this.page) headers[USER_HEADER] = this.page.userId
     if (body) headers["content-type"] = "application/json"
+    const signal = AbortSignal.timeout(timeoutMs)
     let response: Response
+    let bytes: Uint8Array
     try {
-      response = await fetch(this.server + path, { method, headers, body: body && JSON.stringify(body) })
+      response = await fetch(this.server + path, { method, headers, body: body && JSON.stringify(body), signal })
+      bytes = new Uint8Array(await response.arrayBuffer())
     } catch {
       throw new ApiRequestError(null, "unreachable", `Couldn't reach ${this.server}`)
     }
-    if (response.ok) return response
-    if (response.status === 401) this.signedOut?.()
-    const { error } = ((await response.json().catch(() => null)) ?? {}) as Partial<ApiError>
+    if (response.ok) return bytes
+    const error = readError(bytes)
+    if (response.status === 401) this.page?.lost("signed_out")
+    if (error?.code === "account_changed") this.page?.lost("account_changed")
     const message = error?.message ?? `${this.server} answered ${response.status}`
     throw new ApiRequestError(response.status, error?.code ?? "bad_response", message)
+  }
+}
+
+/** Something between here and the server may answer with a page instead. */
+function readError(body: Uint8Array): ApiError["error"] | null {
+  try {
+    return (JSON.parse(new TextDecoder().decode(body)) as Partial<ApiError>).error ?? null
+  } catch {
+    return null
   }
 }

@@ -1,4 +1,4 @@
-import { WORD_MAX_LENGTH, WORDS_MAX } from "@sooth/protocol"
+import { WORD_MAX_LENGTH, WORDS_MAX, type WordsChange } from "@sooth/protocol"
 import { useRef, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { explain, Field, Screen, useNotice } from "./ui"
@@ -6,17 +6,16 @@ import { explain, Field, Screen, useNotice } from "./ui"
 const NEAR_LIMIT = WORDS_MAX - 10
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const without = (words: string[], gone: string) => words.filter((word) => !same(word, gone))
 
 export function Words() {
-  const { settings, changeSettings } = useAccount()
+  const { settings, changeWords } = useAccount()
   const { words } = settings
   const say = useNotice()
   const list = useRef<HTMLUListElement>(null)
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
-  const change = (edit: (words: string[]) => string[]) =>
-    changeSettings(({ words }) => ({ words: edit(words) })).catch((error: unknown) => {
+  const change = (words: WordsChange) =>
+    changeWords(words).catch((error: unknown) => {
       say({ text: `Your words weren’t saved. ${explain(error)}`, failed: true })
       throw error
     })
@@ -39,20 +38,20 @@ export function Words() {
     if (excess > 0) return setProblem(`There’s room for ${WORDS_MAX} words, and this is ${excess} too many.`)
     setProblem(null)
     setTyped("")
-    change((words) => [...words, ...added]).catch(() => setTyped(typed))
+    change({ add: added }).catch(() => setTyped(typed))
   }
 
   const remove = (word: string) => {
     const at = words.indexOf(word)
     say({
       text: `Removed ${word}`,
-      undo: () => void change((words) => without(words, word).toSpliced(at, 0, word)).catch(() => {}),
+      undo: () => void change({ add: [word] }).catch(() => {}),
     })
     // The pressed button goes away, so its neighbour takes the focus.
     const buttons = list.current!.querySelectorAll("button")
     const neighbour = buttons[at + 1] ?? buttons[at - 1]
     neighbour?.focus({ preventScroll: true })
-    change((words) => without(words, word)).catch(() => {})
+    change({ remove: [word] }).catch(() => {})
   }
 
   return (

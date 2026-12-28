@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { createHmac, timingSafeEqual } from "node:crypto"
+import { USER_HEADER } from "@sooth/protocol"
 import type { AuthConfig, Config } from "./config"
 import { HttpError } from "./http"
 import { hashSecret, newSecret } from "./ids"
@@ -73,6 +74,11 @@ export class Auth {
     if (req.method !== "GET" && req.headers.get("origin") !== this.config.baseUrl) {
       throw new HttpError(403, "bad_origin", "Request came from another site")
     }
+    // The cookie belongs to the whole browser, so it can change under a page that was opened by another account.
+    const expected = req.headers.get(USER_HEADER)
+    if (expected && expected !== user.id) {
+      throw new HttpError(409, "account_changed", "Another account signed in in this browser")
+    }
     return user
   }
 
@@ -99,7 +105,7 @@ export class Auth {
     if (auth.kind === "disabled") return redirect("/")
     const params = new URL(req.url).searchParams
     const code = params.get("code")
-    const [state, encodedPath] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
+    const [state] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
     if (!code || !state || params.get("state") !== state) {
       throw new HttpError(400, "bad_callback", "Sign-in expired. Try again.")
     }
@@ -109,11 +115,17 @@ export class Auth {
       this.log("login_refused")
       throw new HttpError(403, "not_invited", `${email} isn’t invited to Sooth. Ask an owner to invite this address.`)
     }
-    // The state cookie isn't signed, so its path is checked again.
-    return redirect(this.safeNextPath(decodeURIComponent(encodedPath ?? "/")), [
+    return redirect(this.nextPath(req), [
       this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000),
       this.cookie(STATE_COOKIE, "", 0),
     ])
+  }
+
+  /** Where the sign-in that `req` comes back from was headed. */
+  nextPath(req: Request): string {
+    const [, encodedPath] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
+    // The state cookie isn't signed, so its path is checked again.
+    return this.safeNextPath(decodeURIComponent(encodedPath || "/"))
   }
 
   logout(req: Request): Response {
@@ -179,10 +191,14 @@ export class Auth {
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`
   }
 
-  /** Resolving like a browser does exposes tricks such as `/\evil.com` as another origin. */
+  /**
+   * Resolving like a browser does exposes tricks such as `/\evil.com` as another origin. A path can still start with
+   * two slashes after that, as `/.//evil.com` does, and a browser takes those for another origin.
+   */
   private safeNextPath(next: string): string {
     const url = URL.parse(next, this.config.baseUrl)
-    return url?.origin === this.config.baseUrl ? url.pathname + url.search : "/"
+    const safe = url?.origin === this.config.baseUrl && !url.pathname.startsWith("//")
+    return safe ? url.pathname + url.search : "/"
   }
 }
 

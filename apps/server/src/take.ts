@@ -13,7 +13,7 @@ import { PcmBuffer } from "./pcm"
 import type { FinishedTake } from "./recordings"
 import type { Timing } from "./timing"
 import type { Upstream } from "./transcription"
-import { Stretch } from "./transcription/stretch"
+import { Feed } from "./transcription/feed"
 
 const MAX_BYTES = MAX_TAKE_MS * BYTES_PER_MS
 
@@ -49,7 +49,7 @@ export class Take {
   private client: TakeClient | null = null
   private readonly createdAt = Date.now()
   private readonly audio = new PcmBuffer()
-  private readonly stretches: Stretch[]
+  private readonly feed: Feed
   private readonly transcribed = Promise.withResolvers<void>()
   private readonly settled: string[] = []
   private shownPartial = ""
@@ -66,7 +66,12 @@ export class Take {
     private readonly options: TakeOptions,
     private readonly deps: TakeDeps,
   ) {
-    this.stretches = [this.createStretch(0)]
+    this.feed = new Feed(this.audio, deps.upstream, deps.timing, {
+      partial: (text) => this.showPartial(text),
+      final: (text) => this.settle(text),
+      done: () => this.transcribed.resolve(),
+      unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
+    })
   }
 
   /** Resolves when a finished take has been delivered and saved. */
@@ -106,7 +111,7 @@ export class Take {
     const fresh = audio.subarray(length - offset, MAX_BYTES - offset)
     if (!fresh.length) return true
     this.audio.append(fresh)
-    this.stretches.at(-1)!.pump()
+    this.feed.pump()
     if (this.audio.length === MAX_BYTES) {
       this.limited = true
       this.send({ type: "limit" })
@@ -141,41 +146,14 @@ export class Take {
     client?.close()
   }
 
-  private createStretch(start: number): Stretch {
-    return new Stretch(start, this.audio, this.deps.upstream, this.deps.timing, {
-      changed: (stretch, isFinal) => this.advance(stretch, isFinal),
-      unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
-    })
-  }
-
   private completeWhenReceived(): void {
     if (this.finishBytes !== null && this.audio.length >= this.finishBytes) this.work = this.complete()
   }
 
-  private advance(stretch: Stretch, isFinal: boolean): void {
-    if (this.gone) return
-    if (isFinal && stretch.rotationDue) this.rotate(stretch)
-    let front = this.stretches[0]
-    while (front) {
-      for (const text of front.finals.splice(0)) this.settle(text)
-      if (!front.done) break
-      this.stretches.shift()
-      front = this.stretches[0]
-    }
-    if (!front) return this.transcribed.resolve()
-    if (front.partial === this.shownPartial) return
-    this.shownPartial = front.partial
-    this.send({ type: "partial", text: front.partial })
-  }
-
-  /** Later stretches wait for earlier ones in `advance`, so finals stay in order. */
-  private rotate(stretch: Stretch): void {
-    const { sent, end } = stretch
-    this.deps.log("provider_rotated", { takeId: this.options.id, atMs: Math.round(sent / BYTES_PER_MS) })
-    const next = this.createStretch(sent)
-    this.stretches.push(next)
-    if (end !== null) next.finishAt(end)
-    stretch.finishAt(sent)
+  private showPartial(text: string): void {
+    if (text === this.shownPartial) return
+    this.shownPartial = text
+    this.send({ type: "partial", text })
   }
 
   private settle(text: string): void {
@@ -188,7 +166,7 @@ export class Take {
   private async complete(): Promise<void> {
     this.phase = "finishing"
     const startedAt = performance.now()
-    this.stretches.at(-1)!.finishAt(this.audio.length)
+    this.feed.finishAt(this.audio.length)
     await this.transcribed.promise
     if (this.gone) return
     const transcribedAt = performance.now()
@@ -270,7 +248,7 @@ export class Take {
     this.gone = true
     this.client = null
     clearTimeout(this.resumeTimer)
-    for (const stretch of this.stretches) stretch.close()
+    this.feed.close()
     this.deps.cleanup.cancel()
     this.deps.onGone()
   }

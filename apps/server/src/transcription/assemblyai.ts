@@ -1,8 +1,6 @@
 import { SAMPLE_RATE } from "@sooth/protocol"
 import { selectTerms, type Provider } from "./session"
 
-const FLUSH_FINAL_QUIET_MS = 300
-
 /** Frames must be 20 to 1000 ms, which the feed's fixed 100 ms chunks satisfy. */
 export const assemblyai: Provider = {
   label: "AssemblyAI",
@@ -22,12 +20,18 @@ export const assemblyai: Provider = {
       flushMessages: [JSON.stringify({ type: "Terminate" })],
       encodeAudio: (audio) => audio,
       handleMessage(raw, events) {
-        const message = raw as { type?: string; transcript?: string; end_of_turn?: boolean; error_code?: number }
+        const message = raw as {
+          type?: string
+          transcript?: string
+          end_of_turn?: boolean
+          words?: { end: number }[]
+          error_code?: number
+        }
         switch (message.type) {
           case "Turn":
             if (!message.transcript) return
-            events.delta(message.transcript, message.end_of_turn === true)
-            if (message.end_of_turn) events.flushSettledAfterQuiet(FLUSH_FINAL_QUIET_MS)
+            if (message.end_of_turn) events.final(message.transcript, message.words?.at(-1)?.end)
+            else events.partial(message.transcript)
             return
           case "Termination":
             events.streamEnded()

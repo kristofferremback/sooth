@@ -224,7 +224,7 @@ test("should rotate without losing words when a whole recording is replayed at o
   expect(server.provider.urls.length).toBeGreaterThan(2)
 })
 
-test("should resend from before the last final when the provider fails", async () => {
+test("should resend from the end of the last final when the provider fails", async () => {
   const server = new TestServer()
   const user = await server.createUser()
   const audio = joinAudio(speak(1, 2, 3), PAUSE, speak(4, 5, 6), speak(7, 8))
@@ -237,6 +237,74 @@ test("should resend from before the last final when the provider fails", async (
   take.send({ type: "finish", bytes: audio.length })
   expect((await take.waitFor("result")).raw).toBe(said(...range(1, 8)))
   expect(server.provider.urls.length).toBe(2)
+})
+
+test.each([
+  ["fails", {}],
+  ["rotates", { rotateMs: 0 }],
+])("should neither lose nor repeat words when a provider that lags behind %s", async (_, timing) => {
+  const server = new TestServer({ timing, providers: { deepgram: { maxSpeed: 10 } } })
+  const user = await server.createUser()
+  server.provider.lagMs = 150
+  const audio = joinAudio(...SENTENCES.flatMap((words) => [speak(...words), PAUSE]))
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(audio)
+  await take.waitFor("final")
+  if (!("rotateMs" in timing)) server.provider.crash()
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).raw).toBe(said(...range(1, 30)))
+  expect(server.provider.urls.length).toBeGreaterThan(1)
+})
+
+test("should rather repeat words than lose them when a final doesn't say what it covers", async () => {
+  const server = new TestServer({ providers: { deepgram: { maxSpeed: 4 } } })
+  const user = await server.createUser()
+  Object.assign(server.provider, { lagMs: 300, timestamps: false })
+  const audio = joinAudio(speak(...range(1, 50)), PAUSE, speak(...range(51, 80)))
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(audio)
+  await take.waitFor("final")
+  const heard = server.provider.chunks
+  server.provider.crash()
+  take.send({ type: "finish", bytes: audio.length })
+  const { raw } = await take.waitFor("result")
+  expect(raw).toEndWith(said(...range(51, 80)))
+  for (const word of range(1, 80)) expect(raw.split(" ")).toContain(`zebra${word}`)
+  // It didn't start from the beginning either.
+  expect(server.provider.chunks - heard).toBeLessThan(audio.length / 3200)
+})
+
+test("should ask again when the provider never confirms the last words", async () => {
+  const server = new TestServer({ timing: { flushWaitMs: 30 } })
+  const user = await server.createUser()
+  server.provider.stalls = 1
+  const audio = joinAudio(speak(1, 2), PAUSE, speak(3))
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(audio)
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).raw).toBe(said(1, 2, 3))
+  expect(server.provider.urls.length).toBe(2)
+})
+
+test("should report transcription_unavailable when the provider keeps stalling", async () => {
+  const server = new TestServer({ timing: { flushWaitMs: 30 } })
+  const user = await server.createUser()
+  server.provider.stalls = Infinity
+  const audio = joinAudio(speak(1, 2), PAUSE, speak(3))
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(audio)
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("error")).code).toBe("transcription_unavailable")
+  expect(take.find("result")).toBeUndefined()
+})
+
+test("should say that it is alive while nothing else happens", async () => {
+  const server = new TestServer({ timing: { aliveMs: 20 } })
+  const user = await server.createUser()
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  await take.until(() => take.messages.filter(({ type }) => type === "alive").length >= 3)
+  take.send({ type: "cancel" })
+  await take.waitForClose()
 })
 
 test("should not use up its attempts when the provider hangs up on a client that is away", async () => {

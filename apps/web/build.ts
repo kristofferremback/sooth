@@ -49,9 +49,15 @@ async function readFiles(directory: string): Promise<WebFiles> {
   return new Map((await readdir(directory)).map((name) => [`/${name}`, Bun.file(join(directory, name))]))
 }
 
-/** Answers the HTML routes. `signInError` puts the page in the state where Google sign-in was refused or failed. */
+interface SignInFailure {
+  error: { status: number; code: string; message: string }
+  /** The path that signing in was for. */
+  next: string
+}
+
+/** Answers the HTML routes. `failure` puts the page in the state where Google sign-in was refused or failed. */
 export function serveWeb(getFiles: (path: string) => WebFiles | Promise<WebFiles>) {
-  return async (req: Request, signInError?: { status: number; code: string; message: string }): Promise<Response> => {
+  return async (req: Request, failure?: SignInFailure): Promise<Response> => {
     const { pathname } = new URL(req.url)
     const files = await getFiles(pathname)
     const file = pathname !== HTML && files.get(pathname)
@@ -61,12 +67,13 @@ export function serveWeb(getFiles: (path: string) => WebFiles | Promise<WebFiles
       return compressed(req, file, { "cache-control": caching })
     }
     let html = await files.get(HTML)!.text()
-    if (signInError) {
-      const { code, message } = signInError
-      const meta = `<meta name="sign-in-error" data-code="${code}" content="${Bun.escapeHTML(message)}">`
+    if (failure) {
+      const { error, next } = failure
+      const data = `data-code="${error.code}" data-next="${Bun.escapeHTML(next)}"`
+      const meta = `<meta name="sign-in-error" ${data} content="${Bun.escapeHTML(error.message)}">`
       html = html.replace("</head>", () => `${meta}</head>`)
     }
-    const status = signInError?.status ?? (PATHS.includes(pathname) ? 200 : 404)
+    const status = failure?.error.status ?? (PATHS.includes(pathname) ? 200 : 404)
     const page = new Blob([html], { type: "text/html;charset=utf-8" })
     return compressed(req, page, { "cache-control": "no-store" }, status)
   }

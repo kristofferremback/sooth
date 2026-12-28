@@ -5,9 +5,11 @@ interface Side {
   waiting: Buffer[]
 }
 
-/** A TCP connection to the server that can be cut and refused. */
+/** A TCP connection to the server that can be cut, refused and frozen. */
 export class Proxy {
   refuse = false
+  /** Keeps connections open and loses everything on them, like a network that went away. */
+  freeze = false
   connections = 0
   private readonly clients = new Set<Socket<Side>>()
   private readonly listener
@@ -16,6 +18,7 @@ export class Proxy {
   constructor(target: string) {
     const { hostname, port } = new URL(target)
     const forward = (socket: Socket<Side>, data: Buffer) => {
+      if (this.freeze) return
       const { peer, waiting } = socket.data
       if (!peer) waiting.push(Buffer.from(data))
       else write(peer, data)

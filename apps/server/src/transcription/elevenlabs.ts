@@ -24,7 +24,7 @@ export const elevenlabs: Provider = {
   // Undocumented; 4 is our assumption.
   maxSpeed: 4,
   protocol({ url, apiKey, model, terms }) {
-    const params = new URLSearchParams({ model_id: model, commit_strategy: "vad" })
+    const params = new URLSearchParams({ model_id: model, commit_strategy: "vad", include_timestamps: "true" })
     for (const term of selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: 1000 })) {
       params.append("keyterms", term)
     }
@@ -43,23 +43,33 @@ export const elevenlabs: Provider = {
       flushMessages: Array.from({ length: EMPTY_COMMITS_AT_STREAM_END + 1 }, () => commitSilence),
       encodeAudio: (audio) => audioChunk(audio, false),
       handleMessage(raw, events) {
-        const { message_type: type = "", text } = raw as { message_type?: string; text?: string }
+        const {
+          message_type: type = "",
+          text,
+          words,
+        } = raw as { message_type?: string; text?: string; words?: { end: number }[] | null }
         if (FAILURES.has(type)) return events.failed(type)
         switch (type) {
           case "partial_transcript":
             if (!text) return
             emptyCommits = 0
-            events.delta(text, false)
+            events.partial(text)
             return
           case "committed_transcript":
-          case "committed_transcript_with_timestamps":
             if (text) {
               emptyCommits = 0
-              events.delta(text, true)
+              // It comes again with timestamps, and becomes final then.
+              events.partial(text)
             } else if (++emptyCommits >= EMPTY_COMMITS_AT_STREAM_END) {
               events.streamEnded()
             }
             return
+          case "committed_transcript_with_timestamps": {
+            const end = words?.at(-1)?.end
+            // In seconds.
+            if (text) events.final(text, end === undefined ? undefined : end * 1000)
+            return
+          }
           case "commit_throttled":
           case "insufficient_audio_activity":
             events.streamEnded()

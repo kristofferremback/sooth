@@ -28,12 +28,18 @@ export const deepgram: Provider = {
         const message = raw as {
           type?: string
           is_final?: boolean
+          /** Both in seconds. */
+          start?: number
+          duration?: number
           channel?: { alternatives?: { transcript?: string }[] }
         }
         switch (message.type) {
           case "Results": {
             const text = message.channel?.alternatives?.[0]?.transcript ?? ""
-            if (text || message.is_final) events.delta(text, message.is_final === true)
+            const { start, duration } = message
+            const endMs = start === undefined || duration === undefined ? undefined : (start + duration) * 1000
+            if (message.is_final) events.final(text, endMs)
+            else if (text) events.partial(text)
             return
           }
           case "Metadata":

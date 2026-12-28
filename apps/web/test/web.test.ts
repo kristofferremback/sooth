@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { createRecoveryKey } from "@sooth/crypto"
-import type { DeviceStart, Me } from "@sooth/protocol"
+import type { DeviceStart, Me, RecordingPage } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { completion, newTakeId, OWNER, said, speak, TestServer } from "../../server/test/harness"
 import { buildDist, readWeb, serveWeb, type WebFiles } from "../build"
@@ -60,7 +60,8 @@ class Visitor {
 
   async saveKey(): Promise<string> {
     const key = await this.readKey()
-    await this.page.getByLabel(/last four characters/).fill(key.slice(-4))
+    await this.button("I’ve saved it").click()
+    await this.page.getByLabel(/last four characters/i).fill(key.slice(-4))
     await this.button("Continue").click()
     await this.heading("Your takes will show up here")
     return key
@@ -140,13 +141,19 @@ test("should make a key, keep it out of reach and open the first take when someo
   await page.getByRole("link", { name: "Download" }).click()
   expect(readFileSync(await (await downloading).path(), "utf8")).toBe(`${key}\n`)
 
-  await page.getByLabel(/last four characters/).fill("UUUU")
+  await visitor.button("I’ve saved it").click()
+  await visitor.heading("Check that you saved it")
+  expect(await page.locator("body").innerText()).not.toContain(key.slice(-4))
+  await page.getByLabel(/last four characters/i).fill("UUUU")
   await visitor.button("Continue").click()
-  await visitor.see("That doesn’t match the end of the key")
+  await visitor.see("that makes a new key, and the one you saved would open nothing")
+  await visitor.button("Show the key again").click()
+  expect(await visitor.readKey()).toBe(key)
+  await visitor.button("I’ve saved it").click()
   const me = async () => (await (await server.request("GET", "/api/me", await visitor.cookie())).json()) as Me
   expect((await me()).publicKey).toBeNull()
 
-  await page.getByLabel(/last four characters/).fill(key.slice(-4).toLowerCase())
+  await page.getByLabel(/last four characters/i).fill(key.slice(-4).toLowerCase())
   await visitor.button("Continue").click()
   await visitor.heading("Your takes will show up here")
   expect(await visitor.storedKeys()).toEqual([{ id: (await me()).id, extractable: false }])
@@ -163,14 +170,22 @@ test("should make a key, keep it out of reach and open the first take when someo
   const dictate = await visitor.dictation()
   // New takes turn up when someone comes back to the window.
   const comeBack = () => page.evaluate(() => void window.dispatchEvent(new Event("focus")))
+  await dictate(8)
   await dictate(1, 2)
   await comeBack()
   await visitor.see("ZEBRA1 ZEBRA2")
+  // It plays on when a newer take takes its place at the top.
+  await visitor.button("Play").click()
+  await visitor.button("Pause").waitFor()
+  const player = await page.locator("audio").elementHandle()
+  await player!.evaluate((audio: HTMLAudioElement) => (audio.loop = true))
   await dictate(3)
   await comeBack()
   await comeBack()
   await visitor.see("ZEBRA3")
-  const newestFirst = [expect.stringContaining("ZEBRA3"), expect.stringContaining("ZEBRA1 ZEBRA2")]
+  await page.locator(".take audio").waitFor({ state: "attached" })
+  expect(await player!.evaluate((audio: HTMLAudioElement) => audio.isConnected && !audio.paused)).toBe(true)
+  const newestFirst = ["ZEBRA3", "ZEBRA1 ZEBRA2", "ZEBRA8"].map((text) => expect.stringContaining(text))
   expect(await page.locator("article").allInnerTexts()).toEqual(newestFirst)
   await page.reload()
   await visitor.see("ZEBRA1 ZEBRA2")
@@ -212,7 +227,8 @@ test("should send someone to the existing key when another window made one first
   const first = await Visitor.open(server)
   const key = await first.setUp()
 
-  await late.page.getByLabel(/last four characters/).fill(unused.slice(-4))
+  await late.button("I’ve saved it").click()
+  await late.page.getByLabel(/last four characters/i).fill(unused.slice(-4))
   await late.button("Continue").click()
   await late.see("A key was already made for this account")
   await late.unlock(key)
@@ -253,8 +269,13 @@ test("should show, copy, play and delete a take as written and as said", async (
   await visitor.button("Play").click()
   await page.waitForFunction(() => (document.querySelector("audio")?.currentTime ?? 0) > 0)
 
-  await visitor.button("Delete").click()
-  await visitor.button("Delete for good").click()
+  await visitor.button("Delete").focus()
+  // Holding the key down repeats it.
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter")
+  await page.keyboard.up("Enter")
+  await visitor.button("Delete for good").waitFor()
+  expect(server.blobs()).toHaveLength(2)
+  await page.keyboard.press("Enter")
   await visitor.see("Deleted")
   await page.locator(".latest", { hasText: "ZEBRA9" }).waitFor()
   await page.reload()
@@ -294,12 +315,22 @@ test("should find a take on an older page and keep the list when one can't be op
   await page.getByRole("searchbox").fill("okapi")
   await visitor.see("Nothing found")
 
+  // What a page that fails leaves to be searched.
+  await page.route(/before=/, (route) => route.abort())
+  await page.reload()
+  await visitor.see("This take can’t be opened with your key")
+  await page.getByRole("searchbox").fill("zebra999")
+  await visitor.see("0 takes found in the 50 searched so far.")
+  await page.unroute(/before=/)
+  await visitor.button("Try again").click()
+  await visitor.see("1 take found")
+
   await page.getByRole("searchbox").fill("")
   await page.reload()
   await visitor.see("This take can’t be opened with your key")
   await page.keyboard.press("End")
   await page.waitForFunction(() => document.querySelectorAll("article").length === 53)
-  await visitor.finish()
+  await visitor.finish(/ERR_FAILED/)
 }, 30_000)
 
 test("should keep words and settings after a reload, and put back what couldn't be saved", async () => {
@@ -347,13 +378,18 @@ test("should let a device in through sign-in, and remove it again", async () => 
 
   const laptop = await start("Laptop")
   await visitor.signIn(new URL(laptop.approveUrl).pathname + new URL(laptop.approveUrl).search)
+  await visitor.heading("Let a device use Sooth?")
+  await visitor.see("It says its name is “Laptop”.")
+  await visitor.see("If you didn’t start this, press Deny.")
   await visitor.see(laptop.userCode)
   await visitor.button("Allow").click()
   await visitor.heading("Go back to your terminal")
+  expect(new URL(page.url()).search).toBe("")
   expect(await poll(laptop)).toMatchObject({ status: "approved", email: OWNER })
 
   const other = await start("Other")
-  await page.goto("/device")
+  await page.reload()
+  await visitor.heading("Connect a device")
   await page.getByLabel("Code on your device").fill("ZZZZ-ZZZZ")
   await visitor.button("Continue").click()
   await visitor.heading("That code doesn’t work")
@@ -379,8 +415,10 @@ test("should turn away an address until an owner invites it", async () => {
 
   const friend = await Visitor.open(server)
   server.google.account = "friend@example.com"
-  await friend.signIn()
+  await friend.signIn("/device?code=ABCD-1234")
   await friend.heading("You’re not invited yet")
+  const again = friend.page.getByRole("link", { name: "Use another account" })
+  expect(await again.getAttribute("href")).toBe("/login?next=%2Fdevice%3Fcode%3DABCD-1234")
   await friend.see("friend@example.com isn’t invited to Sooth. Ask an owner to invite this address.")
 
   await owner.page.getByRole("link", { name: "Settings" }).click()
@@ -417,6 +455,134 @@ test("should forget the key when signing out, and keep it when the sign-in only 
   await visitor.unlock(key)
   await visitor.see("ZEBRA5")
   await visitor.finish(/status of 401/)
+}, 20_000)
+
+test("should forget the key when signing out after the sign-in expired", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  await visitor.setUp()
+  await visitor.page.getByRole("link", { name: "Settings" }).click()
+  await visitor.see("None yet")
+  await visitor.context.clearCookies()
+  await visitor.button("Sign out").click()
+  await visitor.heading(/Sooth turns the way you talk/)
+  expect(await visitor.storedKeys()).toEqual([])
+  await visitor.finish(/status of 401/)
+}, 20_000)
+
+test("should start over with the other account when it signed in in the same browser", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page, context } = visitor
+  await visitor.setUp()
+  const email = "friend@example.com"
+  await server.request("POST", "/api/invites", await visitor.cookie(), { email })
+  const start = (await (
+    await server.request("POST", "/api/device/start", null, { name: "Mac", kind: "mac" })
+  ).json()) as DeviceStart
+  const settings = await context.newPage()
+  await settings.goto("/settings")
+  await settings.getByText("None yet").waitFor()
+  await page.goto(`/device?code=${start.userCode}`)
+  await visitor.see("It will act as owner@example.com")
+
+  server.google.account = email
+  await (await context.newPage()).goto("/login")
+  const friendCookie = await visitor.cookie()
+  await visitor.button("Allow").click()
+  await visitor.see("It will act as friend@example.com")
+  const poll = await server.request("POST", "/api/device/poll", null, { deviceCode: start.deviceCode })
+  expect(await poll.json()).toEqual({ status: "pending" })
+
+  // Signing out of the owner's page forgets the owner's key and leaves the friend signed in.
+  expect(await visitor.storedKeys()).toHaveLength(1)
+  await settings.getByRole("button", { name: "Sign out" }).click()
+  await settings.getByRole("heading", { name: "Save your recovery key" }).waitFor()
+  expect(await visitor.storedKeys()).toEqual([])
+  expect(await visitor.cookie()).toBe(friendCookie)
+  await visitor.finish(/status of 409/)
+}, 20_000)
+
+test("should make no key for another account than the one it is shown to", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  await visitor.signIn()
+  const unused = await visitor.readKey()
+  await visitor.button("I’ve saved it").click()
+  const email = "friend@example.com"
+  await server.request("POST", "/api/invites", await visitor.cookie(), { email })
+  server.google.account = email
+  await (await visitor.context.newPage()).goto("/login")
+
+  await visitor.page.getByLabel(/last four characters/i).fill(unused.slice(-4))
+  await visitor.button("Continue").click()
+  await visitor.heading("Save your recovery key")
+  await visitor.see("Signed in as friend@example.com")
+  expect(await visitor.readKey()).not.toBe(unused)
+  const me = (await (await server.request("GET", "/api/me", await visitor.cookie())).json()) as Me
+  expect(me).toMatchObject({ email, publicKey: null })
+  await visitor.finish(/status of 409/)
+}, 20_000)
+
+test("should show takes in order when an earlier one is saved later, and open a hit where it was found", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  await visitor.setUp()
+  const dictate = await visitor.dictation()
+  const ids = [await dictate(1), await dictate(2), await dictate(3)]
+  let hidden = ids[1]
+  const asked: string[] = []
+  await page.route("**/api/recordings?*", async (route) => {
+    asked.push(route.request().url())
+    const response = await route.fetch()
+    const body = (await response.json()) as RecordingPage
+    body.recordings = body.recordings.filter(({ id }) => id !== hidden)
+    await route.fulfill({ response, json: body })
+  })
+  await page.reload()
+  await visitor.see("ZEBRA1")
+  expect(await page.locator("article").count()).toBe(2)
+  hidden = undefined
+  server.openRouter.answer = () => completion("Something else.")
+  await dictate(4)
+  asked.length = 0
+  await page.evaluate(() => void window.dispatchEvent(new Event("focus")))
+  await visitor.see("ZEBRA2")
+  expect(await page.locator("article").allInnerTexts()).toEqual(
+    ["Something else.", "ZEBRA3", "ZEBRA2", "ZEBRA1"].map((text) => expect.stringContaining(text)),
+  )
+  expect(asked).toHaveLength(1)
+
+  await page.getByRole("searchbox").fill("zebra4")
+  await page.locator(".preview").click()
+  await visitor.button("Said").and(page.locator("[aria-pressed=true]")).waitFor()
+  await page.locator("del", { hasText: "zebra4" }).waitFor()
+  await visitor.finish()
+}, 20_000)
+
+test("should say there is no room when undoing a removal with 100 words", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  await visitor.setUp()
+  const cookie = await visitor.cookie()
+  const add = (...words: string[]) => server.request("POST", "/api/words", cookie, { add: words })
+  await add(...Array.from({ length: 100 }, (_, i) => `word ${i}`))
+  await page.goto("/words")
+  await visitor.button("Remove word 5").click()
+  while ((await add("Kubernetes")).status !== 200) await Bun.sleep(20)
+  await visitor.button("Undo").click()
+  await visitor.see("There’s no room for more than 100 words. Remove one first.")
+  expect(await page.locator(".words li").count()).toBe(99)
+  await visitor.finish(/status of 400/)
+
+  const narrow = await Visitor.open(server)
+  await narrow.page.setViewportSize({ width: 320, height: 640 })
+  await narrow.signIn("/words")
+  const [field, button] = [narrow.page.getByLabel(/Add words/), narrow.button("Add")]
+  expect((await field.boundingBox())!.y).toBe((await button.boundingBox())!.y)
+  await narrow.finish()
 }, 20_000)
 
 test("should cache hashed files for good, never the page, and answer unknown paths with a 404 page", async () => {

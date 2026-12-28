@@ -31,7 +31,7 @@ export function SettingsScreen() {
   const say = useNotice()
   const [busy, run] = useBusy()
   const change = (patch: SettingsPatch) =>
-    changeSettings(() => patch).then(
+    changeSettings(patch).then(
       () => say({ text: "Saved" }),
       (error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }),
     )

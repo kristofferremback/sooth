@@ -20,6 +20,8 @@ export interface FinishedTake {
   payload: RecordingPayload
 }
 
+const ENCODE_CHUNK_BYTES = 256 * 1024
+
 type SummaryRow = Omit<RecordingSummary, "payload"> & { payload: Uint8Array }
 
 const SUMMARY_COLUMNS = `id, created_at AS createdAt, duration_ms AS durationMs,
@@ -130,9 +132,21 @@ export async function encodeOpus(pcm: Uint8Array): Promise<Uint8Array> {
     stdout: "pipe",
     stderr: "ignore",
   })
-  const encoded = new Response(ffmpeg.stdout).arrayBuffer()
-  ffmpeg.stdin.write(pcm)
+  const encoded = collect(ffmpeg.stdout)
+  // Waiting for ffmpeg to take each piece keeps a second copy of an hour of audio out of memory.
+  for (let at = 0; at < pcm.length; at += ENCODE_CHUNK_BYTES) {
+    ffmpeg.stdin.write(pcm.subarray(at, at + ENCODE_CHUNK_BYTES))
+    await ffmpeg.stdin.flush()
+  }
   await ffmpeg.stdin.end()
   if ((await ffmpeg.exited) !== 0) throw new Error("ffmpeg failed to encode the recording")
-  return new Uint8Array(await encoded)
+  return encoded
+}
+
+/** Bun reads each of the few kB that ffmpeg writes at a time into 256 kB, so keeping what it gives takes a gigabyte. */
+async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = []
+  const reader = stream.getReader()
+  for (let read = await reader.read(); !read.done; read = await reader.read()) chunks.push(read.value.slice())
+  return Buffer.concat(chunks)
 }

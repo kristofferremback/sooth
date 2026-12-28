@@ -1,28 +1,34 @@
 import { ApiRequestError } from "@sooth/client"
-import { createRecoveryKey, identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@sooth/crypto"
+import {
+  createRecoveryKey,
+  identityFromRecoveryKey,
+  InvalidRecoveryKeyError,
+  normalizeRecoveryKey,
+  toBase64,
+} from "@sooth/crypto"
 import { useEffect, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { CopyButton, explain, Failure, Field, Loading, Screen, useBusy, useLoad, useNotice } from "./ui"
 
-/** Capitals, spaces and the letters that look like digits don't matter when typing part of a key. */
-const plain = (typed: string) =>
-  typed.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1")
-
-/** Set when another window made a key first, so the one shown here must not be kept. */
-let replaced = false
+/** The account for which another window made a key first, so the one shown here must not be kept. */
+let replacedFor: string | null = null
 
 export function MakeKey() {
   const { api, me, unlock, refresh, signOut } = useAccount()
   const { data: key, error, reload } = useLoad(createRecoveryKey)
   const say = useNotice()
+  const [saved, setSaved] = useState(false)
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
 
   const save = (event: SubmitEvent) => {
     event.preventDefault()
-    if (plain(typed) !== key!.slice(-4)) {
-      return setProblem("That doesn’t match the end of the key. Check what you saved.")
+    if (normalizeRecoveryKey(typed) !== key!.slice(-4)) {
+      return setProblem(
+        "That doesn’t match the end of the key. Check what you saved, or look at the key again. " +
+          "Don’t reload the page: that makes a new key, and the one you saved would open nothing.",
+      )
     }
     setProblem(null)
     void run(async () => {
@@ -30,11 +36,11 @@ export function MakeKey() {
       const publicKey = toBase64(identity.publicKey)
       try {
         await api.setPublicKey(publicKey).catch(async (error: unknown) => {
-          if (!(error instanceof ApiRequestError && error.status === 409)) throw error
+          if (!(error instanceof ApiRequestError && error.code === "public_key_set")) throw error
           // It is ours when an earlier answer got lost on the way.
-          replaced = (await api.me()).publicKey !== publicKey
+          if ((await api.me()).publicKey !== publicKey) replacedFor = me.id
         })
-        if (replaced) await refresh()
+        if (replacedFor === me.id) await refresh()
         else await unlock(identity)
       } catch (error) {
         setProblem(explain(error))
@@ -42,6 +48,56 @@ export function MakeKey() {
     })
   }
 
+  const account = (
+    <p className="quiet apart">
+      Signed in as {me.email}.{" "}
+      <button
+        className="inline"
+        onClick={() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true }))}
+      >
+        Sign out
+      </button>
+    </p>
+  )
+  if (saved) {
+    return (
+      <Screen title="Check that you saved it">
+        <div className="inset">
+          <form onSubmit={save} noValidate>
+            <Field label="Last four characters of your recovery key" problem={problem}>
+              {(field) => (
+                <input
+                  {...field}
+                  className="short key"
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                />
+              )}
+            </Field>
+            <div className="tools">
+              <button className="primary" disabled={busy}>
+                Continue
+              </button>
+              <button
+                type="button"
+                className="tool"
+                onClick={() => {
+                  setSaved(false)
+                  setProblem(null)
+                }}
+              >
+                Show the key again
+              </button>
+            </div>
+          </form>
+          {account}
+        </div>
+      </Screen>
+    )
+  }
   return (
     <Screen title="Save your recovery key">
       <div className="inset">
@@ -57,38 +113,15 @@ export function MakeKey() {
               ))}
             </p>
             <div className="tools">
-              <CopyButton className="primary" text={key} label="Copy key" />
+              <CopyButton text={key} label="Copy key" />
               <DownloadKey text={key} />
             </div>
-            <form onSubmit={save} noValidate>
-              <Field label="Once it’s saved, type its last four characters" problem={problem}>
-                {(field) => (
-                  <input
-                    {...field}
-                    className="short key"
-                    value={typed}
-                    onChange={(event) => setTyped(event.target.value)}
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                  />
-                )}
-              </Field>
-              <button className="primary" disabled={busy}>
-                Continue
-              </button>
-            </form>
+            <button className="primary" onClick={() => setSaved(true)}>
+              I’ve saved it
+            </button>
           </>
         )}
-        <p className="quiet apart">
-          Signed in as {me.email}.{" "}
-          <button
-            className="inline"
-            onClick={() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true }))}
-          >
-            Sign out
-          </button>
-        </p>
+        {account}
       </div>
     </Screen>
   )
@@ -134,7 +167,7 @@ export function Unlock({ publicKey }: { publicKey: string }) {
     <Screen title="Enter your recovery key">
       <form className="inset" onSubmit={open} noValidate>
         <p>
-          {replaced
+          {replacedFor === me.id
             ? "A key was already made for this account in another window or on another device. Use that one. The " +
               "key you were just shown opens nothing, so throw it away."
             : "Your takes are locked, and this browser doesn’t have the key you saved when you first signed in."}

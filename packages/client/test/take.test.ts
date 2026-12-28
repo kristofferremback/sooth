@@ -10,7 +10,7 @@ afterEach(() => {
   for (const proxy of proxies.splice(0)) proxy.stop()
 })
 
-async function setUp(deps?: ConstructorParameters<typeof TestServer>[0]) {
+async function setUp(deps?: ConstructorParameters<typeof TestServer>[0], silenceMs?: number) {
   const server = new TestServer(deps)
   const user = await server.createUser()
   const proxy = new Proxy(server.baseUrl)
@@ -22,7 +22,7 @@ async function setUp(deps?: ConstructorParameters<typeof TestServer>[0]) {
     new TakeClient(api, options, {
       live: (settled, partial) => void lives.push([settled, partial]),
       interrupted: (attempt, { code }) => void interruptions.push({ attempt, code }),
-    })
+    }, silenceMs)
   const recordings = () => Array.fromAsync(api.recordings())
   return { server, user, proxy, api, lives, interruptions, start, recordings }
 }
@@ -76,6 +76,25 @@ test("should send only what is missing when the connection drops mid-take", asyn
     { attempt: 2, code: "unreachable" },
   ])
   // The take went on in the same provider session, so the server never lost it.
+  expect(server.provider.urls.length).toBe(1)
+})
+
+test("should go on over a new connection when the old one goes silent", async () => {
+  const { server, start, proxy, lives, interruptions } = await setUp({ timing: { aliveMs: 50 } }, 300)
+  const take = start()
+  take.push(joinAudio(speak(1, 2, 3), PAUSE))
+  await until(() => lives.some(([settled]) => settled === said(1, 2, 3)))
+  // Nothing is said for longer than the limit, but the server is there.
+  await Bun.sleep(500)
+  expect(interruptions).toEqual([])
+  proxy.freeze = true
+  take.push(speak(4, 5))
+  await until(() => interruptions.length)
+  expect(interruptions[0]).toEqual({ attempt: 1, code: "unreachable" })
+  proxy.freeze = false
+  take.finish()
+  expect((await take.result).raw).toBe(said(1, 2, 3, 4, 5))
+  await take.done
   expect(server.provider.urls.length).toBe(1)
 })
 

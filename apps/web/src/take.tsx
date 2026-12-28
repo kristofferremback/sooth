@@ -22,12 +22,18 @@ export function TakeView(props: {
   const { take, privateKey, query, newest, remove } = props
   const { opened } = take
   const say = useNotice()
-  const [open, setOpen] = useState(false)
+  const [isOpen, setOpen] = useState(false)
+  const [started, setStarted] = useState(false)
+  // Playing goes on when a newer take takes the place of this one.
+  const open = isOpen || (started && !newest)
   const [said, setSaid] = useState(false)
   const textId = useId()
   const article = useRef<HTMLElement>(null)
   const toggle = () => {
     setOpen(!open)
+    if (!newest) setStarted(false)
+    const match = !open && opened && query && findInRecording(opened, query)
+    if (match) setSaid(match.voice === "said")
     // The button that was pressed is replaced, so the focus moves to the one that undoes it.
     requestAnimationFrame(() => {
       article.current!.querySelector<HTMLElement>("[aria-expanded]")?.focus({ preventScroll: true })
@@ -72,7 +78,7 @@ export function TakeView(props: {
             <p className="quiet">Tidying up didn’t work this time, so some of this is exactly as you said it.</p>
           )}
           <div className="tools">
-            <Player id={take.id} durationMs={take.durationMs} privateKey={privateKey} />
+            <Player id={take.id} durationMs={take.durationMs} privateKey={privateKey} started={() => setStarted(true)} />
             {long && toggleButton}
             {opened.raw !== opened.text && (
               <div className="switch" role="group" aria-label="Show">
@@ -117,7 +123,8 @@ function Preview({ take, query }: { take: NonNullable<Take["opened"]>; query: st
 
 let playing: HTMLAudioElement | null = null
 
-function Player({ id, durationMs, privateKey }: { id: string; durationMs: number; privateKey: CryptoKey }) {
+function Player(props: { id: string; durationMs: number; privateKey: CryptoKey; started(): void }) {
+  const { id, durationMs, privateKey, started } = props
   const { api, me } = useAccount()
   const say = useNotice()
   const audio = useRef<HTMLAudioElement>(null)
@@ -127,6 +134,7 @@ function Player({ id, durationMs, privateKey }: { id: string; durationMs: number
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url])
 
   const play = async () => {
+    started()
     try {
       if (!url) {
         setState("opening")

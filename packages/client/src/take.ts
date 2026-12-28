@@ -10,7 +10,8 @@ import {
 import { ApiRequestError, type Api } from "./api"
 
 const RECONNECT_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000]
-const READY_TIMEOUT_MS = 10_000
+/** The server says something every 5 seconds, so this long without a word means that the connection is dead. */
+const SILENCE_MS = 15_000
 
 export class TakeError extends Error {
   constructor(
@@ -48,7 +49,7 @@ export class TakeClient {
   private readonly audio = new AudioBuffer()
   private socket: WebSocket | null = null
   private retryTimer: ReturnType<typeof setTimeout> | undefined
-  private readyTimer: ReturnType<typeof setTimeout> | undefined
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined
   private ready = false
   /** The server has heard of this take. */
   private started = false
@@ -67,6 +68,7 @@ export class TakeClient {
     private readonly api: Api,
     private readonly options: Omit<StartMessageInput, "type" | "takeId">,
     private readonly events: TakeEvents = {},
+    private readonly silenceMs = SILENCE_MS,
   ) {
     this.result = this.resultReady.promise
     this.done = this.ended.promise
@@ -115,13 +117,17 @@ export class TakeClient {
     const closed = (code: number) => {
       if (this.socket !== socket) return
       this.socket = null
-      clearTimeout(this.readyTimer)
+      clearTimeout(this.silenceTimer)
       void this.disconnected(opened, code)
     }
-    this.readyTimer = setTimeout(() => {
-      closed(1006)
-      socket.close()
-    }, READY_TIMEOUT_MS)
+    const expectWord = () => {
+      clearTimeout(this.silenceTimer)
+      this.silenceTimer = setTimeout(() => {
+        closed(1006)
+        socket.close()
+      }, this.silenceMs)
+    }
+    expectWord()
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return
       opened = true
@@ -129,15 +135,18 @@ export class TakeClient {
       this.send({ type: "start", takeId: this.id, ...this.options })
     })
     socket.addEventListener("message", ({ data }) => {
-      if (this.socket === socket) this.receive(JSON.parse(data as string) as ServerMessage)
+      if (this.socket !== socket) return
+      expectWord()
+      this.receive(JSON.parse(data as string) as ServerMessage)
     })
     socket.addEventListener("close", ({ code }) => closed(code))
   }
 
   private receive(message: ServerMessage): void {
     switch (message.type) {
+      case "alive":
+        return
       case "ready":
-        clearTimeout(this.readyTimer)
         this.ready = true
         if (this.cancelled) return this.send({ type: "cancel" })
         this.settled = message.settled ? [message.settled] : []
@@ -246,7 +255,7 @@ export class TakeClient {
     if (this.over) return
     this.over = true
     clearTimeout(this.retryTimer)
-    clearTimeout(this.readyTimer)
+    clearTimeout(this.silenceTimer)
     const { socket } = this
     this.socket = null
     this.ready = false
