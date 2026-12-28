@@ -4,6 +4,8 @@ import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
 
 const WINDOW_CHARS = 1_200
+/** A window waits this long for a sentence to end, because half a sentence can't be cleaned well. */
+const MAX_WINDOW_CHARS = 2_400
 const PREVIOUS_TAIL_CHARS = 300
 const MAX_TOKENS = 4_096
 const TEMPERATURE = 0.2
@@ -127,7 +129,7 @@ export class TakeCleanup {
   add(final: string): void {
     this.stopSpeculating()
     let window = this.windows.at(-1)
-    if (!window || window.raw.length > WINDOW_CHARS) {
+    if (!window || isFull(window)) {
       window = { raw: final, attempt: null }
       this.windows.push(window)
     } else {
@@ -135,12 +137,12 @@ export class TakeCleanup {
       window.attempt = null
     }
     if (!this.options) return
-    if (window.raw.length > WINDOW_CHARS) {
-      window.attempt = this.clean(window, this.timing.cleanupLiveMs, this.abort.signal)
+    if (isFull(window)) {
+      window.attempt = this.clean(window, performance.now() + this.timing.cleanupLiveMs, this.abort.signal)
     } else {
       this.timer = setTimeout(() => {
         this.speculation = new AbortController()
-        window.attempt = this.clean(window, this.timing.cleanupLiveMs, this.speculation.signal)
+        window.attempt = this.clean(window, performance.now() + this.timing.cleanupLiveMs, this.speculation.signal)
       }, this.timing.speculateMs)
     }
   }
@@ -154,7 +156,7 @@ export class TakeCleanup {
       this.windows.map(async (window) => {
         const text = await window.attempt
         if (text) return text
-        return this.clean(window, Math.max(0, Math.round(deadline - performance.now())), this.abort.signal)
+        return this.clean(window, deadline, this.abort.signal)
       }),
     )
     return {
@@ -174,11 +176,18 @@ export class TakeCleanup {
     this.speculation = null
   }
 
-  private clean(window: Window, timeoutMs: number, signal: AbortSignal): Promise<string | null> {
-    const previous = this.windows[this.windows.indexOf(window) - 1]?.raw.slice(-PREVIOUS_TAIL_CHARS) ?? ""
+  private async clean(window: Window, deadline: number, signal: AbortSignal): Promise<string | null> {
+    const before = this.windows[this.windows.indexOf(window) - 1]
+    // As cleaned, so that a list that goes on in this window keeps its format.
+    const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
+    const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))
     const input = { transcript: window.raw, previous, ...this.input }
     return cleanTranscript(this.service, input, this.options!, timeoutMs, signal)
   }
+}
+
+function isFull({ raw }: Window): boolean {
+  return raw.length > MAX_WINDOW_CHARS || (raw.length > WINDOW_CHARS && /[.!?。！？…]["'”’)]*$/.test(raw))
 }
 
 function joinTexts(text: string, next: string): string {

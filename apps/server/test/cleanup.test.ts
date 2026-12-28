@@ -42,8 +42,8 @@ test("should clean again when more is said after the speculative result", async 
 test("should clean a long take in windows and join them in order, retrying a failed one at finish", async () => {
   const server = new TestServer({ timing: { speculateMs: 60_000 } })
   const user = await server.createUser()
-  // 160 words of 8 to 9 characters pass the 1200 character window.
-  const long = joinAudio(speak(...range(100, 259)), PAUSE)
+  // 300 words of 8 to 9 characters fill a window, even without a sentence end.
+  const long = joinAudio(speak(...range(100, 399)), PAUSE)
   const audio = joinAudio(long, speak(1, 2, 3))
   let failures = 0
   server.openRouter.answer = async ({ transcript }) => {
@@ -57,12 +57,12 @@ test("should clean a long take in windows and join them in order, retrying a fai
   take.sendAudio(speak(1, 2, 3), long.length)
   take.send({ type: "finish", bytes: audio.length })
   const result = await take.waitFor("result")
-  expect(result.text).toBe(said(...range(100, 259), 1, 2, 3).toUpperCase())
+  expect(result.text).toBe(said(...range(100, 399), 1, 2, 3).toUpperCase())
   expect(result.cleanup).toBe("cleaned")
   const { requests } = server.openRouter
   expect(requests.map(({ transcript }) => transcript.slice(0, 8)).sort()).toEqual(["zebra1 z", "zebra100", "zebra100"])
   const last = requests.find(({ transcript }) => transcript === said(1, 2, 3))!
-  expect(last.user).toMatch(/<previous_dictation>\n[\s\S]*zebra259\n<\/previous_dictation>/)
+  expect(last.user).toMatch(/<previous_dictation>\n[\s\S]*zebra399\n<\/previous_dictation>/)
 })
 
 test.each([

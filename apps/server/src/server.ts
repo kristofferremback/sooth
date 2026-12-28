@@ -114,6 +114,8 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
 
   const server: Server<TakeSocketData> = Bun.serve<TakeSocketData>({
     port: config.port,
+    // Without sign-in, anyone who can reach it is the owner.
+    hostname: config.auth.kind === "disabled" ? "127.0.0.1" : undefined,
     development: false,
     maxRequestBodySize: MAX_BODY_BYTES,
     routes: { ...guardedRoutes, "/api/take": { GET: guarded("/api/take", openTake) } },

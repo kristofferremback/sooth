@@ -2,6 +2,11 @@ import { BYTES_PER_MS, SAMPLE_RATE } from "@sooth/protocol"
 import { selectTerms, type Provider } from "./session"
 
 const COMMITTABLE_SILENCE_MS = 400
+/**
+ * ElevenLabs waits for a pause of 1.5 s by default. Someone who talks without one gets cut after about 36 s, in the
+ * middle of a sentence, and words go missing at the cut.
+ */
+const PAUSE_SECS = 0.8
 const EMPTY_COMMITS_AT_STREAM_END = 3
 const FAILURES = new Set([
   "error",
@@ -24,7 +29,12 @@ export const elevenlabs: Provider = {
   // Undocumented; 4 is our assumption.
   maxSpeed: 4,
   protocol({ url, apiKey, model, terms }) {
-    const params = new URLSearchParams({ model_id: model, commit_strategy: "vad", include_timestamps: "true" })
+    const params = new URLSearchParams({
+      model_id: model,
+      commit_strategy: "vad",
+      vad_silence_threshold_secs: String(PAUSE_SECS),
+      include_timestamps: "true",
+    })
     for (const term of selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: 1000 })) {
       params.append("keyterms", term)
     }
