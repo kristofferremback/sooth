@@ -1,4 +1,4 @@
-import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext } from "@sooth/protocol"
+import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
 import { CLEANUP_PROMPTS } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
@@ -108,6 +108,8 @@ function userMessage({ transcript, previous, words, context }: CleanupInput): st
 interface Window {
   raw: string
   attempt: Promise<string | null> | null
+  /** What came of the attempt. */
+  cleaned: string | null
 }
 
 /** Cleans a take while it is being spoken, so that little is left to do when it finishes. */
@@ -117,6 +119,9 @@ export class TakeCleanup {
   /** Cancels the open window's speculative request when more is said. */
   private speculation: AbortController | null = null
   private timer: Timer | undefined
+  /** Everything up to the last window that was cleaned. */
+  tidied: TidiedText | null = null
+  onTidied: (tidied: TidiedText) => void = () => {}
 
   constructor(
     private readonly service: CleanupService,
@@ -130,19 +135,20 @@ export class TakeCleanup {
     this.stopSpeculating()
     let window = this.windows.at(-1)
     if (!window || isFull(window)) {
-      window = { raw: final, attempt: null }
+      window = { raw: final, attempt: null, cleaned: null }
       this.windows.push(window)
     } else {
       window.raw += ` ${final}`
       window.attempt = null
+      window.cleaned = null
     }
     if (!this.options) return
     if (isFull(window)) {
-      window.attempt = this.clean(window, performance.now() + this.timing.cleanupLiveMs, this.abort.signal)
+      window.attempt = this.cleanLive(window, this.abort.signal)
     } else {
       this.timer = setTimeout(() => {
         this.speculation = new AbortController()
-        window.attempt = this.clean(window, performance.now() + this.timing.cleanupLiveMs, this.speculation.signal)
+        window.attempt = this.cleanLive(window, this.speculation.signal)
       }, this.timing.speculateMs)
     }
   }
@@ -174,6 +180,20 @@ export class TakeCleanup {
     clearTimeout(this.timer)
     this.speculation?.abort()
     this.speculation = null
+  }
+
+  /** The signal is aborted as soon as the window has more in it than was cleaned. */
+  private async cleanLive(window: Window, signal: AbortSignal): Promise<string | null> {
+    const text = await this.clean(window, performance.now() + this.timing.cleanupLiveMs, signal)
+    if (!text || signal.aborted) return text
+    window.cleaned = text
+    const windows = this.windows.slice(0, this.windows.indexOf(window) + 1)
+    this.tidied = {
+      text: windows.map(({ cleaned, raw }) => cleaned ?? raw).reduce(joinTexts),
+      covers: windows.map(({ raw }) => raw).join(" ").length,
+    }
+    this.onTidied(this.tidied)
+    return text
   }
 
   private async clean(window: Window, deadline: number, signal: AbortSignal): Promise<string | null> {

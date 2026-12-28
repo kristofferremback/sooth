@@ -66,6 +66,11 @@ export interface TakeResult {
   cleanup: CleanupOutcome
 }
 
+export interface TidiedText {
+  text: string
+  covers: number
+}
+
 export type TakeErrorCode =
   | "bad_message"
   | "no_public_key"
@@ -81,6 +86,11 @@ export type ServerMessage =
   | { type: "ready"; received: number; settled: string }
   | { type: "partial"; text: string }
   | { type: "final"; text: string }
+  /**
+   * The take so far as it would be typed now. `covers` is how many characters of the settled text, which is every final
+   * joined by a space, it stands for. Each one replaces the one before, and the latest comes again after `ready`.
+   */
+  | ({ type: "tidied" } & TidiedText)
   /** The hour is up: the server finishes the take with what it has. */
   | { type: "limit" }
   | ({ type: "result" } & TakeResult)

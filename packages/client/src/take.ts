@@ -145,6 +145,7 @@ export class TakeClient {
   private receive(message: ServerMessage): void {
     switch (message.type) {
       case "alive":
+      case "tidied":
         return
       case "ready":
         this.ready = true

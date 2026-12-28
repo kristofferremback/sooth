@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import type { ServerMessage } from "@sooth/protocol"
 import { completion, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
 
 test("should reuse the speculative result when nothing is said after it", async () => {
@@ -65,6 +66,71 @@ test("should clean a long take in windows and join them in order, retrying a fai
   expect(last.user).toMatch(/<previous_dictation>\n[\s\S]*zebra399\n<\/previous_dictation>/)
 })
 
+test("should send the tidied text at each pause and again to a client that comes back", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const takeId = newTakeId()
+  const parts = [joinAudio(speak(1, 2), PAUSE), joinAudio(speak(3), PAUSE)]
+  const take = await server.openTake(user.token, { takeId })
+  take.sendAudio(parts[0]!)
+  const first = await take.waitFor("tidied")
+  expect(first).toEqual({ type: "tidied", text: said(1, 2).toUpperCase(), covers: said(1, 2).length })
+  take.sendAudio(parts[1]!, parts[0]!.length)
+  await take.until(() => take.messages.filter(({ type }) => type === "tidied").length === 2)
+  const latest = { type: "tidied", text: said(1, 2, 3).toUpperCase(), covers: said(1, 2, 3).length }
+  expect(take.messages.at(-1)).toEqual(latest as ServerMessage)
+  take.drop()
+
+  const back = await server.openTake(user.token, { takeId })
+  await back.waitFor("tidied")
+  expect(back.messages).toEqual([
+    { type: "ready", received: parts[0]!.length + parts[1]!.length, settled: said(1, 2, 3) },
+    latest as ServerMessage,
+  ])
+  expect(server.openRouter.requests).toHaveLength(2)
+})
+
+test("should not send what an attempt made of less than has been said since", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const held = Promise.withResolvers<void>()
+  server.openRouter.answer = async ({ transcript }) => {
+    if (transcript === said(1)) await held.promise
+    return completion(transcript.toUpperCase())
+  }
+  const first = joinAudio(speak(1), PAUSE)
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(first)
+  await take.until(() => server.openRouter.requests.length === 1)
+  take.sendAudio(joinAudio(speak(2), PAUSE), first.length)
+  await take.until(() => take.finals() === said(1, 2))
+  held.resolve()
+  await take.waitFor("tidied")
+  await Bun.sleep(100)
+  expect(take.messages.filter(({ type }) => type === "tidied")).toEqual([
+    { type: "tidied", text: said(1, 2).toUpperCase(), covers: said(1, 2).length },
+  ])
+})
+
+test("should show a window that failed as heard in the tidied text", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const words = range(100, 399)
+  const long = joinAudio(speak(...words), PAUSE)
+  server.openRouter.answer = ({ transcript }) =>
+    transcript.startsWith("zebra100") ? new Response("no", { status: 502 }) : completion(`- ${transcript.toUpperCase()}`)
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(long)
+  await take.until(() => server.logs.some(({ event }) => event === "cleanup_attempt"))
+  expect(take.find("tidied")).toBeUndefined()
+  take.sendAudio(joinAudio(speak(1), PAUSE), long.length)
+  expect(await take.waitFor("tidied")).toEqual({
+    type: "tidied",
+    text: `${said(...words)}\n- ZEBRA1`,
+    covers: said(...words, 1).length,
+  })
+})
+
 test.each([
   ["is cut off", () => completion("ZEBRA1", "length")],
   ["is empty", () => completion("  ")],
@@ -86,8 +152,12 @@ test("should ask no model when cleanup is off", async () => {
   const user = await server.createUser()
   const overrides = { cleanupLevel: "off" } as const
   const take = await server.openTake(user.token, { takeId: newTakeId(), save: false, overrides })
-  take.sendAudio(speak(1, 2))
-  take.send({ type: "finish", bytes: 6400 })
+  const audio = joinAudio(speak(1, 2), PAUSE)
+  take.sendAudio(audio)
+  await take.waitFor("final")
+  await Bun.sleep(100)
+  take.send({ type: "finish", bytes: audio.length })
   expect(await take.waitFor("result")).toMatchObject({ text: said(1, 2), cleanup: "off" })
+  expect(take.find("tidied")).toBeUndefined()
   expect(server.openRouter.requests).toEqual([])
 })

@@ -72,6 +72,7 @@ export class Take {
       done: () => this.transcribed.resolve(),
       unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
     })
+    deps.cleanup.onTidied = (tidied) => this.send({ type: "tidied", ...tidied })
   }
 
   /** Resolves when a finished take has been delivered and saved. */
@@ -90,7 +91,11 @@ export class Take {
     this.client = client
     this.send({ type: "ready", received: this.audio.length, settled: this.settled.join(" ") })
     if (this.limited) this.send({ type: "limit" })
-    if (!this.result) return
+    if (!this.result) {
+      const { tidied } = this.deps.cleanup
+      if (tidied) this.send({ type: "tidied", ...tidied })
+      return
+    }
     this.send({ type: "result", ...this.result })
     if (!this.options.publicKey) this.client.close()
     else if (this.saved) this.sendSaved()
