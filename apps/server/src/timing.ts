@@ -1,0 +1,31 @@
+/** Every wait in a take, in one place so tests can shorten them. */
+export interface Timing {
+  /** Providers end long sessions, so a take moves to a new one after this. */
+  rotateMs: number
+  /** How long a take waits for its client to come back. */
+  resumeMs: number
+  openTimeoutMs: number
+  /** How long to wait for the last words once the provider has all audio. */
+  flushWaitMs: number
+  /** One entry per attempt to reopen a failed provider session. */
+  reopenDelaysMs: readonly number[]
+  speculateMs: number
+  cleanupLiveMs: number
+  cleanupFinalMs: number
+  /** One entry per retry after the first attempt. */
+  saveRetryDelaysMs: readonly number[]
+  shutdownMs: number
+}
+
+export const DEFAULT_TIMING: Timing = {
+  rotateMs: 9 * 60 * 1000,
+  resumeMs: 2 * 60 * 1000,
+  openTimeoutMs: 5_000,
+  flushWaitMs: 1_500,
+  reopenDelaysMs: [250, 500, 1_000],
+  speculateMs: 300,
+  cleanupLiveMs: 6_500,
+  cleanupFinalMs: 8_000,
+  saveRetryDelaysMs: [500, 2_000],
+  shutdownMs: 10_000,
+}

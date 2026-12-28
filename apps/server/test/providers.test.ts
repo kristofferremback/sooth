@@ -1,0 +1,197 @@
+import { afterEach, expect, test } from "bun:test"
+import type { ServerWebSocket } from "bun"
+import type { TranscriptionModel } from "@sooth/protocol"
+import { DEFAULT_TIMING } from "../src/timing"
+import { createTranscription, PROVIDERS, type ProviderName } from "../src/transcription"
+
+/** A provider that records what it gets and says what the test tells it to. */
+class ScriptedProvider {
+  url!: URL
+  headers!: Headers
+  readonly received: (string | Buffer)[] = []
+  private socket!: ServerWebSocket<unknown>
+  private readonly server = Bun.serve({
+    port: 0,
+    fetch: (req, server) => {
+      this.url = new URL(req.url)
+      this.headers = req.headers
+      server.upgrade(req, { data: undefined })
+    },
+    websocket: {
+      open: (ws) => void (this.socket = ws),
+      message: (_ws, data) => void this.received.push(data),
+    },
+  })
+  readonly endpoint = `ws://localhost:${this.server.port}/listen`
+  say(...messages: object[]): void {
+    for (const message of messages) this.socket.send(JSON.stringify(message))
+  }
+  hangUp(code: number): void {
+    this.socket.close(code)
+  }
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
+const providers: ScriptedProvider[] = []
+afterEach(() => providers.splice(0).forEach((provider) => provider.stop()))
+
+async function until(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 2_000
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("Timed out")
+    await Bun.sleep(2)
+  }
+}
+
+async function connect(name: ProviderName, model: TranscriptionModel, terms: string[] = []) {
+  const provider = new ScriptedProvider()
+  providers.push(provider)
+  const events: unknown[] = []
+  const logs: unknown[] = []
+  const overrides = { [name]: { url: provider.endpoint } }
+  const find = createTranscription({ [name]: "key" }, overrides, DEFAULT_TIMING, (...entry) => logs.push(entry))
+  const session = find(model, terms)!.connect({
+    opened: () => events.push("opened"),
+    delta: (text, isFinal) => events.push([text, isFinal]),
+    failed: () => events.push("failed"),
+    ended: () => events.push("ended"),
+  })
+  await until(() => events.length > 0)
+  return { provider, session, events, logs }
+}
+
+const AUDIO = new Uint8Array(3200).fill(7)
+const TERMS = ["Threa", "threa", "x".repeat(51), ...Array.from({ length: 150 }, (_, i) => `term number ${i}`)]
+
+test("should speak ElevenLabs' protocol", async () => {
+  const { provider, session, events } = await connect("elevenlabs", "elevenlabs/scribe-v3-live", TERMS)
+  expect(provider.url.searchParams.get("model_id")).toBe("scribe_v3_live")
+  expect(provider.headers.get("xi-api-key")).toBe("key")
+  const keyterms = provider.url.searchParams.getAll("keyterms")
+  expect(keyterms.slice(0, 2)).toEqual(["Threa", "term number 0"])
+  expect(keyterms.join("").length).toBeLessThanOrEqual(1000)
+  expect(keyterms.join("").length).toBeGreaterThan(950)
+
+  session.push(AUDIO)
+  session.flush()
+  await until(() => provider.received.length === 5)
+  const chunks = provider.received.map((data) => JSON.parse(data as string))
+  expect(Buffer.from(chunks[0].audio_base_64, "base64")).toEqual(Buffer.from(AUDIO))
+  expect(chunks.map((chunk) => chunk.commit)).toEqual([false, true, true, true, true])
+  const empty = { message_type: "committed_transcript", text: "" }
+  provider.say({ message_type: "partial_transcript", text: "hel" }, empty, empty)
+  provider.say({ message_type: "committed_transcript", text: "hello" }, empty, empty, empty, empty)
+  await until(() => events.includes("ended"))
+  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+})
+
+test.each([
+  "error",
+  "auth_error",
+  "quota_exceeded",
+  "rate_limited",
+  "resource_exhausted",
+  "queue_overflow",
+  "session_time_limit_exceeded",
+  "invalid_request",
+  "chunk_size_exceeded",
+  "transcriber_error",
+  "input_error",
+  "unaccepted_terms",
+])("should fail once, without logging the message, when ElevenLabs sends %s", async (type) => {
+  const { provider, events, logs } = await connect("elevenlabs", "elevenlabs/scribe-v3-live")
+  provider.say({ message_type: type, error: "bad term: Threa" })
+  provider.hangUp(1008)
+  await until(() => events.includes("failed"))
+  await Bun.sleep(5)
+  expect(events).toEqual(["opened", "failed"])
+  expect(JSON.stringify(logs)).toContain(`"${type}"`)
+  expect(JSON.stringify(logs)).not.toContain("Threa")
+})
+
+test("should speak Deepgram's protocol", async () => {
+  const { provider, session, events } = await connect("deepgram", "deepgram/nova-3", TERMS)
+  expect(provider.url.searchParams.get("model")).toBe("nova-3")
+  expect(provider.headers.get("authorization")).toBe("Token key")
+  const keyterms = provider.url.searchParams.getAll("keyterm")
+  expect(keyterms.join("").length).toBeLessThanOrEqual(1000)
+  expect(keyterms.length).toBeLessThanOrEqual(100)
+
+  session.push(AUDIO)
+  session.flush()
+  await until(() => provider.received.length === 2)
+  expect(provider.received).toEqual([Buffer.from(AUDIO), `{"type":"CloseStream"}`])
+  const results = (transcript: string, is_final: boolean) => ({
+    type: "Results",
+    is_final,
+    channel: { alternatives: [{ transcript }] },
+  })
+  provider.say(results("hel", false), results("hello", true), { type: "Metadata" })
+  await until(() => events.includes("ended"))
+  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+})
+
+test("should speak AssemblyAI's protocol", async () => {
+  const { provider, session, events } = await connect("assemblyai", "assemblyai/stt-3.7-realtime", TERMS)
+  expect(provider.url.searchParams.get("speech_model")).toBe("assemblyai-stt-3-7-realtime")
+  expect(provider.headers.get("authorization")).toBe("key")
+  expect(JSON.parse(provider.url.searchParams.get("keyterms_prompt")!)).toHaveLength(100)
+
+  session.push(AUDIO)
+  session.flush()
+  await until(() => provider.received.length === 2)
+  expect(provider.received).toEqual([Buffer.from(AUDIO), `{"type":"Terminate"}`])
+  provider.say(
+    { type: "Turn", transcript: "hel", end_of_turn: false },
+    { type: "Turn", transcript: "hello", end_of_turn: true },
+    { type: "Termination" },
+  )
+  await until(() => events.includes("ended"))
+  expect(events).toEqual(["opened", ["hel", false], ["hello", true], "ended"])
+})
+
+test("should speak Soniox's protocol", async () => {
+  const { provider, session, events } = await connect("soniox", "soniox/stt-rt-v6", ["Threa"])
+  session.push(AUDIO)
+  session.flush()
+  await until(() => provider.received.length === 3)
+  expect(JSON.parse(provider.received[0] as string)).toMatchObject({
+    model: "stt-rt-v6",
+    audio_format: "pcm_s16le",
+    context: { terms: ["Threa"] },
+  })
+  expect(provider.received.slice(1)).toEqual([Buffer.from(AUDIO), ""])
+  provider.say(
+    { tokens: [{ text: "hel", is_final: false }] },
+    { tokens: [{ text: "hello", is_final: true }, { text: "<end>", is_final: true }] },
+    { tokens: [{ text: " you", is_final: true }], finished: true },
+  )
+  await until(() => events.includes("ended"))
+  expect(events).toEqual(["opened", ["hel", false], ["hello", true], ["you", true], "ended"])
+})
+
+test.each([
+  ["deepgram", "deepgram/nova-3", { type: "Error", message: "x" }],
+  ["assemblyai", "assemblyai/stt-3.7-realtime", { type: "Error", error_code: 3005 }],
+  ["soniox", "soniox/stt-rt-v6", { error_code: 503, error_type: "unavailable" }],
+] as const)("should fail when %s reports an error", async (name, model, message) => {
+  const { provider, events } = await connect(name, model)
+  provider.say(message)
+  await until(() => events.includes("failed"))
+  expect(events).toEqual(["opened", "failed"])
+})
+
+test("should fail when a provider hangs up, even while flushing", async () => {
+  const { provider, session, events } = await connect("deepgram", "deepgram/nova-3")
+  session.flush()
+  provider.hangUp(1011)
+  await until(() => events.includes("failed"))
+  expect(events).toEqual(["opened", "failed"])
+})
+
+test("should send each provider audio no faster than its limit", () => {
+  const speeds = Object.fromEntries(Object.entries(PROVIDERS).map(([name, { maxSpeed }]) => [name, maxSpeed]))
+  expect(speeds).toEqual({ elevenlabs: 4, deepgram: 1.2, assemblyai: 1.25, soniox: 4 })
+})

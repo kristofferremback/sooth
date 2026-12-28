@@ -1,0 +1,174 @@
+import { BYTES_PER_MS } from "@sooth/protocol"
+import type { Log } from "../log"
+import type { Timing } from "../timing"
+
+/** Adapted from Threa's realtime-session.ts (MIT). */
+const SLOWEST_PROVIDER_SPEED = 1.25
+
+/** What an adapter reports while it reads the provider's messages. */
+export interface ProtocolEvents {
+  delta(text: string, isFinal: boolean): void
+  /** `code` is logged, so it must be the provider's error type and never its message. */
+  failed(code: string | number): void
+  /** The flush is complete unless more words arrive within `quietMs`. */
+  flushSettledAfterQuiet(quietMs: number): void
+  streamEnded(): void
+}
+
+export interface RealtimeProtocol {
+  readonly url: string
+  readonly headers: Record<string, string>
+  readonly openingMessage?: string
+  readonly flushMessages: readonly string[]
+  encodeAudio(audio: Uint8Array): string | Uint8Array
+  handleMessage(message: unknown, events: ProtocolEvents): void
+}
+
+export interface ProtocolOptions {
+  url: string
+  apiKey: string
+  model: string
+  /** Names and words to listen for, most important first. */
+  terms: readonly string[]
+}
+
+export interface Provider {
+  readonly label: string
+  readonly url: string
+  /** How many times faster than real time the provider accepts audio. */
+  readonly maxSpeed: number
+  protocol(options: ProtocolOptions): RealtimeProtocol
+}
+
+/** After `failed` or `ended` nothing more is reported. */
+export interface SessionEvents {
+  opened(): void
+  delta(text: string, isFinal: boolean): void
+  failed(): void
+  ended(): void
+}
+
+export function selectTerms(
+  terms: readonly string[],
+  limits: { maxTerms: number; maxLength: number; maxTotal: number },
+): string[] {
+  const seen = new Set<string>()
+  const selected: string[] = []
+  let total = 0
+  for (const term of terms) {
+    const key = term.toLowerCase()
+    if (seen.has(key) || term.length > limits.maxLength) continue
+    if (selected.length === limits.maxTerms || total + term.length > limits.maxTotal) break
+    seen.add(key)
+    selected.push(term)
+    total += term.length
+  }
+  return selected
+}
+
+/** One connection to a provider. */
+export class RealtimeSession {
+  private readonly ws: WebSocket
+  private readonly createdAt = performance.now()
+  private openTimer: Timer | undefined
+  private flushTimer: Timer | undefined
+  private quietTimer: Timer | undefined
+  private openedAt = 0
+  private audioMs = 0
+  private flushing = false
+  private over = false
+
+  constructor(
+    private readonly name: string,
+    private readonly protocol: RealtimeProtocol,
+    private readonly events: SessionEvents,
+    private readonly timing: Pick<Timing, "openTimeoutMs" | "flushWaitMs">,
+    private readonly log: Log,
+  ) {
+    this.ws = new WebSocket(protocol.url, { headers: protocol.headers } as never)
+    this.openTimer = setTimeout(() => this.fail("open_timeout"), timing.openTimeoutMs)
+    this.ws.addEventListener("open", () => {
+      if (this.over) return
+      clearTimeout(this.openTimer)
+      this.openedAt = performance.now()
+      this.log("provider_opened", { provider: name, ms: Math.round(this.openedAt - this.createdAt) })
+      if (protocol.openingMessage !== undefined) this.ws.send(protocol.openingMessage)
+      events.opened()
+    })
+    this.ws.addEventListener("error", () => this.fail("socket_error"))
+    this.ws.addEventListener("close", ({ code }) => {
+      if (this.flushing && code === 1000) this.end("closed")
+      else this.fail(`closed_${code}`)
+    })
+    this.ws.addEventListener("message", ({ data }) => this.receive(data))
+  }
+
+  get ageMs(): number {
+    return this.openedAt ? performance.now() - this.openedAt : 0
+  }
+
+  push(audio: Uint8Array): void {
+    this.audioMs += audio.length / BYTES_PER_MS
+    this.ws.send(this.protocol.encodeAudio(audio))
+  }
+
+  /** Tells the provider that was all; `ended` follows when the last words are in. */
+  flush(): void {
+    this.flushing = true
+    for (const message of this.protocol.flushMessages) this.ws.send(message)
+    this.flushTimer = setTimeout(() => this.end("timeout"), this.timing.flushWaitMs + this.catchUpMs())
+  }
+
+  close(): void {
+    this.over = true
+    clearTimeout(this.openTimer)
+    clearTimeout(this.flushTimer)
+    clearTimeout(this.quietTimer)
+    this.ws.close()
+  }
+
+  private receive(data: unknown): void {
+    if (this.over || typeof data !== "string") return
+    let message: unknown
+    try {
+      message = JSON.parse(data)
+    } catch {
+      this.log("provider_message_unreadable", { provider: this.name })
+      return
+    }
+    this.protocol.handleMessage(message, {
+      delta: (text, isFinal) => {
+        if (!isFinal) clearTimeout(this.quietTimer)
+        if (!this.over) this.events.delta(text, isFinal)
+      },
+      failed: (code) => this.fail(code),
+      flushSettledAfterQuiet: (quietMs) => {
+        if (!this.flushing) return
+        clearTimeout(this.quietTimer)
+        this.quietTimer = setTimeout(() => this.end("quiet"), quietMs + this.catchUpMs())
+      },
+      streamEnded: () => {
+        if (this.flushing) this.end("stream_ended")
+      },
+    })
+  }
+
+  /** How far a provider at its slowest may still be behind the audio it was given. */
+  private catchUpMs(): number {
+    return Math.max(0, this.audioMs / SLOWEST_PROVIDER_SPEED - this.ageMs)
+  }
+
+  private end(reason: string): void {
+    if (this.over) return
+    this.log("provider_ended", { provider: this.name, reason, audioMs: Math.round(this.audioMs) })
+    this.close()
+    this.events.ended()
+  }
+
+  private fail(code: string | number): void {
+    if (this.over) return
+    this.log("provider_failed", { provider: this.name, code, audioMs: Math.round(this.audioMs) })
+    this.close()
+    this.events.failed()
+  }
+}

@@ -1,0 +1,162 @@
+import type { Database } from "bun:sqlite"
+import type { BunRequest } from "bun"
+import { fromBase64, seal, toBase64 } from "@sooth/crypto"
+import { deviceStartSchema, settingsPatchSchema, type Me } from "@sooth/protocol"
+import { z } from "zod"
+import type { Actor, Auth } from "./auth"
+import {
+  answerDeviceRequest,
+  findDeviceRequest,
+  listDevices,
+  pollDeviceRequest,
+  revokeDevice,
+  startDeviceRequest,
+} from "./devices"
+import { HttpError, notFound, readBody } from "./http"
+import { createInvite, deleteInvite, listInvites } from "./invites"
+import type { Recordings } from "./recordings"
+import { patchSettings, setPublicKey } from "./users"
+
+export type Handler = (req: BunRequest) => Response | Promise<Response>
+export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
+
+const PUBLIC_KEY_BYTES = 32
+const publicKeyBody = z.object({ publicKey: z.base64() })
+const pollBody = z.object({ deviceCode: z.string().min(1) })
+const approveBody = z.object({ userCode: z.string().min(1), allow: z.boolean() })
+const inviteBody = z.object({ email: z.email().toLowerCase() })
+const pageQuery = z.object({
+  before: z
+    .string()
+    .regex(/^\d+\..+$/)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+})
+
+const noContent = () => new Response(null, { status: 204 })
+const param = (req: BunRequest, name: string) => (req.params as Record<string, string>)[name]!
+
+export function createApiRoutes(deps: { baseUrl: string; db: Database; auth: Auth; recordings: Recordings }): Routes {
+  const { baseUrl, db, auth, recordings } = deps
+
+  const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
+    return (req) => handler(req, auth.requireActor(req))
+  }
+  const owner = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
+    return signedIn((req, actor) => {
+      if (!auth.isOwner(actor.user)) throw new HttpError(403, "owners_only", "Only owners can invite")
+      return handler(req, actor)
+    })
+  }
+
+  return {
+    "/api/me": {
+      GET: signedIn((_req, { user }) => {
+        const me: Me = {
+          id: user.id,
+          email: user.email,
+          owner: auth.isOwner(user),
+          publicKey: user.publicKey && toBase64(user.publicKey),
+          settings: user.settings,
+        }
+        return Response.json(me)
+      }),
+    },
+    "/api/me/public-key": {
+      PUT: signedIn(async (req, { user }) => {
+        const publicKey = fromBase64((await readBody(req, publicKeyBody)).publicKey)
+        // The key can't be changed later, so one that can't be sealed to must not get in.
+        const usable =
+          publicKey.length === PUBLIC_KEY_BYTES &&
+          (await seal(publicKey, new Uint8Array(1), new Uint8Array()).then(
+            () => true,
+            () => false,
+          ))
+        if (!usable) throw new HttpError(400, "bad_request", "Invalid publicKey")
+        if (!setPublicKey(db, user.id, publicKey)) {
+          throw new HttpError(409, "public_key_set", "This account already has a recovery key")
+        }
+        return noContent()
+      }),
+    },
+    "/api/settings": {
+      PATCH: signedIn(async (req, { user }) =>
+        Response.json(patchSettings(db, user.id, await readBody(req, settingsPatchSchema))),
+      ),
+    },
+    "/api/devices": {
+      GET: signedIn((_req, { user, deviceId }) => Response.json(listDevices(db, user.id, deviceId))),
+    },
+    "/api/devices/:id": {
+      DELETE: signedIn((req, { user }) => {
+        if (!revokeDevice(db, user.id, param(req, "id"))) throw notFound("Device")
+        return noContent()
+      }),
+    },
+    "/api/device/start": {
+      POST: async (req) => Response.json(startDeviceRequest(db, baseUrl, await readBody(req, deviceStartSchema))),
+    },
+    "/api/device/poll": {
+      POST: async (req) => Response.json(pollDeviceRequest(db, (await readBody(req, pollBody)).deviceCode)),
+    },
+    "/api/device/request": {
+      GET: (req) => {
+        auth.requireBrowser(req)
+        const request = findDeviceRequest(db, new URL(req.url).searchParams.get("code") ?? "")
+        if (!request) throw notFound("Code")
+        return Response.json(request)
+      },
+    },
+    "/api/device/approve": {
+      POST: async (req) => {
+        const user = auth.requireBrowser(req)
+        const { userCode, allow } = await readBody(req, approveBody)
+        if (!answerDeviceRequest(db, user.id, userCode, allow)) throw notFound("Code")
+        return noContent()
+      },
+    },
+    "/api/invites": {
+      GET: owner(() => Response.json(listInvites(db, baseUrl))),
+      POST: owner(async (req, { user }) => {
+        const { email } = await readBody(req, inviteBody)
+        return Response.json(createInvite(db, baseUrl, user.id, email), { status: 201 })
+      }),
+    },
+    "/api/invites/:token": {
+      DELETE: owner((req) => {
+        if (!deleteInvite(db, param(req, "token"))) throw notFound("Invite")
+        return noContent()
+      }),
+    },
+    "/api/recordings": {
+      GET: signedIn((req, { user }) => {
+        const query = pageQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams))
+        if (!query.success) throw new HttpError(400, "bad_request", "Invalid before or limit")
+        const { before, limit } = query.data
+        const dot = before?.indexOf(".") ?? 0
+        const cursor = before ? { createdAt: Number(before.slice(0, dot)), id: before.slice(dot + 1) } : null
+        return Response.json(recordings.list(user.id, cursor, limit))
+      }),
+    },
+    "/api/recordings/:id": {
+      GET: signedIn((req, { user }) => {
+        const recording = recordings.find(user.id, param(req, "id"))
+        if (!recording) throw notFound("Recording")
+        return Response.json(recording)
+      }),
+      DELETE: signedIn(async (req, { user }) => {
+        const id = param(req, "id")
+        if (!recordings.find(user.id, id)) throw notFound("Recording")
+        await recordings.remove(user.id, id)
+        return noContent()
+      }),
+    },
+    "/api/recordings/:id/audio": {
+      GET: signedIn(async (req, { user }) => {
+        const audio = await recordings.audio(user.id, param(req, "id"))
+        if (!audio) throw notFound("Recording")
+        return new Response(audio, { headers: { "content-type": "application/octet-stream" } })
+      }),
+    },
+  }
+}

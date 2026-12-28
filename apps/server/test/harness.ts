@@ -1,0 +1,367 @@
+import { afterEach, expect } from "bun:test"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { ServerWebSocket } from "bun"
+import { createRecoveryKey, identityFromRecoveryKey, toBase64, type Identity } from "@sooth/crypto"
+import {
+  BYTES_PER_MS,
+  encodeFrame,
+  FRAME_MS,
+  type ClientMessage,
+  type DevicePoll,
+  type DeviceStart,
+  type Me,
+  type ServerMessage,
+  type StartMessageInput,
+} from "@sooth/protocol"
+import { parseConfig } from "../src/config"
+import type { LogFields } from "../src/log"
+import { createServer, type ServerDeps, type SoothServer } from "../src/server"
+import type { Timing } from "../src/timing"
+
+const SECRETS = {
+  SESSION_SECRET: "session-secret-session-secret-session-secret",
+  GOOGLE_CLIENT_SECRET: "google-client-secret",
+  OPENROUTER_API_KEY: "openrouter-secret",
+  DEEPGRAM_API_KEY: "deepgram-secret",
+}
+export const OWNER = "owner@example.com"
+const CHUNK_BYTES = FRAME_MS * BYTES_PER_MS
+
+/** Each word is 100 ms of audio whose samples are its number, so what the fake hears depends only on the audio. */
+export function speak(...words: number[]): Uint8Array {
+  const samples = new Int16Array((words.length * CHUNK_BYTES) / 2)
+  words.forEach((word, i) => samples.fill(word, (i * CHUNK_BYTES) / 2, ((i + 1) * CHUNK_BYTES) / 2))
+  return new Uint8Array(samples.buffer)
+}
+/** Long enough for the fake to end the utterance, and for a 500 ms rewind to hold no words. */
+export const PAUSE = speak(0, 0, 0, 0, 0, 0, 0)
+export const said = (...words: number[]) => words.map((word) => `zebra${word}`).join(" ")
+export const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+export const joinAudio = (...parts: Uint8Array[]) => new Uint8Array(Buffer.concat(parts))
+
+const SILENT_CHUNKS_BEFORE_FINAL = 6
+
+interface FakeConnection {
+  words: number[]
+  silence: number
+}
+
+/** Speaks Deepgram's protocol. */
+export class FakeProvider {
+  readonly urls: URL[] = []
+  readonly live = new Set<ServerWebSocket<FakeConnection>>()
+  refuse = false
+  private readonly server = Bun.serve<FakeConnection>({
+    port: 0,
+    fetch: (req, server) => {
+      this.urls.push(new URL(req.url))
+      if (this.refuse) return new Response("no", { status: 503 })
+      server.upgrade(req, { data: { words: [], silence: 0 } })
+    },
+    websocket: {
+      open: (ws) => void this.live.add(ws),
+      close: (ws) => void this.live.delete(ws),
+      message: (ws, data) => {
+        if (typeof data === "string") {
+          this.finalize(ws)
+          ws.send(JSON.stringify({ type: "Metadata" }))
+          ws.close(1000)
+          return
+        }
+        const word = data.readInt16LE(0)
+        if (word) {
+          ws.data.silence = 0
+          ws.data.words.push(word)
+          ws.send(results(said(...ws.data.words), false))
+        } else if (++ws.data.silence === SILENT_CHUNKS_BEFORE_FINAL) {
+          this.finalize(ws)
+        }
+      },
+    },
+  })
+  readonly url = `ws://localhost:${this.server.port}/v1/listen`
+
+  private finalize(ws: ServerWebSocket<FakeConnection>): void {
+    if (ws.data.words.length) ws.send(results(said(...ws.data.words), true))
+    ws.data.words = []
+  }
+
+  crash(): void {
+    for (const ws of this.live) ws.close(1011, "zebra1 went wrong")
+  }
+
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
+const results = (transcript: string, final: boolean) =>
+  JSON.stringify({ type: "Results", is_final: final, channel: { alternatives: [{ transcript }] } })
+
+export interface CleanupRequest {
+  model: string
+  temperature: number
+  reasoning: unknown
+  provider: unknown
+  system: string
+  user: string
+  transcript: string
+}
+
+/** Answers with the transcript in capitals unless `answer` says otherwise. */
+export class FakeOpenRouter {
+  readonly requests: CleanupRequest[] = []
+  answer: (request: CleanupRequest) => Response | Promise<Response> = ({ transcript }) =>
+    completion(transcript.toUpperCase())
+  private readonly server = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const { messages, ...rest } = (await req.json()) as { messages: { content: string }[] } & CleanupRequest
+      const user = messages[1]!.content
+      const transcript = user.match(/<transcript>\n([\s\S]*)\n<\/transcript>/)![1]!
+      const request = { ...rest, system: messages[0]!.content, user, transcript }
+      this.requests.push(request)
+      return this.answer(request)
+    },
+  })
+  readonly url = `http://localhost:${this.server.port}/chat/completions`
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
+export function completion(content: string, finishReason = "stop"): Response {
+  const usage = { prompt_tokens: 10, completion_tokens: 5 }
+  return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }], usage })
+}
+
+/** Google that says yes to whatever email the "code" is. */
+class FakeGoogle {
+  private readonly server = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const email = new URLSearchParams(await req.text()).get("code")
+      const claims = Buffer.from(JSON.stringify({ email, email_verified: true })).toString("base64url")
+      return Response.json({ id_token: `header.${claims}.signature` })
+    },
+  })
+  readonly endpoints = {
+    authorize: "https://accounts.google.test/auth",
+    token: `http://localhost:${this.server.port}/token`,
+  }
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
+export interface TestUser {
+  id: string
+  cookie: string
+  token: string
+  identity: Identity
+}
+
+const FAST: Partial<Timing> = {
+  reopenDelaysMs: [5, 5, 5],
+  speculateMs: 20,
+  saveRetryDelaysMs: [5, 5],
+  flushWaitMs: 500,
+}
+
+const cleanups: (() => Promise<void> | void)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+export class TestServer {
+  readonly dir = mkdtempSync(join(tmpdir(), "sooth-"))
+  readonly blobDir = join(this.dir, "blobs")
+  readonly provider = new FakeProvider()
+  readonly openRouter = new FakeOpenRouter()
+  readonly logs: { event: string; fields?: LogFields }[] = []
+  private readonly google = new FakeGoogle()
+  private readonly tokens: string[] = []
+  private readonly port = freePort()
+  readonly baseUrl = `http://localhost:${this.port}`
+  private server: SoothServer
+
+  constructor(private readonly deps: ServerDeps = {}) {
+    this.server = this.boot()
+    cleanups.push(async () => {
+      await this.server.stop()
+      this.provider.stop()
+      this.openRouter.stop()
+      this.google.stop()
+      rmSync(this.dir, { recursive: true, force: true })
+      this.expectCleanLogs()
+    })
+  }
+
+  private boot(): SoothServer {
+    const config = parseConfig({
+      ...SECRETS,
+      BASE_URL: this.baseUrl,
+      PORT: String(this.port),
+      DATA_DIR: this.dir,
+      BLOB_DIR: this.blobDir,
+      GOOGLE_CLIENT_ID: "google-client",
+      OWNER_EMAILS: OWNER,
+    })
+    return createServer(config, {
+      log: (event, fields) => this.logs.push({ event, fields }),
+      openRouterUrl: this.openRouter.url,
+      google: this.google.endpoints,
+      ...this.deps,
+      providers: { deepgram: { url: this.provider.url, maxSpeed: 1000, ...this.deps.providers?.deepgram } },
+      timing: { ...FAST, ...this.deps.timing },
+    })
+  }
+
+  /** Same database and blobs, nothing in memory. */
+  async restart(): Promise<void> {
+    await this.server.stop()
+    this.server = this.boot()
+  }
+
+  stop(): Promise<void> {
+    return this.server.stop()
+  }
+
+  private expectCleanLogs(): void {
+    const logs = JSON.stringify(this.logs)
+    expect(this.logs.length).toBeGreaterThan(0)
+    expect(logs).not.toMatch(/zebra|Threa/i)
+    for (const secret of [...Object.values(SECRETS), ...this.tokens]) expect(logs).not.toContain(secret)
+  }
+
+  blobs(): string[] {
+    if (!existsSync(this.blobDir)) return []
+    return (readdirSync(this.blobDir, { recursive: true }) as string[]).filter((path) => path.endsWith(".sealed"))
+  }
+
+  request(method: string, path: string, credentials: string | null, body?: object): Promise<Response> {
+    const headers = new Headers({ origin: this.baseUrl })
+    if (credentials?.startsWith("sooth_session=")) headers.set("cookie", credentials)
+    else if (credentials) headers.set("authorization", `Bearer ${credentials}`)
+    return fetch(this.baseUrl + path, { method, headers, body: body && JSON.stringify(body), redirect: "manual" })
+  }
+
+  async googleLogin(email: string, next = "/"): Promise<Response> {
+    const login = await this.request("GET", `/login?next=${encodeURIComponent(next)}`, null)
+    const state = new URL(login.headers.get("location")!).searchParams.get("state")
+    return fetch(`${this.baseUrl}/auth/callback?code=${encodeURIComponent(email)}&state=${state}`, {
+      headers: { cookie: login.headers.getSetCookie()[0]!.split(";")[0]! },
+      redirect: "manual",
+    })
+  }
+
+  async pairDevice(cookie: string): Promise<string> {
+    const start = (await (
+      await this.request("POST", "/api/device/start", null, { name: "Laptop", kind: "cli" })
+    ).json()) as DeviceStart
+    await this.request("POST", "/api/device/approve", cookie, { userCode: start.userCode, allow: true })
+    const poll = await this.request("POST", "/api/device/poll", null, { deviceCode: start.deviceCode })
+    const { token } = (await poll.json()) as DevicePoll & { status: "approved" }
+    this.tokens.push(token)
+    return token
+  }
+
+  /** Signed in, with a recovery key and a device, and set to use the fake provider. */
+  async createUser(email = OWNER): Promise<TestUser> {
+    const callback = await this.googleLogin(email)
+    const cookie = callback.headers.getSetCookie()[0]!.split(";")[0]!
+    const identity = await identityFromRecoveryKey(await createRecoveryKey())
+    await this.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(identity.publicKey) })
+    await this.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3", words: ["Threa"] })
+    const me = (await (await this.request("GET", "/api/me", cookie)).json()) as Me
+    return { id: me.id, cookie, token: await this.pairDevice(cookie), identity }
+  }
+
+  async openTake(token: string, start?: Omit<StartMessageInput, "type">): Promise<TestTake> {
+    const options = { headers: { authorization: `Bearer ${token}` } }
+    const take = new TestTake(new WebSocket(`${this.baseUrl}/api/take`, options as never))
+    await take.opened.promise
+    if (start) take.send({ type: "start", ...start } as ClientMessage)
+    return take
+  }
+}
+
+function freePort(): number {
+  const server = Bun.serve({ port: 0, fetch: () => new Response() })
+  const port = server.port!
+  void server.stop(true)
+  return port
+}
+
+export class TestTake {
+  readonly messages: ServerMessage[] = []
+  readonly opened = Promise.withResolvers<void>()
+  closedWith: number | null = null
+  private notify = Promise.withResolvers<void>()
+
+  constructor(private readonly ws: WebSocket) {
+    ws.addEventListener("open", () => this.opened.resolve())
+    ws.addEventListener("message", ({ data }) => {
+      this.messages.push(JSON.parse(data as string))
+      this.changed()
+    })
+    ws.addEventListener("close", ({ code }) => {
+      this.closedWith = code
+      this.changed()
+    })
+  }
+
+  private changed(): void {
+    this.notify.resolve()
+    this.notify = Promise.withResolvers()
+  }
+
+  async until<T>(check: () => T | undefined | false | null, what = "condition"): Promise<T> {
+    const deadline = Date.now() + 4_000
+    for (;;) {
+      const value = check()
+      if (value) return value
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(this.messages)}`)
+      await Promise.race([this.notify.promise, Bun.sleep(100)])
+    }
+  }
+
+  find<T extends ServerMessage["type"]>(type: T): Extract<ServerMessage, { type: T }> | undefined {
+    return this.messages.find((message): message is Extract<ServerMessage, { type: T }> => message.type === type)
+  }
+
+  waitFor<T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> {
+    return this.until(() => this.find(type), type)
+  }
+
+  waitForClose(): Promise<number> {
+    return this.until(() => this.closedWith ?? undefined, "close")
+  }
+
+  send(message: ClientMessage): void {
+    this.ws.send(JSON.stringify(message))
+  }
+
+  sendAudio(audio: Uint8Array, offset = 0): void {
+    for (let at = 0; at < audio.length; at += CHUNK_BYTES) {
+      this.ws.send(encodeFrame(offset + at, audio.subarray(at, at + CHUNK_BYTES)))
+    }
+  }
+
+  sendRaw(data: string | Uint8Array<ArrayBuffer>): void {
+    this.ws.send(data)
+  }
+
+  finals(): string {
+    return this.messages.flatMap((message) => (message.type === "final" ? [message.text] : [])).join(" ")
+  }
+
+  drop(): void {
+    this.ws.close()
+  }
+}
+
+let takeNumber = 0
+export const newTakeId = () => `take_${String(++takeNumber).padStart(16, "0")}`

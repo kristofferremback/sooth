@@ -1,0 +1,154 @@
+import type { Database } from "bun:sqlite"
+import type { ServerWebSocket, WebSocketHandler } from "bun"
+import {
+  clientMessageSchema,
+  decodeFrame,
+  FRAME_HEADER_BYTES,
+  MAX_FRAME_AUDIO_BYTES,
+  type ClientMessage,
+  type StartMessage,
+  type TakeErrorCode,
+} from "@sooth/protocol"
+import { TakeCleanup, type CleanupService } from "./cleanup"
+import { describeError, type Log } from "./log"
+import type { Recordings } from "./recordings"
+import { Take, type TakeClient } from "./take"
+import type { Timing } from "./timing"
+import type { FindUpstream } from "./transcription"
+import { findUser } from "./users"
+
+const MAX_LIVE_TAKES = 3
+
+export interface TakeSocketData {
+  userId: string
+  take: Take | null
+  client: TakeClient | null
+}
+type Socket = ServerWebSocket<TakeSocketData>
+
+export interface TakeSocketDeps {
+  db: Database
+  recordings: Recordings
+  findUpstream: FindUpstream
+  cleanupService: CleanupService
+  timing: Timing
+  log: Log
+}
+
+export class TakeSockets {
+  private readonly users = new Map<string, Map<string, Take>>()
+  closing = false
+
+  constructor(private readonly deps: TakeSocketDeps) {}
+
+  readonly handler: WebSocketHandler<TakeSocketData> = {
+    maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
+    message: (ws, data) => {
+      try {
+        this.receive(ws, data)
+      } catch (error) {
+        this.deps.log("take_message_failed", describeError(error))
+        ws.close(1011)
+      }
+    },
+    close: ({ data: { take, client } }) => {
+      if (take && client) take.detach(client)
+    },
+  }
+
+  /** Sends recording takes to the next server and waits for finished ones to be saved. */
+  async shutdown(): Promise<void> {
+    this.closing = true
+    const takes = [...this.users.values()].flatMap((byId) => [...byId.values()])
+    for (const take of takes) if (take.phase === "recording") take.abandon()
+    await Promise.race([Promise.all(takes.map((take) => take.idle)), Bun.sleep(this.deps.timing.shutdownMs)])
+  }
+
+  private receive(ws: Socket, data: string | Buffer): void {
+    const { take, client } = ws.data
+    if (take && client && !take.isClient(client)) return
+    if (typeof data !== "string") {
+      const frame = decodeFrame(data)
+      if (!take || !frame) return refuse(ws, "bad_message", "Expected an audio frame after start")
+      if (!take.receive(frame.offset, frame.audio)) refuse(ws, "audio_gap", "Audio is missing before this frame")
+      return
+    }
+    const message = parseMessage(data)
+    if (!message) return refuse(ws, "bad_message", "Unknown or invalid message")
+    if (message.type === "start") {
+      if (take) return refuse(ws, "bad_message", "This connection already has a take")
+      return this.start(ws, message)
+    }
+    if (!take) return refuse(ws, "bad_message", "Send start first")
+    if (message.type === "finish") return take.finish(message.bytes)
+    take.cancel()
+    ws.close()
+  }
+
+  private start(ws: Socket, message: StartMessage): void {
+    if (this.closing) return ws.close(1012)
+    const { userId } = ws.data
+    const takes = this.users.get(userId) ?? new Map<string, Take>()
+    let take = takes.get(message.takeId)
+    if (!take) {
+      const live = [...takes.values()].filter((other) => other.phase !== "done").length
+      if (live >= MAX_LIVE_TAKES) {
+        return refuse(ws, "too_many_takes", `Only ${MAX_LIVE_TAKES} dictations can run at once`)
+      }
+      const created = this.create(ws, message, () => {
+        if (takes.get(message.takeId) === created) takes.delete(message.takeId)
+        if (!takes.size) this.users.delete(userId)
+      })
+      if (!created) return
+      take = created
+      takes.set(message.takeId, take)
+      this.users.set(userId, takes)
+    }
+    ws.data.take = take
+    ws.data.client = { send: (reply) => void ws.send(JSON.stringify(reply)), close: () => ws.close() }
+    take.attach(ws.data.client)
+  }
+
+  private create(ws: Socket, message: StartMessage, onGone: () => void): Take | null {
+    const { db, recordings, findUpstream, cleanupService, timing, log } = this.deps
+    const user = findUser(db, ws.data.userId)!
+    const settings = { ...user.settings, ...message.overrides }
+    if (message.save && !user.publicKey) {
+      refuse(ws, "no_public_key", "Sign in on the web once to create your recovery key")
+      return null
+    }
+    const { context } = message
+    const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms])
+    if (!upstream) {
+      refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
+      return null
+    }
+    const { cleanupLevel: level, cleanupModel: model, words } = settings
+    const cleanupOptions = level === "off" ? null : { model, level }
+    return new Take(
+      { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
+      {
+        upstream,
+        cleanup: new TakeCleanup(cleanupService, cleanupOptions, { words, context }, timing),
+        save: (finished) => recordings.save(finished),
+        discard: (userId, id) => recordings.remove(userId, id),
+        onGone,
+        timing,
+        log,
+      },
+    )
+  }
+}
+
+function parseMessage(data: string): ClientMessage | null {
+  try {
+    return clientMessageSchema.parse(JSON.parse(data))
+  } catch {
+    return null
+  }
+}
+
+function refuse(ws: Socket, code: TakeErrorCode, message: string): void {
+  ws.send(JSON.stringify({ type: "error", code, message }))
+  ws.close()
+}

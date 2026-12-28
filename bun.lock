@@ -14,6 +14,11 @@
     },
     "apps/server": {
       "name": "@sooth/server",
+      "dependencies": {
+        "@sooth/crypto": "workspace:*",
+        "@sooth/protocol": "workspace:*",
+        "zod": "^4.0.0",
+      },
     },
     "packages/crypto": {
       "name": "@sooth/crypto",

@@ -1,1 +1,7 @@
-{ "name": "@sooth/server", "private": true, "type": "module" }
+{
+  "name": "@sooth/server",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "bun src/index.ts" },
+  "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*", "zod": "^4.0.0" }
+}

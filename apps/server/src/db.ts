@@ -1,0 +1,79 @@
+import { Database } from "bun:sqlite"
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+
+export const DATABASE_FILE = "sooth.db"
+
+/** Applied in order; `user_version` is how many have run. Never edit one that has shipped. */
+const MIGRATIONS = [
+  `
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    public_key BLOB,
+    settings TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+  ) STRICT;
+  CREATE INDEX devices_by_user ON devices(user_id);
+  CREATE TABLE device_requests (
+    device_code_hash TEXT PRIMARY KEY,
+    user_code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE invites (
+    token TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    accepted_at INTEGER
+  ) STRICT;
+  CREATE INDEX invites_by_email ON invites(email);
+  CREATE TABLE recordings (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    transcription_model TEXT NOT NULL,
+    cleanup_model TEXT NOT NULL,
+    cleanup_level TEXT NOT NULL,
+    audio_key TEXT NOT NULL,
+    audio_bytes INTEGER NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (user_id, id)
+  ) STRICT;
+  CREATE INDEX recordings_by_time ON recordings(user_id, created_at DESC, id DESC);
+  `,
+]
+
+export function openDatabase(dataDir: string): Database {
+  mkdirSync(dataDir, { recursive: true })
+  const db = new Database(join(dataDir, DATABASE_FILE), { strict: true })
+  db.run("PRAGMA busy_timeout = 5000")
+  db.run("PRAGMA journal_mode = WAL")
+  db.run("PRAGMA synchronous = NORMAL")
+  db.run("PRAGMA foreign_keys = ON")
+  const { user_version: version } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!
+  if (version > MIGRATIONS.length) throw new Error(`Database is at version ${version}, newer than this server`)
+  for (let i = version; i < MIGRATIONS.length; i++) {
+    db.transaction(() => {
+      db.run(MIGRATIONS[i]!)
+      db.run(`PRAGMA user_version = ${i + 1}`)
+    })()
+  }
+  return db
+}
