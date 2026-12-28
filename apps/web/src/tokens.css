@@ -7,17 +7,20 @@
 }
 
 :root {
-  color-scheme: light dark;
-  --ground: #e4e6e4;
-  --lifted: #f3f4f2;
-  --ink: #2a1822;
-  --quiet: #6b5a64;
+  /* One palette, whatever the system's mode. */
+  color-scheme: dark;
+  --ground: #07090d;
+  --lifted: #121722;
+  /* What is selected, and the rim of what floats. */
+  --edge: #2b3549;
+  --ink: #e6e9ef;
+  /* Also the outline of a field: `edge` is too close to the ground for that. */
+  --quiet: #8f99ac;
   /* The primary action, and the stone itself. */
-  --stone: #4d1e35;
-  --on-stone: #f3eaee;
-  /* Only for the voice: the mouth, and the line through words that were left out. */
-  --voice: #f0a41c;
-  --danger: #9b1c1c;
+  --stone: #1e3766;
+  /* Text on it, and its mouth. */
+  --on-stone: #f4f7fc;
+  --danger: #ff9a8f;
 
   --label-column: 120px;
   --gap: 24px;
@@ -37,19 +40,6 @@
   --axes-ui: "FLAR" 0, "VOLM" 0, "slnt" 0;
   --axes-said: "FLAR" 0, "VOLM" 0, "slnt" -12;
   --axes-written: "FLAR" 100, "VOLM" 100, "slnt" 0;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #26121c;
-    --lifted: #371c2a;
-    --ink: #f0e6ea;
-    --quiet: #b79fab;
-    --stone: #7a3355;
-    --on-stone: #fff4f8;
-    --voice: #f6b63f;
-    --danger: #ff9a8f;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

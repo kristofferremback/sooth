@@ -117,7 +117,7 @@ nav a:hover {
 nav a[aria-current] {
   color: var(--ink);
   font-weight: 600;
-  background: var(--lifted);
+  background: var(--edge);
 }
 
 main > p,
@@ -171,7 +171,7 @@ h2 {
 
 .text del {
   color: var(--quiet);
-  text-decoration: line-through 2px var(--voice);
+  text-decoration: line-through 2px var(--quiet);
   /* Leaves the space at the end of a line out of the line-through. */
   white-space: normal;
 }
@@ -213,7 +213,7 @@ h2 {
 
 .mouth {
   fill: none;
-  stroke: var(--voice);
+  stroke: var(--on-stone);
   stroke-width: 8;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -302,7 +302,7 @@ h2 {
 }
 
 .tool:hover {
-  background: var(--lifted);
+  background: var(--edge);
 }
 
 .danger {
@@ -340,8 +340,9 @@ h2 {
 }
 
 .switch [aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--ground);
+  background: var(--edge);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 input[type="range"],
@@ -367,7 +368,7 @@ input[type="radio"] {
   min-height: 48px;
   width: 100%;
   padding: 11px 18px;
-  border: 0;
+  border: 1px solid var(--quiet);
   border-radius: 24px;
   background: var(--lifted);
 }
@@ -376,6 +377,12 @@ input[type="radio"] {
   display: block;
   resize: none;
   field-sizing: content;
+}
+
+.field input:focus-visible,
+.field textarea:focus-visible,
+.search:focus-visible {
+  outline-offset: -1px;
 }
 
 ::placeholder {
@@ -436,9 +443,9 @@ input[type="radio"] {
   min-height: 48px;
   max-width: 34em;
   padding: 4px 22px;
+  border: 1.5px solid var(--edge);
   border-radius: 24px;
-  background: var(--ink);
-  color: var(--ground);
+  background: var(--lifted);
   pointer-events: auto;
 }
 
@@ -448,10 +455,6 @@ input[type="radio"] {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.notice :focus-visible {
-  outline-color: var(--ground);
 }
 
 .failure {
@@ -717,7 +720,7 @@ p + .add {
 @media (hover: hover) {
   .words button:hover span {
     color: var(--quiet);
-    text-decoration: line-through 2px var(--voice);
+    text-decoration: line-through 2px var(--quiet);
   }
 }
 
