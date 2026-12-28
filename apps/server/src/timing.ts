@@ -1,4 +1,4 @@
-/** Every wait in a take, in one place so tests can shorten them. */
+/** Every wait, in one place so tests can shorten them. */
 export interface Timing {
   /** Providers end long sessions, so a take moves to a new one after this. */
   rotateMs: number
@@ -15,6 +15,8 @@ export interface Timing {
   /** One entry per retry after the first attempt. */
   saveRetryDelaysMs: readonly number[]
   shutdownMs: number
+  /** How often a device asks whether its sign-in was approved. */
+  devicePollMs: number
 }
 
 export const DEFAULT_TIMING: Timing = {
@@ -28,4 +30,5 @@ export const DEFAULT_TIMING: Timing = {
   cleanupFinalMs: 8_000,
   saveRetryDelaysMs: [500, 2_000],
   shutdownMs: 10_000,
+  devicePollMs: 2_000,
 }

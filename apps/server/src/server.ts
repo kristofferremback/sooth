@@ -64,7 +64,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   }
 
   const routes: Routes = {
-    ...createApiRoutes({ baseUrl, db, auth, recordings }),
+    ...createApiRoutes({ baseUrl, db, auth, recordings, timing }),
     "/healthz": {
       GET: () => {
         db.query("SELECT 1").get()

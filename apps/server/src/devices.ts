@@ -3,12 +3,12 @@ import type { Device, DeviceKind, DevicePoll, DeviceRequest, DeviceStart } from 
 import { hashSecret, newId, newSecret, randomCode } from "./ids"
 
 const REQUEST_MS = 10 * 60 * 1000
-const POLL_MS = 2_000
 
 export function startDeviceRequest(
   db: Database,
   baseUrl: string,
   { name, kind }: { name: string; kind: DeviceKind },
+  pollMs: number,
 ): DeviceStart {
   const deviceCode = newSecret()
   const code = randomCode(8)
@@ -18,7 +18,7 @@ export function startDeviceRequest(
   db.query(
     "INSERT INTO device_requests (device_code_hash, user_code, name, kind, expires_at) VALUES (?, ?, ?, ?, ?)",
   ).run(hashSecret(deviceCode), userCode, name, kind, expiresAt)
-  return { deviceCode, userCode, approveUrl: `${baseUrl}/device?code=${userCode}`, expiresAt, pollMs: POLL_MS }
+  return { deviceCode, userCode, approveUrl: `${baseUrl}/device?code=${userCode}`, expiresAt, pollMs }
 }
 
 /** Accepts a code as people type it: any case, without the dash, and with O, I or L for 0 and 1. */

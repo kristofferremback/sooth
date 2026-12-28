@@ -168,6 +168,7 @@ const FAST: Partial<Timing> = {
   speculateMs: 20,
   saveRetryDelaysMs: [5, 5],
   flushWaitMs: 500,
+  devicePollMs: 20,
 }
 
 export class TestServer {

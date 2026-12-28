@@ -15,6 +15,7 @@ import {
 import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Recordings } from "./recordings"
+import type { Timing } from "./timing"
 import { patchSettings, setPublicKey } from "./users"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
@@ -36,8 +37,14 @@ const pageQuery = z.object({
 const noContent = () => new Response(null, { status: 204 })
 const param = (req: BunRequest, name: string) => (req.params as Record<string, string>)[name]!
 
-export function createApiRoutes(deps: { baseUrl: string; db: Database; auth: Auth; recordings: Recordings }): Routes {
-  const { baseUrl, db, auth, recordings } = deps
+export function createApiRoutes(deps: {
+  baseUrl: string
+  db: Database
+  auth: Auth
+  recordings: Recordings
+  timing: Timing
+}): Routes {
+  const { baseUrl, db, auth, recordings, timing } = deps
 
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
@@ -94,7 +101,10 @@ export function createApiRoutes(deps: { baseUrl: string; db: Database; auth: Aut
       }),
     },
     "/api/device/start": {
-      POST: async (req) => Response.json(startDeviceRequest(db, baseUrl, await readBody(req, deviceStartSchema))),
+      POST: async (req) => {
+        const device = await readBody(req, deviceStartSchema)
+        return Response.json(startDeviceRequest(db, baseUrl, device, timing.devicePollMs))
+      },
     },
     "/api/device/poll": {
       POST: async (req) => Response.json(pollDeviceRequest(db, (await readBody(req, pollBody)).deviceCode)),
