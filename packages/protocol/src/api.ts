@@ -1,0 +1,81 @@
+import { z } from "zod"
+import type { CleanupLevel, CleanupModel, Settings, TranscriptionModel } from "./settings"
+import type { TakeContext, TakeResult } from "./take"
+
+/** JSON over HTTP. Errors are `{ error: { code, message } }` with a 4xx or 5xx status. */
+export interface ApiError {
+  error: { code: string; message: string }
+}
+
+export interface Me {
+  id: string
+  email: string
+  /** Owners can invite. */
+  owner: boolean
+  /** Base64 X25519 public key, or null before the first browser sign-in has made one. */
+  publicKey: string | null
+  settings: Settings
+}
+
+export const deviceKindSchema = z.enum(["cli", "android", "mac"])
+export type DeviceKind = z.infer<typeof deviceKindSchema>
+
+export interface Device {
+  id: string
+  name: string
+  kind: DeviceKind
+  createdAt: number
+  lastUsedAt: number | null
+  current: boolean
+}
+
+export const deviceStartSchema = z.object({ name: z.string().trim().min(1).max(80), kind: deviceKindSchema })
+/** The device shows `userCode`, opens `approveUrl` in a browser and polls with `deviceCode`. */
+export interface DeviceStart {
+  deviceCode: string
+  userCode: string
+  approveUrl: string
+  expiresAt: number
+  pollMs: number
+}
+export type DevicePoll =
+  | { status: "pending" }
+  | { status: "denied" }
+  | { status: "expired" }
+  | { status: "approved"; token: string; email: string }
+export interface DeviceRequest {
+  userCode: string
+  name: string
+  kind: DeviceKind
+}
+
+export interface Invite {
+  token: string
+  url: string
+  email: string
+  createdAt: number
+  expiresAt: number
+}
+
+/** What a recording's sealed `payload` decrypts to. */
+export interface RecordingPayload extends TakeResult {
+  words: string[]
+  context: TakeContext
+}
+
+export interface RecordingSummary {
+  id: string
+  createdAt: number
+  durationMs: number
+  transcriptionModel: TranscriptionModel
+  cleanupModel: CleanupModel
+  cleanupLevel: CleanupLevel
+  audioBytes: number
+  /** Base64 of a `seal()` result. */
+  payload: string
+}
+export interface RecordingPage {
+  recordings: RecordingSummary[]
+  /** Pass as `before` for the next page. */
+  next: string | null
+}

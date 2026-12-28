@@ -1,0 +1,97 @@
+import { z } from "zod"
+import { cleanupLevelSchema, cleanupModelSchema, transcriptionModelSchema } from "./settings"
+
+/**
+ * One take over `GET /api/take` (WebSocket, bearer token in the Authorization header).
+ *
+ * The client keeps the whole take until it receives `saved`. Audio is mono 16 kHz s16le PCM.
+ * Every binary frame starts with a uint32 LE byte offset into the take, so the client can resend
+ * after a dropped connection: it reopens the socket, sends the same `start`, and continues from the
+ * `received` offset in `ready`. A server that lost the take answers 0 and gets all of it again.
+ */
+export const SAMPLE_RATE = 16_000
+export const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000
+export const FRAME_MS = 100
+export const FRAME_HEADER_BYTES = 4
+export const MAX_TAKE_MS = 60 * 60 * 1000
+export const MAX_FRAME_AUDIO_BYTES = 256 * 1024
+
+export const CONTEXT_TERMS_MAX = 200
+export const CONTEXT_TEXT_MAX = 2_000
+
+export const takeContextSchema = z.object({
+  /** Names and identifiers read off the screen. */
+  terms: z.array(z.string().trim().min(1).max(80)).max(CONTEXT_TERMS_MAX).default([]),
+  /** Text around the insertion point in the focused field. */
+  before: z.string().max(CONTEXT_TEXT_MAX).default(""),
+  after: z.string().max(CONTEXT_TEXT_MAX).default(""),
+  app: z.string().max(200).default(""),
+})
+export type TakeContext = z.infer<typeof takeContextSchema>
+
+export const startMessageSchema = z.object({
+  type: z.literal("start"),
+  takeId: z.string().regex(/^take_[0-9a-z]{16,40}$/),
+  context: takeContextSchema.prefault({}),
+  /** Overrides of the user's settings, for comparing models on one recording. */
+  overrides: z
+    .object({
+      transcriptionModel: transcriptionModelSchema,
+      cleanupModel: cleanupModelSchema,
+      cleanupLevel: cleanupLevelSchema,
+    })
+    .partial()
+    .prefault({}),
+  save: z.boolean().default(true),
+})
+export const clientMessageSchema = z.discriminatedUnion("type", [
+  startMessageSchema,
+  /** The take is complete at `bytes`; the server finishes once it has received them all. */
+  z.object({ type: z.literal("finish"), bytes: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("cancel") }),
+])
+export type StartMessage = z.infer<typeof startMessageSchema>
+export type StartMessageInput = z.input<typeof startMessageSchema>
+export type ClientMessage = z.infer<typeof clientMessageSchema>
+
+export type CleanupOutcome = "cleaned" | "off" | "failed"
+
+export interface TakeResult {
+  text: string
+  raw: string
+  /** `failed` means some or all of `text` is the transcript as heard. */
+  cleanup: CleanupOutcome
+}
+
+export type TakeErrorCode =
+  | "bad_message"
+  | "no_public_key"
+  | "audio_gap"
+  | "transcription_unavailable"
+  | "save_failed"
+  | "too_many_takes"
+  | "superseded"
+
+export type ServerMessage =
+  /** `settled` is everything final so far; a reconnecting client replaces its text with it. */
+  | { type: "ready"; received: number; settled: string }
+  | { type: "partial"; text: string }
+  | { type: "final"; text: string }
+  /** The hour is up: the server finishes the take with what it has. */
+  | { type: "limit" }
+  | ({ type: "result" } & TakeResult)
+  | { type: "saved"; recordingId: string }
+  | { type: "error"; code: TakeErrorCode; message: string }
+
+export function encodeFrame(offset: number, audio: Uint8Array): Uint8Array<ArrayBuffer> {
+  const frame = new Uint8Array(FRAME_HEADER_BYTES + audio.length)
+  new DataView(frame.buffer).setUint32(0, offset, true)
+  frame.set(audio, FRAME_HEADER_BYTES)
+  return frame
+}
+
+export function decodeFrame(frame: Uint8Array): { offset: number; audio: Uint8Array } | null {
+  if (frame.length <= FRAME_HEADER_BYTES || frame.length > FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES) return null
+  const offset = new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(0, true)
+  return { offset, audio: frame.subarray(FRAME_HEADER_BYTES) }
+}

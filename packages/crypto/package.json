@@ -1,0 +1,1 @@
+{ "name": "@sooth/crypto", "private": true, "type": "module", "exports": { ".": "./src/index.ts" }, "dependencies": { "@hpke/core": "^1.9.0" } }
