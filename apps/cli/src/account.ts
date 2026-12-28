@@ -1,0 +1,307 @@
+import { readFileSync } from "node:fs"
+import { hostname } from "node:os"
+import { Api, ApiRequestError } from "@sooth/client"
+import { identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@sooth/crypto"
+import {
+  CLEANUP_MODELS,
+  cleanupLevelSchema,
+  settingsPatchSchema,
+  TRANSCRIPTION_MODELS,
+  WORD_MAX_LENGTH,
+  WORDS_MAX,
+  type Settings,
+  type SettingsPatch,
+} from "@sooth/protocol"
+import { CliError, command, UsageError } from "./command"
+import {
+  deleteCredentials,
+  loadCredentials,
+  requireSession,
+  saveCredentials,
+  type Credentials,
+  type Session,
+} from "./session"
+import { askHidden, formatTime, progress } from "./terminal"
+
+const DEFAULT_SERVER = "https://sooth.seer.build"
+
+export const login = command({
+  usage: "login [--server URL] [--key-file PATH | --no-key]",
+  summary:
+    "Sign this device in from a browser on any device, then add your recovery key.\n" +
+    "The key is asked for, or read from --key-file or stdin. Without it (--no-key) you can still\n" +
+    "transcribe and change words and settings.",
+  example: "sooth login --key-file ~/sooth-key.txt",
+  options: { server: { type: "string" }, "key-file": { type: "string" }, "no-key": { type: "boolean" } },
+  async run({ values, print }) {
+    const { "key-file": keyFile, "no-key": noKey } = values
+    if (keyFile !== undefined && noKey) throw new UsageError("Use either --key-file or --no-key.")
+    const server = parseServer(values.server ?? DEFAULT_SERVER)
+    await refuseWhenSignedIn()
+    // Read before the browser step, so a missing file fails at once.
+    const keyFromFile = keyFile === undefined ? null : readKeyFile(keyFile)
+
+    const { token, email } = await approveDevice(new Api(server, null))
+    const api = new Api(server, token)
+    const me = await api.me()
+    const credentials: Credentials = { server, token, userId: me.id, email, recoveryKey: null }
+    saveCredentials(credentials)
+    progress(`Signed in as ${email}.`)
+    if (!me.publicKey) {
+      progress(`This account has no recovery key yet. Create it at ${server}, then run \`sooth key\`.`)
+    } else if (!noKey) {
+      await addKey(credentials, me.publicKey, keyFromFile ?? (await askForKey()))
+    }
+    const hasKey = credentials.recoveryKey !== null
+    print(hasKey ? "Ready. Try `sooth list`." : "Ready, without a recovery key. Try `sooth transcribe FILE`.")
+    return { json: { server, email, hasKey } }
+  },
+})
+
+export const key = command({
+  usage: "key [--key-file PATH]",
+  summary: "Add your recovery key to this device. It is asked for, or read from --key-file or stdin.",
+  example: "sooth key --key-file ~/sooth-key.txt",
+  options: { "key-file": { type: "string" } },
+  async run({ values, print }) {
+    const { api, credentials } = requireSession()
+    const { publicKey } = await api.me()
+    if (!publicKey) {
+      throw new CliError(`This account has no recovery key yet. Create it at ${api.server} first.`, "no_public_key")
+    }
+    const file = values["key-file"]
+    await addKey(credentials, publicKey, file === undefined ? await askForKey() : readKeyFile(file))
+    print("Recovery key added.")
+    return { json: { hasKey: true } }
+  },
+})
+
+export const logout = command({
+  usage: "logout",
+  summary: "Sign this device out and delete its token and recovery key.",
+  example: "sooth logout",
+  async run({ print }) {
+    const { api } = requireSession()
+    let revoked = true
+    try {
+      const current = (await api.devices()).find((device) => device.current)
+      if (current) await api.revokeDevice(current.id)
+    } catch (error) {
+      if (!(error instanceof ApiRequestError)) throw error
+      revoked = error.status === 401
+    }
+    deleteCredentials()
+    if (revoked) print("Signed out.")
+    else progress(`Deleted the credentials, but couldn't reach ${api.server}. Remove this device there too.`)
+    return { json: { revoked }, failed: !revoked }
+  },
+})
+
+export const whoami = command({
+  usage: "whoami",
+  summary: "Show who is signed in, and where.",
+  example: "sooth whoami",
+  async run({ print }) {
+    const { api, credentials } = requireSession()
+    const { email, owner } = await api.me()
+    const hasKey = credentials.recoveryKey !== null
+    print(`${email} on ${api.server}`)
+    print(hasKey ? "Recovery key: on this device" : "Recovery key: not on this device (add it with `sooth key`)")
+    return { json: { email, server: api.server, owner, hasKey } }
+  },
+})
+
+export const words = command({
+  usage: "words [add WORD... | remove WORD...]",
+  summary: "Show or change your custom words: names and terms to spell your way.",
+  example: 'sooth words add Threa "Kristoffer Remback"',
+  args: [0, WORDS_MAX + 1],
+  async run({ args: [action, ...given], print }) {
+    if (action && action !== "add" && action !== "remove") throw new UsageError("Use `words add` or `words remove`.")
+    if (action && !given.length) throw new UsageError(`Say which words to ${action}.`)
+    const session = requireSession()
+    let { words } = (await session.api.me()).settings
+    if (action === "add") {
+      ;({ words } = await updateSettings(session, { words: [...words, ...given] }))
+    } else if (action === "remove") {
+      const missing = given.find((word) => !words.some((other) => sameWord(word, other)))
+      if (missing) throw new CliError(`"${missing}" isn't one of your words. See them with \`sooth words\`.`)
+      const kept = words.filter((word) => !given.some((other) => sameWord(word, other)))
+      ;({ words } = await updateSettings(session, { words: kept }))
+    }
+    if (words.length) print(words.join("\n"))
+    else progress("No words yet. Add some with `sooth words add WORD`.")
+    return { json: { words } }
+  },
+})
+
+const SETTINGS = {
+  model: { field: "transcriptionModel", choices: TRANSCRIPTION_MODELS.map(({ id }) => id) },
+  cleanup: { field: "cleanupModel", choices: CLEANUP_MODELS.map(({ id }) => id) },
+  level: { field: "cleanupLevel", choices: cleanupLevelSchema.options },
+} as const
+export type SettingName = keyof typeof SETTINGS
+
+export const settings = command({
+  usage: "settings [model | cleanup | level VALUE]",
+  summary:
+    "Show or change your settings.\n" +
+    Object.entries(SETTINGS)
+      .map(([name, { choices }]) => `  ${name.padEnd(8)}${choices.join(", ")}`)
+      .join("\n"),
+  example: "sooth settings level light",
+  args: [0, 2],
+  async run({ args: [name, value], print }) {
+    if (name !== undefined && !Object.hasOwn(SETTINGS, name)) {
+      throw new UsageError(`Settings are ${Object.keys(SETTINGS).join(", ")}.`)
+    }
+    if (name !== undefined && value === undefined) throw new UsageError(`Give a value for ${name}.`)
+    const patch = name === undefined ? null : parseSetting(name as SettingName, value!)
+    const session = requireSession()
+    const current = patch ? await updateSettings(session, patch) : (await session.api.me()).settings
+    const shown = Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]]))
+    for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(8)}${value}`)
+    return { json: shown }
+  },
+})
+
+/** Checks a setting as people type it, and gives it under the name the server uses. */
+export function parseSetting(name: SettingName, value: string): Omit<SettingsPatch, "words"> {
+  const { field, choices } = SETTINGS[name]
+  if (!(choices as readonly string[]).includes(value)) {
+    throw new UsageError(`"${value}" isn't a choice for ${name}. Use one of ${choices.join(", ")}.`)
+  }
+  return { [field]: value }
+}
+
+export const devices = command({
+  usage: "devices [revoke ID]",
+  summary: "List the devices that are signed in, or sign one out.",
+  example: "sooth devices revoke dev_4kq2",
+  args: [0, 2],
+  async run({ args: [action, id], print }) {
+    if (action !== undefined && (action !== "revoke" || !id)) throw new UsageError("Use `devices revoke ID`.")
+    const { api } = requireSession()
+    const all = await api.devices()
+    if (id) {
+      const device = pickByPrefix(all, id, "dev_", "device", "sooth devices")
+      if (device.current) throw new CliError("That is this device. Use `sooth logout`.")
+      await api.revokeDevice(device.id)
+      print(`Signed out ${device.name}.`)
+      return { json: { revoked: device.id } }
+    }
+    for (const device of all) {
+      const seen = device.lastUsedAt ? `used ${formatTime(device.lastUsedAt)}` : "never used"
+      const name = device.current ? `${device.name} (this device)` : device.name
+      print(`${device.id.slice(0, 12)}  ${device.kind.padEnd(7)}  ${seen}  ${name}`)
+    }
+    return { json: { devices: all } }
+  },
+})
+
+/** Finds the one item whose ID starts with `typed`, with or without the kind in front. */
+export function pickByPrefix<T extends { id: string }>(
+  items: T[],
+  typed: string,
+  kind: string,
+  what: string,
+  listCommand: string,
+): T {
+  const prefix = typed.startsWith(kind) ? typed : kind + typed
+  const found = items.filter(({ id }) => id.startsWith(prefix))
+  if (found.length > 1) {
+    throw new CliError(`More than one ${what} starts with ${typed}. Give more of its ID.`, "ambiguous")
+  }
+  if (!found[0]) throw new CliError(`No ${what} ${typed}. See their IDs with \`${listCommand}\`.`, "not_found")
+  return found[0]
+}
+
+const sameWord = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+async function updateSettings({ api }: Session, patch: SettingsPatch): Promise<Settings> {
+  if (!settingsPatchSchema.safeParse(patch).success) {
+    throw new CliError(`You can have ${WORDS_MAX} words of up to ${WORD_MAX_LENGTH} characters each.`)
+  }
+  return api.updateSettings(patch)
+}
+
+function parseServer(text: string): string {
+  const url = URL.canParse(text) ? new URL(text) : null
+  if (url?.protocol !== "https:" && url?.protocol !== "http:") {
+    throw new UsageError("--server must be a URL such as https://sooth.example.com.")
+  }
+  return url.origin
+}
+
+async function refuseWhenSignedIn(): Promise<void> {
+  const existing = loadCredentials()
+  if (!existing) return
+  try {
+    await new Api(existing.server, existing.token).me()
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 401) return
+    throw error
+  }
+  throw new CliError(`Already signed in as ${existing.email}. Run \`sooth logout\` first.`, "signed_in")
+}
+
+async function approveDevice(api: Api): Promise<{ token: string; email: string }> {
+  const { deviceCode, userCode, approveUrl, expiresAt, pollMs } = await api.startDevice(hostname().slice(0, 80), "cli")
+  progress(`Open ${approveUrl}\nand check that it shows ${userCode}. Waiting...`)
+  openBrowser(approveUrl)
+  for (;;) {
+    await Bun.sleep(pollMs)
+    const poll = await api.pollDevice(deviceCode).catch((error: unknown) => {
+      if (error instanceof ApiRequestError && error.status === null && Date.now() < expiresAt) return null
+      throw error
+    })
+    if (poll?.status === "approved") return poll
+    if (poll?.status === "denied") throw new CliError("The request was denied in the browser.", "denied")
+    if (poll?.status === "expired") throw new CliError("The code expired. Run `sooth login` again.", "expired")
+  }
+}
+
+function openBrowser(url: string): void {
+  const { SSH_CONNECTION, DISPLAY, WAYLAND_DISPLAY } = process.env
+  const mac = process.platform === "darwin"
+  if (SSH_CONNECTION || !(mac || DISPLAY || WAYLAND_DISPLAY)) return
+  try {
+    Bun.spawn([mac ? "open" : "xdg-open", url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref()
+  } catch {
+    // The URL is already on screen.
+  }
+}
+
+function readKeyFile(path: string): string {
+  try {
+    return readFileSync(path, "utf8")
+  } catch {
+    // Doesn't repeat the path: it could be the key itself.
+    throw new CliError("Couldn't read the key file. Give --key-file the path of a file that holds the key.", "no_key")
+  }
+}
+
+async function askForKey(): Promise<string> {
+  const typed = process.stdin.isTTY ? await askHidden("Recovery key (hidden): ") : await Bun.stdin.text()
+  if (typed.trim()) return typed
+  throw new CliError("No recovery key given. You're signed in; add the key with `sooth key --key-file PATH`.", "no_key")
+}
+
+async function addKey(credentials: Credentials, publicKey: string, typed: string): Promise<void> {
+  const recoveryKey = typed.trim()
+  try {
+    const identity = await identityFromRecoveryKey(recoveryKey)
+    if (toBase64(identity.publicKey) === publicKey) {
+      credentials.recoveryKey = recoveryKey
+      return saveCredentials(credentials)
+    }
+  } catch (error) {
+    if (!(error instanceof InvalidRecoveryKeyError)) throw error
+    throw new CliError(`${error.message} You're signed in; try the key again with \`sooth key\`.`, "wrong_key")
+  }
+  throw new CliError(
+    `That recovery key belongs to another account than ${credentials.email}. ` +
+      "You're signed in; add the right key with `sooth key`.",
+    "wrong_key",
+  )
+}

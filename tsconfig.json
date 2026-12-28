@@ -17,5 +17,5 @@
     "noImplicitOverride": true,
     "noUnusedLocals": true
   },
-  "include": ["packages/*/src", "apps/server", "apps/cli", "apps/web"]
+  "include": ["packages/*/src", "packages/*/test", "apps/server", "apps/cli", "apps/web"]
 }

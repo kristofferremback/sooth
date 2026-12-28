@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 WORKDIR /app
 COPY package.json bun.lock ./
+COPY packages/client/package.json packages/client/
 COPY packages/crypto/package.json packages/crypto/
 COPY packages/protocol/package.json packages/protocol/
 COPY apps/cli/package.json apps/cli/

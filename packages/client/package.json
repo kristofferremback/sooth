@@ -1,0 +1,7 @@
+{
+  "name": "@sooth/client",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*" }
+}

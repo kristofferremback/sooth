@@ -11,6 +11,15 @@
     },
     "apps/cli": {
       "name": "@sooth/cli",
+      "bin": {
+        "sooth": "./src/index.ts",
+      },
+      "dependencies": {
+        "@sooth/client": "workspace:*",
+        "@sooth/crypto": "workspace:*",
+        "@sooth/protocol": "workspace:*",
+        "zod": "^4.0.0",
+      },
     },
     "apps/server": {
       "name": "@sooth/server",
@@ -18,6 +27,13 @@
         "@sooth/crypto": "workspace:*",
         "@sooth/protocol": "workspace:*",
         "zod": "^4.0.0",
+      },
+    },
+    "packages/client": {
+      "name": "@sooth/client",
+      "dependencies": {
+        "@sooth/crypto": "workspace:*",
+        "@sooth/protocol": "workspace:*",
       },
     },
     "packages/crypto": {
@@ -39,6 +55,8 @@
     "@hpke/core": ["@hpke/core@1.10.1", "", { "dependencies": { "@hpke/common": "^1.13.0" } }, "sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg=="],
 
     "@sooth/cli": ["@sooth/cli@workspace:apps/cli"],
+
+    "@sooth/client": ["@sooth/client@workspace:packages/client"],
 
     "@sooth/crypto": ["@sooth/crypto@workspace:packages/crypto"],
 

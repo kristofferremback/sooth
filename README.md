@@ -1,0 +1,84 @@
+# Sooth
+
+Sooth is a dictation app. You talk, it types: live words while you speak, and cleaned-up text when you stop. This
+repository has the server and a command line client. Sign-in is by invitation, with a Google account.
+
+- `apps/server`: the server
+- `apps/cli`: the `sooth` command
+- `packages/client`: connects to the server, for the CLI and later apps
+- `packages/protocol`: messages, API types and settings shared by all of them
+- `packages/crypto`: encryption and the recovery key
+
+## Encryption
+
+Your account has a key pair. The public key is on the server and can only lock. The private key is your recovery key: it
+is made in your browser, never sent to the server, and is the only thing that unlocks your recordings. If you lose it,
+nobody can open them again, including whoever runs the server.
+
+When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
+Reading, searching and playing recordings happens on your own device.
+
+What the server can see:
+
+- While you dictate, and until the recording is saved: the audio, the text, and any screen text the app sends along. It
+  has to, to transcribe. They are kept in memory only, never written to disk or logs.
+- Always: your email address, custom words, settings and devices, and each recording's date, duration, size and models.
+
+The transcription provider you choose hears the audio and gets your words list. OpenRouter and the cleanup model get the
+text, your words list and the screen text, unless cleanup is off. What they keep is up to them.
+
+So this protects what is stored. It does not protect you from a server that has been changed to record what passes
+through it.
+
+## Local development
+
+You need [Bun](https://bun.sh) 1.3 and ffmpeg.
+
+```sh
+bun install
+cp .env.example .env    # then fill in OPENROUTER_API_KEY and at least one transcription key
+bun --env-file=.env apps/server/src/index.ts
+```
+
+With `AUTH_DISABLED=true` there is no Google sign-in. The tests need no keys:
+
+```sh
+bun test
+bun run typecheck
+```
+
+## Command line
+
+Run it with `bun apps/cli/src/index.ts`, or build a single file at `apps/cli/dist/sooth`:
+
+```sh
+bun run --cwd apps/cli build
+```
+
+It needs ffmpeg to read audio files.
+
+```sh
+sooth login                        # approve in any browser, then enter your recovery key
+sooth transcribe memo.m4a          # any audio or video file up to an hour
+sooth list
+sooth search "release notes"
+sooth show 3f9a2c10
+sooth compare 3f9a2c10             # the same recording through other models
+sooth words add Threa getUserById
+sooth settings level light
+```
+
+`sooth --help` lists every command, and each one has its own `--help`. With `--json` a command prints one JSON document.
+The exit code is 0 when it worked, 1 when it failed and 2 when the command was mistyped.
+
+On a machine without a browser, open the URL somewhere else. `sooth login --key-file PATH` reads the key from a file, or
+pipe it in. With `--no-key` you can transcribe and change words and settings, but not open
+recordings; `sooth key` adds the key later.
+
+The token and recovery key are stored in `~/.config/sooth/credentials.json`, readable only by you. `sooth logout` deletes
+them.
+
+## Deployment
+
+The Dockerfile runs the server with Litestream, which copies the database to the S3 bucket that holds the audio.
+`.env.example` describes every variable. `railway.toml` has the Railway settings.

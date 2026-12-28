@@ -1,1 +1,15 @@
-{ "name": "@sooth/cli", "private": true, "type": "module" }
+{
+  "name": "@sooth/cli",
+  "private": true,
+  "type": "module",
+  "bin": { "sooth": "./src/index.ts" },
+  "scripts": {
+    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/index.ts --outfile dist/sooth"
+  },
+  "dependencies": {
+    "@sooth/client": "workspace:*",
+    "@sooth/crypto": "workspace:*",
+    "@sooth/protocol": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

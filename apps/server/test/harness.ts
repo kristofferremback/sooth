@@ -1,4 +1,4 @@
-import { afterEach, expect } from "bun:test"
+import { expect, onTestFinished } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -170,11 +170,6 @@ const FAST: Partial<Timing> = {
   flushWaitMs: 500,
 }
 
-const cleanups: (() => Promise<void> | void)[] = []
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
-})
-
 export class TestServer {
   readonly dir = mkdtempSync(join(tmpdir(), "sooth-"))
   readonly blobDir = join(this.dir, "blobs")
@@ -189,7 +184,7 @@ export class TestServer {
 
   constructor(private readonly deps: ServerDeps = {}) {
     this.server = this.boot()
-    cleanups.push(async () => {
+    onTestFinished(async () => {
       await this.server.stop()
       this.provider.stop()
       this.openRouter.stop()
