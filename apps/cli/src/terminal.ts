@@ -40,8 +40,8 @@ export function formatDuration(ms: number): string {
 /** Reads on over line breaks until the key is complete, because a key may be copied as several lines. */
 export async function askRecoveryKey(): Promise<string> {
   const { stdin, stderr } = process
-  stderr.write("Recovery key (hidden): ")
   stdin.setRawMode(true)
+  stderr.write("Recovery key (hidden): ")
   stdin.setEncoding("utf8")
   const answer = Promise.withResolvers<string>()
   let typed = ""
