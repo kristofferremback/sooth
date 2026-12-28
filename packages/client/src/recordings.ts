@@ -13,6 +13,19 @@ export async function openRecording(
   return { ...summary, ...(JSON.parse(new TextDecoder().decode(opened)) as RecordingPayload) }
 }
 
+/** Where `query` is in what was written, or else in what was said. */
+export function findInRecording(
+  { text, raw }: OpenedRecording,
+  query: string,
+): { voice: "written" | "said"; text: string; at: number } | null {
+  const needle = query.toLowerCase()
+  for (const [voice, candidate] of [["written", text], ["said", raw]] as const) {
+    const at = candidate.toLowerCase().indexOf(needle)
+    if (at >= 0) return { voice, text: candidate, at }
+  }
+  return null
+}
+
 /** An Ogg Opus file. */
 export async function fetchAudio(
   api: Api,

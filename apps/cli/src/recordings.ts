@@ -1,4 +1,4 @@
-import { fetchAudio, openRecording, type OpenedRecording } from "@sooth/client"
+import { fetchAudio, findInRecording, openRecording, type OpenedRecording } from "@sooth/client"
 import type { RecordingSummary } from "@sooth/protocol"
 import { pickByPrefix } from "./account"
 import { CliError, command, UsageError } from "./command"
@@ -33,17 +33,15 @@ export const search = command({
   example: 'sooth search "release notes"',
   args: [1, 1],
   async run({ args: [text], print }) {
-    const needle = text!.toLowerCase()
-    if (!needle.trim()) throw new UsageError("Say what to search for.")
+    if (!text!.trim()) throw new UsageError("Say what to search for.")
     const session = await requireKey()
     const recordings: OpenedRecording[] = []
     for await (const sealed of session.api.recordings()) {
       const recording = await openSealed(session, sealed)
-      const match = [recording.text, recording.raw].find((text) => text.toLowerCase().includes(needle))
-      if (match === undefined) continue
+      const match = findInRecording(recording, text!)
+      if (!match) continue
       recordings.push(recording)
-      const at = match.toLowerCase().indexOf(needle)
-      print(formatRow(recording, at > 30 ? `...${match.slice(at - 27)}` : match))
+      print(formatRow(recording, match.at > 30 ? `...${match.text.slice(match.at - 27)}` : match.text))
     }
     if (!recordings.length) progress("Nothing found.")
     return { json: { recordings } }

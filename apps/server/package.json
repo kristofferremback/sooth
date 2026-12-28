@@ -3,5 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": { "start": "bun src/index.ts" },
-  "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*", "zod": "^4.0.0" }
+  "dependencies": {
+    "@sooth/crypto": "workspace:*",
+    "@sooth/protocol": "workspace:*",
+    "@sooth/web": "workspace:*",
+    "zod": "^4.0.0"
+  }
 }

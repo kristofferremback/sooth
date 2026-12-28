@@ -4,6 +4,8 @@
   "type": "module",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
+    "dev": "AUTH_DISABLED=true BLOB_DIR=./data/blobs bun --watch apps/server/src/index.ts",
+    "build": "bun run --cwd apps/web build",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

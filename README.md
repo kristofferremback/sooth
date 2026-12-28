@@ -1,11 +1,12 @@
 # Sooth
 
 Sooth is a dictation app. You talk, it types: live words while you speak, and cleaned-up text when you stop. This
-repository has the server and a command line client. Sign-in is by invitation, with a Google account.
+repository has the server, its web app and a command line client. Sign-in is by invitation, with a Google account.
 
 - `apps/server`: the server
+- `apps/web`: the web app: recordings, words, settings, devices and invites
 - `apps/cli`: the `sooth` command
-- `packages/client`: connects to the server, for the CLI and later apps
+- `packages/client`: connects to the server, for the CLI, the web app and later apps
 - `packages/protocol`: messages, API types and settings shared by all of them
 - `packages/crypto`: encryption and the recovery key
 
@@ -37,10 +38,11 @@ You need [Bun](https://bun.sh) 1.3 and ffmpeg.
 ```sh
 bun install
 cp .env.example .env    # then fill in OPENROUTER_API_KEY and at least one transcription key
-bun --env-file=.env apps/server/src/index.ts
+bun run dev
 ```
 
-With `AUTH_DISABLED=true` there is no Google sign-in. The tests need no keys:
+Then open http://localhost:3000. There is no Google sign-in here, and reloading the page picks up changes to the web
+app. In production the server serves what `bun run build` made. The tests need no keys, but they need Google Chrome:
 
 ```sh
 bun test

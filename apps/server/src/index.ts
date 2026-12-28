@@ -1,3 +1,4 @@
+import { buildDist, readWeb, serveWeb } from "@sooth/web"
 import { ConfigError, parseConfig, type Config } from "./config"
 import { createServer } from "./server"
 
@@ -11,7 +12,18 @@ function loadConfig(): Config {
   }
 }
 
-const server = createServer(loadConfig())
+/** Outside production every page load builds the app, so a reload shows the latest changes. */
+async function loadWeb() {
+  if (process.env.NODE_ENV === "production") {
+    const files = await readWeb()
+    return serveWeb(() => files)
+  }
+  const build = () => buildDist().then(readWeb)
+  let files = build()
+  return serveWeb((path) => (path.includes(".") ? files : (files = files.then(build, build))))
+}
+
+const server = createServer(loadConfig(), { web: await loadWeb() })
 let stopping = false
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, async () => {

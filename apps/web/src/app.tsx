@@ -1,0 +1,234 @@
+import { Api, ApiRequestError } from "@sooth/client"
+import { toBase64, type Identity } from "@sooth/crypto"
+import { settingsSchema, type Me, type Settings, type SettingsPatch } from "@sooth/protocol"
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { DeviceApproval } from "./device"
+import { deleteKey, loadKey, saveKey } from "./keys"
+import { Mark } from "./mark"
+import { MakeKey, Unlock } from "./recovery-key"
+import { Link, useLocation } from "./router"
+import { SettingsScreen } from "./settings"
+import { Takes } from "./takes"
+import { Failure, Loading, NoticeContext, Screen, type Notice } from "./ui"
+import { SignInFailed, Welcome } from "./welcome"
+import { Words } from "./words"
+
+const PAGES = [
+  ["/", "Takes"],
+  ["/words", "Words"],
+  ["/settings", "Settings"],
+] as const
+
+type State =
+  | { kind: "loading" }
+  | { kind: "failed"; error: unknown }
+  | { kind: "signedOut"; expired: boolean }
+  | { kind: "signedIn"; me: Me; privateKey: CryptoKey | null }
+
+type Change = (settings: Settings) => SettingsPatch
+
+export interface Account {
+  api: Api
+  me: Me
+  privateKey: CryptoKey | null
+  settings: Settings
+  /** Shows the change at once. Rejects, with the old value back, when it can't be saved. */
+  changeSettings(change: Change): Promise<void>
+  unlock(identity: Identity): Promise<void>
+  /** Asks the server for the account again. */
+  refresh(): Promise<Me>
+  signOut(): Promise<void>
+}
+const AccountContext = createContext<Account | null>(null)
+export const useAccount = () => useContext(AccountContext)!
+
+export function App() {
+  const { pathname } = useLocation()
+  const [state, setState] = useState<State>({ kind: "loading" })
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const api = useMemo(
+    () =>
+      new Api(location.origin, null, () =>
+        // Several requests can find out at once.
+        setState((before) =>
+          before.kind === "signedOut" ? before : { kind: "signedOut", expired: before.kind === "signedIn" },
+        ),
+      ),
+    [],
+  )
+
+  const load = async () => {
+    try {
+      const me = await api.me()
+      // A browser that won't open its storage is asked for the key, like one that never had it.
+      setState({ kind: "signedIn", me, privateKey: await loadKey(me.id).catch(() => null) })
+    } catch (error) {
+      if (!(error instanceof ApiRequestError && error.status === 401)) setState({ kind: "failed", error })
+    }
+  }
+  const signInError = document.querySelector<HTMLMetaElement>("meta[name=sign-in-error]")
+  const needsAccount = pathname === "/device" || PAGES.some(([path]) => path === pathname)
+  useEffect(() => {
+    if (needsAccount && state.kind === "loading") void load()
+  }, [needsAccount])
+  useEffect(() => setNotice(null), [pathname])
+
+  const page = (): ReactNode => {
+    if (pathname === "/auth/callback" && signInError) {
+      return <SignInFailed code={signInError.dataset.code!} message={signInError.content} />
+    }
+    if (!needsAccount) {
+      return (
+        <Screen title="There’s nothing here">
+          <p className="inset">The address may be mistyped, or the page has moved.</p>
+          <Link className="primary inset" href="/">
+            Go to your takes
+          </Link>
+        </Screen>
+      )
+    }
+    if (state.kind === "loading") return <Loading />
+    if (state.kind === "failed") {
+      const retry = () => {
+        setState({ kind: "loading" })
+        void load()
+      }
+      return (
+        <main className="inset">
+          <Failure error={state.error} retry={retry} />
+        </main>
+      )
+    }
+    if (state.kind === "signedOut") return <Welcome expired={state.expired} />
+    return (
+      <SignedIn
+        key={state.me.id}
+        {...state}
+        api={api}
+        update={(me, privateKey) => setState({ kind: "signedIn", me, privateKey })}
+        signedOut={() => setState({ kind: "signedOut", expired: false })}
+      >
+        <Page pathname={pathname} />
+      </SignedIn>
+    )
+  }
+
+  const hasNav = state.kind === "signedIn" && state.me.publicKey !== null
+  return (
+    <NoticeContext value={setNotice}>
+      <div className="app">
+        <header>
+          <Link className="brand" href="/" aria-label="Sooth">
+            <Mark expression={notice && !notice.failed ? "written" : "rest"} />
+            <span>Sooth</span>
+          </Link>
+          {hasNav && (
+            <nav>
+              {PAGES.map(([path, name]) => (
+                <Link key={path} href={path} aria-current={path === pathname ? "page" : undefined}>
+                  {name}
+                </Link>
+              ))}
+            </nav>
+          )}
+        </header>
+        {page()}
+        <NoticeBar notice={notice} close={() => setNotice(null)} />
+      </div>
+    </NoticeContext>
+  )
+}
+
+function Page({ pathname }: { pathname: string }) {
+  const { me, privateKey } = useAccount()
+  // A device waiting for an answer comes first: its code expires.
+  if (pathname === "/device") return <DeviceApproval />
+  if (!me.publicKey) return <MakeKey />
+  if (pathname === "/words") return <Words />
+  if (pathname === "/settings") return <SettingsScreen />
+  return privateKey ? <Takes privateKey={privateKey} /> : <Unlock publicKey={me.publicKey} />
+}
+
+function SignedIn(props: {
+  api: Api
+  me: Me
+  privateKey: CryptoKey | null
+  update(me: Me, privateKey: CryptoKey | null): void
+  signedOut(): void
+  children: ReactNode
+}) {
+  const { api, me, privateKey, update, signedOut, children } = props
+  const account: Account = {
+    api,
+    me,
+    privateKey,
+    ...useSettings(api, me.settings),
+    async unlock(identity) {
+      // A browser that won't keep the key can still use it until the page closes, and asks for it again after that.
+      await saveKey(me.id, identity.privateKey).catch(() => {})
+      update({ ...me, publicKey: toBase64(identity.publicKey) }, identity.privateKey)
+    },
+    async refresh() {
+      const latest = await api.me()
+      update(latest, privateKey)
+      return latest
+    },
+    async signOut() {
+      await api.logout()
+      await deleteKey(me.id)
+      signedOut()
+    },
+  }
+  return <AccountContext value={account}>{children}</AccountContext>
+}
+
+function useSettings(api: Api, initial: Settings): Pick<Account, "settings" | "changeSettings"> {
+  const [saved, setSaved] = useState(initial)
+  const [pending, setPending] = useState<Change[]>([])
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  return {
+    settings: pending.reduce((settings, change) => settingsSchema.parse({ ...settings, ...change(settings) }), saved),
+    changeSettings(change) {
+      setPending((changes) => [...changes, change])
+      const saving = queue.current.then(async () => {
+        try {
+          // Starts from what the server has, so that words added on another device since then stay.
+          const { settings } = await api.me()
+          setSaved(await api.updateSettings(change(settings)))
+        } finally {
+          setPending((changes) => changes.filter((other) => other !== change))
+        }
+      })
+      queue.current = saving.catch(() => {})
+      return saving
+    },
+  }
+}
+
+function NoticeBar({ notice, close }: { notice: Notice | null; close: () => void }) {
+  useEffect(() => {
+    // Failures stay until something else happens.
+    if (!notice || notice.failed) return
+    const timer = setTimeout(close, notice.undo ? 10_000 : 3_000)
+    return () => clearTimeout(timer)
+  }, [notice])
+  return (
+    <div className="notice" role="status">
+      {notice && (
+        <p>
+          <span>{notice.text}</span>
+          {(notice.undo || notice.failed) && (
+            <button
+              onClick={() => {
+                close()
+                notice.undo?.()
+              }}
+            >
+              {notice.undo ? "Undo" : "Close"}
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}

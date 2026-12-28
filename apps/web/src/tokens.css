@@ -1,0 +1,59 @@
+@font-face {
+  font-family: Commissioner;
+  src: url("/commissioner-ca7b40f1.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: oblique 0deg 12deg;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --ground: #e4e6e4;
+  --lifted: #f3f4f2;
+  --ink: #2a1822;
+  --quiet: #6b5a64;
+  /* The primary action, and the stone itself. */
+  --stone: #4d1e35;
+  --on-stone: #f3eaee;
+  /* Only for the voice: the mouth, and the line through words that were left out. */
+  --voice: #f0a41c;
+  --danger: #9b1c1c;
+
+  --label-column: 120px;
+  --gap: 24px;
+  --target: 44px;
+  --tool-inset: 14px;
+  --morph: 240ms cubic-bezier(0.3, 0, 0.2, 1);
+
+  --text-latest: clamp(26px, 4.2vw, 44px);
+  --text-words: clamp(24px, 3.4vw, 34px);
+  --text-title: 28px;
+  --text-reading: 21px;
+  --text-heading: 22px;
+  --text-take: 18px;
+  --text-ui: 17px;
+  --text-small: 15px;
+
+  --axes-ui: "FLAR" 0, "VOLM" 0, "slnt" 0;
+  --axes-said: "FLAR" 0, "VOLM" 0, "slnt" -12;
+  --axes-written: "FLAR" 100, "VOLM" 100, "slnt" 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #26121c;
+    --lifted: #371c2a;
+    --ink: #f0e6ea;
+    --quiet: #b79fab;
+    --stone: #7a3355;
+    --on-stone: #fff4f8;
+    --voice: #f6b63f;
+    --danger: #ff9a8f;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --morph: 0s;
+  }
+}

@@ -1,0 +1,61 @@
+import { useLocation } from "./router"
+import { SaidOrWritten } from "./said-or-written"
+import { Screen } from "./ui"
+
+const EXAMPLE = {
+  raw:
+    "So um can you rename get user by ID to fetch user no sorry to find user in the Tria backend and then like " +
+    "check that the sign in tests still pass",
+  text: "Rename getUserById to findUser in the Threa backend, then check that the sign-in tests still pass.",
+}
+
+function SignIn({ next, children = "Sign in with Google" }: { next: string; children?: string }) {
+  return (
+    <a className="primary inset" href={`/login?${new URLSearchParams({ next })}`}>
+      {children}
+    </a>
+  )
+}
+
+export function Welcome({ expired }: { expired: boolean }) {
+  const { pathname, search } = useLocation()
+  const next = pathname + search
+  if (expired) {
+    return (
+      <Screen title="Your sign-in ended">
+        <p className="inset">Sign in again to carry on where you were.</p>
+        <SignIn next={next} />
+      </Screen>
+    )
+  }
+  if (pathname === "/device") {
+    return (
+      <Screen title="Sign in to connect your device">
+        <p className="inset">You’ll come back here to let it in.</p>
+        <SignIn next={next} />
+      </Screen>
+    )
+  }
+  return (
+    <Screen title="Sooth turns the way you talk into the way you write">
+      <div className="latest example">
+        <p className="when">You say</p>
+        <SaidOrWritten {...EXAMPLE} said />
+        <p className="when">Sooth writes</p>
+        <SaidOrWritten {...EXAMPLE} said={false} />
+      </div>
+      <SignIn next={next} />
+      <p className="inset quiet">Your recordings are locked. Only your own key opens them.</p>
+    </Screen>
+  )
+}
+
+export function SignInFailed({ code, message }: { code: string; message: string }) {
+  const refused = code === "not_invited"
+  return (
+    <Screen title={refused ? "You’re not invited yet" : "Signing in didn’t work"}>
+      <p className="inset">{message}</p>
+      <SignIn next="/">{refused ? "Use another account" : "Try again"}</SignIn>
+    </Screen>
+  )
+}

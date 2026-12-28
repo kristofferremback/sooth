@@ -137,18 +137,24 @@ export function completion(content: string, finishReason = "stop"): Response {
   return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }], usage })
 }
 
-/** Google that says yes to whatever email the "code" is. */
+/** Google that says yes to whatever email the "code" is. A browser is sent straight back as `account`. */
 class FakeGoogle {
+  account = OWNER
   private readonly server = Bun.serve({
     port: 0,
     fetch: async (req) => {
+      const { pathname, searchParams } = new URL(req.url)
+      if (pathname === "/auth") {
+        const back = new URLSearchParams({ code: this.account, state: searchParams.get("state")! })
+        return Response.redirect(`${searchParams.get("redirect_uri")}?${back}`)
+      }
       const email = new URLSearchParams(await req.text()).get("code")
       const claims = Buffer.from(JSON.stringify({ email, email_verified: true })).toString("base64url")
       return Response.json({ id_token: `header.${claims}.signature` })
     },
   })
   readonly endpoints = {
-    authorize: "https://accounts.google.test/auth",
+    authorize: `http://localhost:${this.server.port}/auth`,
     token: `http://localhost:${this.server.port}/token`,
   }
   stop(): void {
@@ -177,7 +183,7 @@ export class TestServer {
   readonly provider = new FakeProvider()
   readonly openRouter = new FakeOpenRouter()
   readonly logs: { event: string; fields?: LogFields }[] = []
-  private readonly google = new FakeGoogle()
+  readonly google = new FakeGoogle()
   private readonly tokens: string[] = []
   private readonly port = freePort()
   readonly baseUrl = `http://localhost:${this.port}`

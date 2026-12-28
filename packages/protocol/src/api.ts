@@ -1,4 +1,4 @@
-import { z } from "zod"
+import * as z from "zod"
 import type { CleanupLevel, CleanupModel, Settings, TranscriptionModel } from "./settings"
 import type { TakeContext, TakeResult } from "./take"
 

@@ -1,0 +1,206 @@
+import { ApiRequestError } from "@sooth/client"
+import {
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
+import { Mark } from "./mark"
+
+/** What went wrong and what to do, for anything a request or the browser can throw. */
+export function explain(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    if (error.status === null) return "Can’t reach Sooth. Check your connection and try again."
+    if (error.status === 404) return "That’s already gone. Reload the page to see what’s left."
+  }
+  if (error instanceof DOMException && error.name === "NotSupportedError") {
+    return "This browser is too old to keep recordings locked. Update it and try again."
+  }
+  return "Something went wrong. Try again in a moment."
+}
+
+export interface Notice {
+  text: string
+  failed?: boolean
+  undo?: () => void
+}
+export const NoticeContext = createContext<(notice: Notice) => void>(() => {})
+export const useNotice = () => useContext(NoticeContext)
+
+/** For when the button that was pressed goes away with what it removed. */
+export const focusHeading = () => document.querySelector("h1")?.focus({ preventScroll: true })
+
+let firstScreen = true
+
+/** One page. Its heading takes the focus whenever it changes, except when the browser has just loaded it. */
+export function Screen({
+  title,
+  hideTitle = false,
+  mark,
+  children,
+}: {
+  title: string
+  hideTitle?: boolean
+  mark?: ReactNode
+  children?: ReactNode
+}) {
+  useEffect(() => {
+    document.title = title === "Sooth" ? title : `${title} – Sooth`
+    if (!firstScreen) focusHeading()
+    firstScreen = false
+  }, [title])
+  return (
+    <main>
+      {mark}
+      <h1 tabIndex={-1} className={hideTitle ? "unseen" : "inset"}>
+        {title}
+      </h1>
+      {children}
+    </main>
+  )
+}
+
+export function Loading({ children = "Loading" }: { children?: string }) {
+  return (
+    <p className="loading inset" role="status">
+      <Mark expression="talking" size={44} />
+      <span className="unseen">{children}</span>
+    </p>
+  )
+}
+
+export function Failure({ error, retry }: { error: unknown; retry: () => void }) {
+  return (
+    <div className="failure" role="alert">
+      <p>{explain(error)}</p>
+      <button className="tool" onClick={retry}>
+        Try again
+      </button>
+    </div>
+  )
+}
+
+export function useLoad<T>(load: () => Promise<T>) {
+  const [state, setState] = useState<{ data?: T; error?: unknown }>({})
+  const reload = () =>
+    load().then(
+      (data) => setState({ data }),
+      (error: unknown) => setState({ error }),
+    )
+  useEffect(() => void reload(), [])
+  return { ...state, reload }
+}
+
+/** Keeps a second press from starting while the first is still going. */
+export function useBusy() {
+  const [busy, setBusy] = useState(false)
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return [busy, run] as const
+}
+
+const useTimeout = (active: boolean, ms: number, done: () => void) =>
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(done, ms)
+    return () => clearTimeout(timer)
+  }, [active])
+
+export function CopyButton({
+  text,
+  label = "Copy",
+  ...props
+}: { text: string; label?: string } & ComponentProps<"button">) {
+  const say = useNotice()
+  const [copied, setCopied] = useState(false)
+  useTimeout(copied, 2_000, () => setCopied(false))
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied(true),
+      () => say({ text: "The browser didn’t allow copying. Select the text and copy it yourself.", failed: true }),
+    )
+  return (
+    <button className="tool" {...props} onClick={copy}>
+      <span aria-live="polite">{copied ? "Copied" : label}</span>
+    </button>
+  )
+}
+
+/** Acts on the second press. A double click counts as one. */
+export function ConfirmButton({
+  label,
+  question,
+  name,
+  action,
+}: {
+  label: string
+  question: string
+  /** What it acts on, for screen readers. */
+  name?: string
+  action: () => Promise<void>
+}) {
+  const [armed, setArmed] = useState(false)
+  const [busy, run] = useBusy()
+  useTimeout(armed && !busy, 5_000, () => setArmed(false))
+  return (
+    <button
+      className={armed ? "tool danger" : "tool"}
+      disabled={busy}
+      onClick={(event) => {
+        if (!armed) setArmed(true)
+        else if (event.detail < 2) void run(action).finally(() => setArmed(false))
+      }}
+    >
+      <span aria-live="polite">{armed ? question : label}</span>
+      {name && <span className="unseen"> {name}</span>}
+    </button>
+  )
+}
+
+/** A field with its problem underneath, read out together. */
+export function Field({
+  label,
+  problem,
+  children,
+}: {
+  label: string
+  problem: string | null
+  children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string }) => ReactNode
+}) {
+  const id = label.toLowerCase().replaceAll(/\W+/g, "-")
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children({ id, "aria-invalid": problem !== null, "aria-describedby": `${id}-problem` })}
+      <p id={`${id}-problem`} className="problem" role="alert">
+        {problem}
+      </p>
+    </div>
+  )
+}
+
+export class CrashGuard extends Component<{ children: ReactNode }, { crashed: boolean }> {
+  override state = { crashed: false }
+  static getDerivedStateFromError = () => ({ crashed: true })
+  override render() {
+    if (!this.state.crashed) return this.props.children
+    return (
+      <main className="app">
+        <h1>Sooth stopped working</h1>
+        <p>Your takes are safe on the server.</p>
+        <button className="primary" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </main>
+    )
+  }
+}

@@ -1,4 +1,4 @@
-import { TakeClient, TakeError, type Api } from "@sooth/client"
+import { diffWords, TakeClient, TakeError, type Api, type DiffPart } from "@sooth/client"
 import {
   BYTES_PER_MS,
   CLEANUP_MODELS,
@@ -11,10 +11,9 @@ import {
 import { parseSetting } from "./account"
 import { decodeFile, decodeRecording } from "./audio"
 import { CliError, command, UsageError } from "./command"
-import { diffWords, formatDiff, type DiffPart } from "./diff"
 import { findRecording, openAudio, openSealed } from "./recordings"
 import { requireKey, requireSession } from "./session"
-import { bold, clearLive, formatDuration, progress, showLive } from "./terminal"
+import { bold, clearLive, formatDuration, green, progress, red, showLive } from "./terminal"
 
 /** About a minute, enough for a server to restart. */
 const MAX_ATTEMPTS = 15
@@ -144,6 +143,15 @@ export const compare = command({
     }
   },
 })
+
+function formatDiff(parts: DiffPart[]): string {
+  return parts
+    .map(({ type, text }) => {
+      if (type === "same") return text
+      return type === "removed" ? red(`[-${text}-]`) : green(`{+${text}+}`)
+    })
+    .join(" ")
+}
 
 function splitModels(list: string | undefined): string[] | undefined {
   if (list === undefined) return undefined

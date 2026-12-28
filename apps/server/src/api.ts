@@ -86,6 +86,7 @@ export function createApiRoutes(deps: {
         return noContent()
       }),
     },
+    "/api/logout": { POST: (req) => auth.logout(req) },
     "/api/settings": {
       PATCH: signedIn(async (req, { user }) =>
         Response.json(patchSettings(db, user.id, await readBody(req, settingsPatchSchema))),

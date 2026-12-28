@@ -14,9 +14,11 @@ import { createTranscription, type ProviderOverrides } from "./transcription"
 
 const MAX_BODY_BYTES = 256 * 1024
 
+export type Web = (req: Request, signInError?: HttpError) => Response | Promise<Response>
+
 export interface ServerDeps {
-  /** Serves the HTML routes: every GET that isn't part of the API. */
-  web?: (req: Request) => Response | Promise<Response>
+  /** Serves the HTML routes: every GET that isn't part of the API, and why Google sign-in failed when it did. */
+  web?: Web
   log?: Log
   timing?: Partial<Timing>
   providers?: ProviderOverrides
@@ -63,6 +65,15 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
     }
   }
 
+  const signIn: Handler = async (req) => {
+    try {
+      return await auth.callback(req)
+    } catch (error) {
+      if (error instanceof HttpError && web) return web(req, error)
+      throw error
+    }
+  }
+
   const routes: Routes = {
     ...createApiRoutes({ baseUrl, db, auth, recordings, timing }),
     "/healthz": {
@@ -72,7 +83,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
       },
     },
     "/login": { GET: (req) => auth.login(new URL(req.url).searchParams.get("next") ?? "/") },
-    "/auth/callback": { GET: (req) => auth.callback(req) },
+    "/auth/callback": { GET: signIn },
     // An invite is for an email address, so signing in with that address is all it takes.
     "/invite/:token": { GET: () => auth.login("/") },
   }

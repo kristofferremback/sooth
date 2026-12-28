@@ -1,4 +1,4 @@
-import { z } from "zod"
+import * as z from "zod"
 import { cleanupLevelSchema, cleanupModelSchema, transcriptionModelSchema } from "./settings"
 
 /**

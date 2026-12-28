@@ -86,6 +86,8 @@ export class Auth {
       response_type: "code",
       scope: "openid email",
       state,
+      // Without it Google picks the last account again, so nobody could switch.
+      prompt: "select_account",
     })
     return redirect(`${this.google.authorize}?${params}`, [
       this.cookie(STATE_COOKIE, `${state}:${encodeURIComponent(path)}`, 600),
@@ -105,13 +107,18 @@ export class Auth {
     const userId = this.admit(email)
     if (!userId) {
       this.log("login_refused")
-      return new Response(`${email} isn't invited to Sooth. Ask for an invite to this address.`, { status: 403 })
+      throw new HttpError(403, "not_invited", `${email} isn’t invited to Sooth. Ask an owner to invite this address.`)
     }
     // The state cookie isn't signed, so its path is checked again.
     return redirect(this.safeNextPath(decodeURIComponent(encodedPath ?? "/")), [
       this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000),
       this.cookie(STATE_COOKIE, "", 0),
     ])
+  }
+
+  logout(req: Request): Response {
+    this.requireBrowser(req)
+    return new Response(null, { status: 204, headers: { "set-cookie": this.cookie(SESSION_COOKIE, "", 0) } })
   }
 
   private async googleEmail(code: string, auth: AuthConfig & { kind: "google" }): Promise<string> {

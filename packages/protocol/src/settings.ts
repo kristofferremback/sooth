@@ -1,4 +1,4 @@
-import { z } from "zod"
+import * as z from "zod"
 
 export const TRANSCRIPTION_MODELS = [
   { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3" },

@@ -3,7 +3,9 @@ import type {
   Device,
   DevicePoll,
   DeviceKind,
+  DeviceRequest,
   DeviceStart,
+  Invite,
   Me,
   RecordingPage,
   RecordingSummary,
@@ -26,10 +28,15 @@ export class Api {
   /** `server` is an origin, such as https://sooth.example.com. */
   constructor(
     readonly server: string,
+    /** Null in a browser, which has a cookie instead. */
     readonly token: string | null,
+    /** Called when any request finds that the sign-in is no longer valid. */
+    private readonly signedOut?: () => void,
   ) {}
 
   me = () => this.json<Me>("GET", "/api/me")
+  setPublicKey = (publicKey: string) => this.request("PUT", "/api/me/public-key", { publicKey })
+  logout = () => this.request("POST", "/api/logout")
   updateSettings = (patch: SettingsPatch) => this.json<Settings>("PATCH", "/api/settings", patch)
 
   startDevice = (name: string, kind: DeviceKind) =>
@@ -37,6 +44,14 @@ export class Api {
   pollDevice = (deviceCode: string) => this.json<DevicePoll>("POST", "/api/device/poll", { deviceCode })
   devices = () => this.json<Device[]>("GET", "/api/devices")
   revokeDevice = (id: string) => this.request("DELETE", `/api/devices/${encodeURIComponent(id)}`)
+  deviceRequest = (userCode: string) =>
+    this.json<DeviceRequest>("GET", `/api/device/request?${new URLSearchParams({ code: userCode })}`)
+  answerDevice = (userCode: string, allow: boolean) =>
+    this.request("POST", "/api/device/approve", { userCode, allow })
+
+  invites = () => this.json<Invite[]>("GET", "/api/invites")
+  createInvite = (email: string) => this.json<Invite>("POST", "/api/invites", { email })
+  deleteInvite = (token: string) => this.request("DELETE", `/api/invites/${encodeURIComponent(token)}`)
 
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
   deleteRecording = (id: string) => this.request("DELETE", `/api/recordings/${encodeURIComponent(id)}`)
@@ -45,12 +60,16 @@ export class Api {
     return new Uint8Array(await response.arrayBuffer())
   }
 
+  recordingPage(limit: number, before: string | null = null): Promise<RecordingPage> {
+    const query = new URLSearchParams({ limit: String(limit), ...(before && { before }) })
+    return this.json<RecordingPage>("GET", `/api/recordings?${query}`)
+  }
+
   /** Newest first, fetched a page at a time as they are read. */
   async *recordings(pageSize = 200): AsyncGenerator<RecordingSummary> {
     let before: string | null = null
     do {
-      const query: string = new URLSearchParams({ limit: String(pageSize), ...(before && { before }) }).toString()
-      const page: RecordingPage = await this.json<RecordingPage>("GET", `/api/recordings?${query}`)
+      const page: RecordingPage = await this.recordingPage(pageSize, before)
       yield* page.recordings
       before = page.next
     } while (before)
@@ -71,6 +90,7 @@ export class Api {
       throw new ApiRequestError(null, "unreachable", `Couldn't reach ${this.server}`)
     }
     if (response.ok) return response
+    if (response.status === 401) this.signedOut?.()
     const { error } = ((await response.json().catch(() => null)) ?? {}) as Partial<ApiError>
     const message = error?.message ?? `${this.server} answered ${response.status}`
     throw new ApiRequestError(response.status, error?.code ?? "bad_response", message)

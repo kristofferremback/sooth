@@ -23,9 +23,11 @@ COPY packages/crypto/package.json packages/crypto/
 COPY packages/protocol/package.json packages/protocol/
 COPY apps/cli/package.json apps/cli/
 COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
 RUN bun install --frozen-lockfile --production
 COPY packages packages
 COPY apps apps
+RUN bun run --cwd apps/web build
 COPY litestream.yml /etc/litestream.yml
 ENV NODE_ENV=production DATA_DIR=/data
 CMD ["/app/apps/server/entrypoint.sh"]
