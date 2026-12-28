@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -18,17 +19,24 @@ import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityManager
 import build.seer.sooth.R
 import build.seer.sooth.Settings
+import build.seer.sooth.Size
 import build.seer.sooth.Spot
+import build.seer.sooth.take.Words
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val WINDOW_DP = 56f
 private const val MARGIN_DP = 4f
 private const val GAP_DP = 4f
 private const val PANEL_DP = 320f
 
 /** Enough for the panel with one line. Over a keyboard that leaves less, as some do in landscape, it is drawn. */
 private const val ROOM_DP = 112f
+
+/** For the text above the long stone. */
+private const val ROOM_ABOVE_DP = 96f
+
+/** The second tap of a double tap does nothing, or it would end the take it started. */
+private const val DOUBLE_TAP_MS = 350L
 
 /** Android shows what was copied in the lower left. A notice about it stays above that. */
 private const val CLIPBOARD_PREVIEW_DP = 150f
@@ -39,7 +47,7 @@ private const val LEAVE_AFTER_MS = 150L
 sealed interface BubbleState {
     data object Rest : BubbleState
 
-    data class Recording(val settled: String = "", val partial: String = "", val problem: String? = null) : BubbleState
+    data class Recording(val words: Words = Words(), val problem: String? = null) : BubbleState
 
     data object Waiting : BubbleState
 
@@ -49,7 +57,7 @@ sealed interface BubbleState {
 }
 
 interface BubbleActions {
-    fun tapStone()
+    fun start()
 
     fun finish()
 
@@ -61,17 +69,23 @@ interface BubbleActions {
     fun closeNotice()
 }
 
-/** The stone and its panel, as two windows over everything else that never take the focus. Only draws and places. */
+/**
+ * The stone and what opens from it, as windows over everything else that never take the focus. Only draws and places.
+ * While someone speaks, the panel draws the stone, and the round one's window waits unseen in its place.
+ */
 class Bubble(private val context: Context, private val settings: Settings, private val actions: BubbleActions) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private var look = Look(context)
+    private var motion = StoneMotion(look)
     private var stone = createStone()
-    private val stoneAt = layoutParams("Sooth", look.dp(WINDOW_DP), look.dp(WINDOW_DP))
+    private val stoneAt = layoutParams("Sooth", look.dp(STONE_VIEW_DP), look.dp(STONE_VIEW_DP))
+    private var live: LivePanel? = null
     private var panel: Panel? = null
     private var sliding: ValueAnimator? = null
     private var added = false
     private var leaving = false
+    private var tappedAt = 0L
 
     var state: BubbleState = BubbleState.Rest
         private set
@@ -96,7 +110,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             if (problem != (old as? BubbleState.Recording)?.problem) say(problem)
             return update()
         }
-        closePanel()
+        closePanels()
         describe()
         openPanel()
         update()
@@ -107,19 +121,19 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun update() {
         val state = state
-        stone.expression = when (state) {
+        val expression = when (state) {
             BubbleState.Rest, is BubbleState.Noticing -> Expression.REST
             is BubbleState.Recording -> Expression.LISTENING
             BubbleState.Waiting -> Expression.WAITING
             BubbleState.Done -> Expression.WRITTEN
         }
-        if (state is BubbleState.Recording) {
-            (panel as? LivePanel)?.show(state.settled, state.partial, state.problem)
-        }
+        stone.expression = expression
+        live?.stone?.expression = expression
+        if (state is BubbleState.Recording) live?.show(state)
     }
 
     fun level(level: Float) {
-        stone.level = level
+        motion.level = level
     }
 
     fun fieldFocused(focused: Boolean) {
@@ -148,9 +162,12 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     fun recreate() {
         remove()
         look = Look(context)
+        motion = StoneMotion(look)
+        // It was long already.
+        if (state is BubbleState.Recording) motion.stretch = 1f
         stone = createStone()
-        stoneAt.width = look.dp(WINDOW_DP)
-        stoneAt.height = look.dp(WINDOW_DP)
+        stoneAt.width = look.dp(STONE_VIEW_DP)
+        stoneAt.height = look.dp(STONE_VIEW_DP)
         describe()
         openPanel()
         update()
@@ -160,6 +177,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     fun remove() {
         sliding?.cancel()
         stone.animate().cancel()
+        live?.let(windows::removeViewImmediate)
+        live = null
         panel?.let(windows::removeViewImmediate)
         panel = null
         if (added) windows.removeViewImmediate(stone)
@@ -170,37 +189,63 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     /** For tests: the middle of each thing that can be tapped now. */
     fun targets(): Map<String, Pair<Int, Int>> {
         val views = mutableMapOf<String, View>()
-        if (added && !leaving) views["stone"] = stone
-        (panel as? LivePanel)?.let { views += mapOf("cross" to it.cross, "tick" to it.tick) }
+        val live = live
+        if (live != null && !live.closing) views += live.targets() else if (added && !leaving) views["stone"] = stone
         return views.mapValues { (_, view) ->
             val at = IntArray(2).also(view::getLocationOnScreen)
             at[0] + view.width / 2 to at[1] + view.height / 2
         }
     }
 
-    private fun createStone() = Stone(context, look).apply {
-        setOnClickListener { actions.tapStone() }
-        setOnTouchListener(Drag())
-        accessibilityDelegate = AsButton
-        addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
+    private fun createStone() = Stone(context, look, motion).apply {
+        contentDescription = context.getString(R.string.stone_start)
+        setOnClickListener { once(actions::start) }
+        setOnTouchListener { _, event ->
+            val moved = drag.follow(event)
+            if (!moved && event.actionMasked == MotionEvent.ACTION_UP && !drag.beyondSlop(event)) performClick()
+            true
         }
+        accessibilityDelegate = AsButton
+        addOnLayoutChangeListener(KeepsGestures)
     }
 
-    private object AsButton : View.AccessibilityDelegate() {
-        override fun onInitializeAccessibilityNodeInfo(
-            host: View,
-            info: android.view.accessibility.AccessibilityNodeInfo,
-        ) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
-            info.className = android.widget.Button::class.java.name
+    private val drag = Drag()
+
+    private fun once(act: () -> Unit) {
+        if (tappedJustNow()) return
+        tappedAt = SystemClock.uptimeMillis()
+        act()
+    }
+
+    private fun tappedJustNow() = SystemClock.uptimeMillis() - tappedAt < DOUBLE_TAP_MS
+
+    private val liveActions = object : LivePanel.Actions {
+        override fun cancel() = once(actions::cancel)
+
+        override fun finish() = once(actions::finish)
+
+        override fun nextSize() {
+            if (tappedJustNow()) return
+            val size = settings.size.next
+            settings.size = size
+            live?.size = size
+            say(
+                context.getString(
+                    when (size) {
+                        Size.MINIMAL -> R.string.size_minimal
+                        Size.SMALL -> R.string.size_small
+                        Size.FULL -> R.string.size_full
+                    },
+                ),
+            )
         }
+
+        override fun drag(event: MotionEvent) = drag.follow(event)
+
+        override fun closed() = landed()
     }
 
     private fun describe() {
-        stone.contentDescription = context.getString(
-            if (state is BubbleState.Recording) R.string.finish else R.string.stone_start,
-        )
         stone.stateDescription = when (state) {
             is BubbleState.Recording -> context.getString(R.string.state_recording)
             BubbleState.Waiting -> context.getString(R.string.state_waiting)
@@ -228,24 +273,56 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun openPanel() {
-        val next = when (val state = state) {
-            is BubbleState.Recording -> LivePanel(context, look, actions::cancel, actions::finish)
-            is BubbleState.Noticing -> NoticePanel(context, look, state.notice, actions::closeNotice).apply {
+        when (val state = state) {
+            is BubbleState.Recording -> {
+                live?.let(windows::removeViewImmediate)
+                live = LivePanel(context, look, motion, liveActions).apply { size = settings.size }
+            }
+            is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice).apply {
                 setOnClickListener { actions.touchNotice() }
             }
-            else -> return
+            else -> {}
         }
-        panel = next
     }
 
-    private fun closePanel() {
+    private fun closeLive() {
+        val closing = live?.takeIf { !it.closing } ?: return
+        makeUntouchable(closing)
+        closing.close()
+    }
+
+    /** The long stone is round again, and in the round one's place. */
+    private fun landed() {
+        val old = live?.takeIf { it.closing } ?: return
+        // It fades out instead, and [remove] takes it away.
+        if (leaving) return
+        stone.alpha = 1f
+        stone.onceDrawn {
+            if (live !== old || leaving) return@onceDrawn
+            live = null
+            windows.removeViewImmediate(old)
+        }
+    }
+
+    private fun View.onceDrawn(act: () -> Unit) {
+        viewTreeObserver.registerFrameCommitCallback { post(act) }
+        invalidate()
+    }
+
+    private fun makeUntouchable(window: View) {
+        val at = window.layoutParams as LayoutParams
+        at.flags = at.flags or LayoutParams.FLAG_NOT_TOUCHABLE
+        windows.updateViewLayout(window, at)
+    }
+
+    private fun closePanels() {
+        closeLive()
         val closing = panel ?: return
         panel = null
         // A touch on its way out would land on a button that no longer means anything.
         closing.isEnabled = false
-        val at = closing.layoutParams as? LayoutParams ?: return
-        at.flags = at.flags or LayoutParams.FLAG_NOT_TOUCHABLE
-        windows.updateViewLayout(closing, at)
+        if (closing.parent == null) return
+        makeUntouchable(closing)
         closing.animate().alpha(0f).scaleX(SHUT).scaleY(SHUT).setDuration(MORPH_MS).setInterpolator(MORPH)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -281,16 +358,41 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val spot = settings.spot(landscape())
         val x = if (spot.right) free.right - stoneAt.width else free.left
         // A keyboard that closes under an open panel leaves both where they are.
-        val stays = added && panel != null && stoneAt.y in free.top..free.bottom - stoneAt.height && stoneAt.x == x
+        val speaking = state is BubbleState.Recording
+        val top = if (speaking) free.top + look.dp(ROOM_ABOVE_DP) else free.top
+        val lowest = maxOf(free.top, free.bottom - stoneAt.height)
+        val open = speaking || panel != null
+        val stays = added && open && stoneAt.y in top..lowest && stoneAt.x == x
         val y = if (stays) {
             stoneAt.y
         } else {
             val whole = (windows.currentWindowMetrics.bounds.height() - stoneAt.height) * spot.height
-            whole.roundToInt().coerceIn(free.top, maxOf(free.top, free.bottom - stoneAt.height))
+            whole.roundToInt().coerceIn(minOf(top, lowest), lowest)
         }
-        if (added) slideTo(x, y) else addStone(x, y)
+        when {
+            !added -> addStone(x, y)
+            // The live panel does the moving.
+            live != null -> moveStone(x, y)
+            else -> slideTo(x, y)
+        }
         stay()
+        placeLive(free, spot.right, x, y)
         placePanel(free, spot.right, x, y)
+    }
+
+    private fun placeLive(free: Rect, right: Boolean, x: Int, y: Int) {
+        val live = live ?: return
+        live.place(free, right, x, y)
+        if (live.parent != null) return
+        val bounds = windows.currentWindowMetrics.bounds
+        val at = layoutParams("Sooth panel", bounds.width(), bounds.height())
+        at.fitInsetsTypes = 0
+        windows.addView(live, at)
+        live.onceDrawn {
+            if (this.live !== live) return@onceDrawn
+            stone.animate().cancel()
+            if (!live.closing) stone.alpha = 0f
+        }
     }
 
     private fun addStone(x: Int, y: Int) {
@@ -312,10 +414,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         if (!leaving) return
         leaving = false
         fade(1f)
+        landed()
     }
 
     /** Takes the place of the fade before it, and of what was to happen after that. */
-    private fun fade(alpha: Float) = stone.animate().alpha(alpha).setStartDelay(0).withEndAction(null)
+    private fun fade(alpha: Float) = (live ?: stone).animate().alpha(alpha).setStartDelay(0).withEndAction(null)
         .setDuration(MORPH_MS).setInterpolator(MORPH)
 
     private fun placePanel(free: Rect, stoneOnRight: Boolean, stoneX: Int, stoneY: Int) {
@@ -323,7 +426,6 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val gap = look.dp(GAP_DP)
         val room = if (stoneOnRight) stoneX - gap - free.left else free.right - stoneX - stoneAt.width - gap
         val width = minOf(look.dp(PANEL_DP), room)
-        (panel as? LivePanel)?.fit(free.height())
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(free.height(), View.MeasureSpec.AT_MOST),
@@ -363,6 +465,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun moveStone(x: Int, y: Int) {
         if (!added) return
+        sliding?.cancel()
         stoneAt.x = x
         stoneAt.y = y
         windows.updateViewLayout(stone, stoneAt)
@@ -380,7 +483,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     /** Moves the stone with the finger, and lets it go to the nearer edge. */
-    private inner class Drag : View.OnTouchListener {
+    private inner class Drag {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var downX = 0f
         private var downY = 0f
@@ -388,7 +491,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         private var fromY = 0
         private var dragging = false
 
-        override fun onTouch(view: View, event: MotionEvent): Boolean {
+        fun beyondSlop(event: MotionEvent) = hypot(event.rawX - downX, event.rawY - downY) > slop
+
+        /** True when the touch is one that moves the stone. */
+        fun follow(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
@@ -398,30 +504,29 @@ class Bubble(private val context: Context, private val settings: Settings, priva
                     dragging = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    val dy = event.rawY - downY
-                    // While the panel is open the stone stays where it was tapped.
-                    if (panel == null && hypot(dx, dy) > slop) dragging = true
+                    // While a notice is open the stone stays where it was tapped.
+                    if (panel == null && beyondSlop(event)) dragging = true
                     if (dragging) {
-                        sliding?.cancel()
-                        moveStone(fromX + dx.roundToInt(), fromY + dy.roundToInt())
+                        val x = fromX + (event.rawX - downX).roundToInt()
+                        val y = fromY + (event.rawY - downY).roundToInt()
+                        moveStone(x, y)
+                        live?.carry(x, y)
                     }
                 }
-                MotionEvent.ACTION_UP -> when {
-                    dragging -> drop()
-                    hypot(event.rawX - downX, event.rawY - downY) <= slop -> view.performClick()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                    dragging = false
+                    drop()
+                    return true
                 }
-                MotionEvent.ACTION_CANCEL -> if (dragging) drop()
             }
-            return true
+            return dragging
         }
 
         private fun drop() {
-            dragging = false
             val bounds = windows.currentWindowMetrics.bounds
             val height = stoneAt.y.toFloat() / (bounds.height() - stoneAt.height)
-            val spot = Spot(stoneAt.x + stoneAt.width / 2 > bounds.width() / 2, height.coerceIn(0f, 1f))
-            settings.rememberSpot(landscape(), spot)
+            val middle = live?.middle(stoneAt.x) ?: (stoneAt.x + stoneAt.width / 2)
+            settings.rememberSpot(landscape(), Spot(middle > bounds.width() / 2, height.coerceIn(0f, 1f)))
             place()
         }
     }

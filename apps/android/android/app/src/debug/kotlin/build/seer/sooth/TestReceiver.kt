@@ -24,6 +24,7 @@ class TestReceiver : BroadcastReceiver() {
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
             }
             "tree" -> return tree(sooth.bubble)
+            "size" -> sooth.settings.size = Size.valueOf(intent.getStringExtra("size").orEmpty())
             "spot" -> {
                 val spot = Spot(intent.getBooleanExtra("right", true), intent.getFloatExtra("height", 0.45f))
                 for (landscape in listOf(true, false)) sooth.settings.rememberSpot(landscape, spot)
@@ -76,7 +77,9 @@ class TestReceiver : BroadcastReceiver() {
         return JSONObject()
             .put("state", state?.javaClass?.simpleName ?: "None")
             .put("stuck", service?.stuck ?: false)
-            .put("settled", (state as? BubbleState.Recording)?.settled)
+            .put("size", sooth.settings.size.name)
+            .put("settled", (state as? BubbleState.Recording)?.words?.settled)
+            .put("tidied", (state as? BubbleState.Recording)?.words?.tidied?.text)
             .put("problem", (state as? BubbleState.Recording)?.problem)
             .put("notice", (state as? BubbleState.Noticing)?.notice?.text)
             .put("targets", JSONObject(targets))

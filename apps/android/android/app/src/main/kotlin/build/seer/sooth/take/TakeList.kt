@@ -26,7 +26,7 @@ const val BROKEN = "broken"
 
 /** Where takes are shown while someone waits for them: the bubble. */
 interface TakeFront {
-    fun live(id: String, settled: String, partial: String)
+    fun live(id: String, words: Words)
 
     /** What keeps the take from getting further, [UNREACHABLE] or something at the server. Null when nothing does. */
     fun trouble(id: String, problem: String?)
@@ -272,14 +272,14 @@ class TakeList(
                 changed()
             }
             is TakeEvent.Live -> {
-                val heard = event.settled.length + event.partial.length
+                val heard = event.words.settled.length + event.words.partial.length
                 if (heard > take.heard) {
                     take.heard = heard
                     take.trouble = null
                     shown?.trouble(take.file.id, null)
                     watch(take)
                 }
-                shown?.live(take.file.id, event.settled, event.partial)
+                shown?.live(take.file.id, event.words)
             }
             is TakeEvent.Interrupted -> {
                 take.trouble = event.problem

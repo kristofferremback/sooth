@@ -10,7 +10,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
-import android.os.SystemClock
 import build.seer.sooth.bubble.Bubble
 import build.seer.sooth.bubble.BubbleActions
 import build.seer.sooth.bubble.BubbleState
@@ -24,6 +23,7 @@ import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeFront
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.UNREACHABLE
+import build.seer.sooth.take.Words
 import build.seer.sooth.take.logFailure
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
@@ -45,16 +45,13 @@ private const val DONE_MS = 1_000L
 /** The bubble stops waiting before the wake lock runs out. */
 private const val WAKE_MARGIN_MS = 5_000L
 
-/** The second tap of a double tap does nothing, or it would end the take it started. */
-private const val DOUBLE_TAP_MS = 350L
-
 /**
  * What the bubble does: records the take being spoken, and shows the ones that someone waits for. Belongs to the
  * service. What happens to a take after its recording is up to [Sooth.takes].
  */
 class Dictation(private val service: BubbleService, private val sooth: Sooth) : BubbleActions, TakeFront {
     private class Recording(val id: String, val recorder: Recorder) {
-        var words = BubbleState.Recording()
+        var words = Words()
         var trouble: String? = null
         var silenced = false
         var unprotected = false
@@ -77,7 +74,6 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     private var notice: Notice? = null
     private var noticeTimer: Job? = null
     private var done: Job? = null
-    private var tappedAt = 0L
     private var closed = false
 
     /** Nobody can see the bubble, or anybody can: the screen is off or the phone is locked. */
@@ -122,14 +118,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         closeNotice()
     }
 
-    override fun tapStone() {
-        val now = SystemClock.uptimeMillis()
-        if (now - tappedAt < DOUBLE_TAP_MS) return
-        tappedAt = now
-        if (recording != null) finish() else start()
-    }
-
-    private fun start() {
+    override fun start() {
         if (away) return
         val account = sooth.credentials.signedIn ?: return openApp()
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -211,9 +200,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         refresh()
     }
 
-    override fun live(id: String, settled: String, partial: String) = change(id) {
-        words = words.copy(settled = settled, partial = partial)
-    }
+    override fun live(id: String, words: Words) = change(id) { this.words = words }
 
     override fun trouble(id: String, problem: String?) = change(id) { trouble = problem }
 
@@ -314,7 +301,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             when {
                 // Whoever has the phone can see the lock screen.
                 spoken != null && away -> BubbleState.Recording(problem = problem(spoken))
-                spoken != null -> spoken.words.copy(problem = problem(spoken))
+                spoken != null -> BubbleState.Recording(spoken.words, problem(spoken))
                 notice != null -> BubbleState.Noticing(notice)
                 waiting -> BubbleState.Waiting
                 done != null -> BubbleState.Done

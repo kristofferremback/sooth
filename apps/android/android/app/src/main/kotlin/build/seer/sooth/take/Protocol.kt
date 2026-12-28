@@ -67,6 +67,10 @@ sealed interface ServerMessage {
     data class Final(val text: String) : ServerMessage
 
     @Serializable
+    @SerialName("tidied")
+    data class Tidied(val text: String, val covers: Int) : ServerMessage
+
+    @Serializable
     @SerialName("limit")
     data object Limit : ServerMessage
 

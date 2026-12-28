@@ -6,6 +6,15 @@ import androidx.core.content.edit
 /** Where the bubble rests, as a part of the free height so that it survives another screen size. */
 data class Spot(val right: Boolean, val height: Float)
 
+/** How much of what is said the bubble shows while recording. */
+enum class Size {
+    MINIMAL, SMALL, FULL;
+
+    /** What a tap on the mouth or the words leads to. */
+    val next: Size
+        get() = entries[(ordinal + 1) % entries.size]
+}
+
 class Settings(context: Context, private val onChange: () -> Unit) {
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -15,6 +24,10 @@ class Settings(context: Context, private val onChange: () -> Unit) {
             preferences.edit { putBoolean("bubble_shown", value) }
             onChange()
         }
+
+    var size: Size
+        get() = Size.entries.find { it.name == preferences.getString("size", null) } ?: Size.SMALL
+        set(value) = preferences.edit { putString("size", value.name) }
 
     /** Parts of the app's set-up that the person doesn't want. */
     val skippedSteps: Set<String>

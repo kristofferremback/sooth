@@ -131,7 +131,7 @@ function Empty({ shown }: { shown: boolean }) {
       <Title>Your texts will show up here</Title>
       <Words>
         {shown
-          ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap it again. Sooth types what you meant."
+          ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap the checkmark. Sooth types what you meant."
           : "The bubble is switched off. Switch it on, and it appears when you tap a text field."}
       </Words>
     </Labelled>

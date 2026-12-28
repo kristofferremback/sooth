@@ -5,8 +5,11 @@ import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
+import android.graphics.text.LineBreaker
+import android.text.Layout
 import android.util.TypedValue
 import android.view.animation.PathInterpolator
+import android.widget.TextView
 import build.seer.sooth.R
 import kotlin.math.roundToInt
 
@@ -34,6 +37,18 @@ class Look(private val context: Context) {
 
     fun px(value: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics)
+
+    fun sp(value: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
+
+    fun text(sizeSp: Float) = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        setTextColor(ink)
+        typeface = plain
+        includeFontPadding = false
+        breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
+        hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+    }
 
     private fun typeface(weight: Int, slant: Int = 0): Typeface {
         val font = Font.Builder(context.resources, R.font.commissioner)

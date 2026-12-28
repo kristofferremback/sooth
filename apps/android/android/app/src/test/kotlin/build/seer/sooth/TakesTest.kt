@@ -9,6 +9,8 @@ import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeFront
 import build.seer.sooth.take.TakeList
 import build.seer.sooth.take.TakeStart
+import build.seer.sooth.take.Tidied
+import build.seer.sooth.take.Words
 import java.io.File
 import java.io.IOException
 import java.security.ProviderException
@@ -77,6 +79,7 @@ class TakesTest {
             giveUpMs = giveUpMs, silenceMs = SILENCE_MS,
         ) { notified += it.text }
         val lives = CopyOnWriteArrayList<Pair<String, String>>()
+        val tidied = CopyOnWriteArrayList<Tidied>()
         val typed = CopyOnWriteArrayList<String>()
         val notified = CopyOnWriteArrayList<String>()
         val happened = CopyOnWriteArrayList<String>()
@@ -100,8 +103,9 @@ class TakesTest {
 
         fun files() = File(dir, "takes").list().orEmpty().toList()
 
-        override fun live(id: String, settled: String, partial: String) {
-            lives += settled to partial
+        override fun live(id: String, words: Words) {
+            lives += words.settled to words.partial
+            words.tidied?.let { tidied += it }
         }
 
         override fun trouble(id: String, problem: String?) {
@@ -190,7 +194,8 @@ class TakesTest {
     fun `should go on where it was when the connection is cut mid-take`() {
         val take = phone.start()
         take.say(speak(1, 2, 3) + PAUSE)
-        until("words") { said(1, 2, 3) to "" in phone.lives }
+        val tidied = Tidied(written(1, 2, 3), said(1, 2, 3).length)
+        until("tidied words") { phone.tidied.lastOrNull() == tidied }
         backend.tell("refuse")
         backend.tell("cut")
         until("a lost connection") { "unreachable" in phone.troubles }

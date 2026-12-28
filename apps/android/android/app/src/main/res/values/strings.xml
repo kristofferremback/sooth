@@ -8,6 +8,12 @@
     <string name="stone_start">Dictate</string>
     <string name="finish">Finish</string>
     <string name="cancel">Throw away</string>
+    <string name="show_words">Show words</string>
+    <string name="show_everything">Show everything</string>
+    <string name="hide_words">Hide words</string>
+    <string name="size_minimal">Words hidden</string>
+    <string name="size_small">Latest words shown</string>
+    <string name="size_full">Everything shown</string>
     <string name="listening">Listening</string>
     <string name="state_recording">Recording</string>
     <string name="state_waiting">Writing it down</string>

@@ -7,14 +7,21 @@ const LISTENER = `${APP}/${APP}.TestListener`
 const PIN = "1234"
 const BUILT = join(import.meta.dir, "../android")
 
+export type Size = "MINIMAL" | "SMALL" | "FULL"
+/** `stone` is the round one. The long one has the cross, the mouth and the tick. */
+type Target = "stone" | "cross" | "mouth" | "tick" | "words"
+
 /** What the debug build tells about itself. */
 export interface Inside {
   state: "None" | "Rest" | "Recording" | "Waiting" | "Done" | "Noticing"
   stuck: boolean
+  /** The one that the next take has too. */
+  size: Size
   settled?: string
+  tidied?: string
   problem?: string
   notice?: string
-  targets: Partial<Record<"stone" | "cross" | "tick", [number, number]>>
+  targets: Partial<Record<Target, [number, number]>>
   signedIn: boolean
   /** What TalkBack was told to say since the app was started, if `switchBubble` was told to listen. */
   said: string[]
@@ -111,9 +118,19 @@ export class Phone {
     throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(last)}`)
   }
 
-  async tap(target: "stone" | "cross" | "tick"): Promise<void> {
+  async tap(target: Target, times = 1): Promise<void> {
     const { targets } = await this.until((inside) => !!inside.targets[target], `a ${target} to tap`)
-    await this.shell(`input tap ${targets[target]!.join(" ")}`)
+    await this.shell(Array(times).fill(`input tap ${targets[target]!.join(" ")}`).join(" & "))
+  }
+
+  async drag(target: Target, dx: number, dy: number): Promise<void> {
+    const { targets } = await this.until((inside) => !!inside.targets[target], `a ${target} to drag`)
+    const [x, y] = targets[target]!
+    await this.shell(`input swipe ${x} ${y} ${x + dx} ${y + dy} 500`)
+  }
+
+  async keyboardOpen(): Promise<boolean> {
+    return (await this.shell("dumpsys input_method")).includes("mInputShown=true")
   }
 
   /** Another app that is still opening may cover it at first, for which `am start -W` waits forever. */
@@ -274,8 +291,13 @@ export class Phone {
     return this.shell(`cmd connectivity airplane-mode ${on ? "disable" : "enable"}`)
   }
 
-  rotate(landscape: boolean): Promise<string> {
-    return this.shell(`cmd window user-rotation lock ${landscape ? 1 : 0}`)
+  /** Until the screen has turned. While it does, a picture of the old one lies on top and Android drops every touch. */
+  async rotate(landscape: boolean): Promise<void> {
+    const turned = `dumpsys window displays | grep -q mCurrentRotation=ROTATION_${landscape ? 90 : 0}$`
+    const turning = "{ dumpsys SurfaceFlinger --list; dumpsys input; } | grep -q RotationLayer"
+    await this.shell(`cmd window user-rotation lock ${landscape ? 1 : 0}
+      until ${turned}; do sleep 0.1; done
+      while ${turning}; do sleep 0.1; done`)
   }
 
   /** As Android does it when it needs the memory. `am force-stop` would switch the service off for good. */

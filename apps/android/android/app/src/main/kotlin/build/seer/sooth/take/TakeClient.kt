@@ -33,6 +33,12 @@ const val FAILED = "failed"
 const val UNAUTHORIZED = "unauthorized"
 private val FATAL = setOf("bad_message", "no_public_key", "superseded")
 
+/** Everything heard so far: `settled` won't change any more, `partial` still can. */
+data class Words(val settled: String = "", val partial: String = "", val tidied: Tidied? = null)
+
+/** What would be typed now for the first [covers] characters of the settled words. */
+data class Tidied(val text: String, val covers: Int)
+
 /** Where to dictate to, and as whom. */
 class Server(val http: OkHttpClient, val origin: String, val token: String)
 
@@ -40,8 +46,7 @@ sealed interface TakeEvent {
     /** The server is there and has the take. */
     data object Connected : TakeEvent
 
-    /** Everything heard so far: `settled` won't change any more, `partial` still can. */
-    data class Live(val settled: String, val partial: String) : TakeEvent
+    data class Live(val words: Words) : TakeEvent
 
     /** It will be tried again. `attempt` starts over when the take gets further than before. */
     data class Interrupted(val attempt: Int, val problem: String) : TakeEvent
@@ -79,6 +84,8 @@ class TakeClient(
     private var started = resumed
     private var sent = 0L
     private val settled = mutableListOf<String>()
+    private var partial = ""
+    private var tidied: Tidied? = null
     private var hasResult = false
     private var finished = false
     private var finishSent = false
@@ -183,6 +190,8 @@ class TakeClient(
                 if (cancelled) return send(ClientMessage.Cancel)
                 settled.clear()
                 if (message.settled.isNotEmpty()) settled += message.settled
+                // The server has lost the take. Otherwise it sends the latest again.
+                if (message.settled.isEmpty()) tidied = null
                 sent = message.received
                 finishSent = false
                 noteProgress(message.received)
@@ -195,6 +204,10 @@ class TakeClient(
                 settled += message.text
                 noteProgress()
                 showLive("")
+            }
+            is ServerMessage.Tidied -> {
+                tidied = Tidied(message.text, message.covers)
+                showLive(partial)
             }
             // The server finishes it by itself, and the recorder stops at the same length.
             ServerMessage.Limit -> finished = true
@@ -268,7 +281,8 @@ class TakeClient(
     }
 
     private fun showLive(partial: String) {
-        if (!hasResult && !cancelled) emit(TakeEvent.Live(settled.joinToString(" "), partial))
+        this.partial = partial
+        if (!hasResult && !cancelled) emit(TakeEvent.Live(Words(settled.joinToString(" "), partial, tidied)))
     }
 
     private fun sendAudio() {
