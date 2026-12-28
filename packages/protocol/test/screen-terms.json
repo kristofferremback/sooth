@@ -1,0 +1,20 @@
+[
+  { "name": "camelCase and PascalCase", "texts": ["Rename getUserById in UserService"], "terms": ["getUserById", "UserService"] },
+  { "name": "brands with a capital inside", "texts": ["the iPhone app is on GitHub"], "terms": ["iPhone", "GitHub"] },
+  { "name": "snake_case", "texts": ["set MAX_LIVE_TAKES and user_id"], "terms": ["MAX_LIVE_TAKES", "user_id"] },
+  { "name": "kebab with digits, but not without", "texts": ["gpt-4o fixes THR-51 for a well-known bug"], "terms": ["gpt-4o", "THR-51"] },
+  { "name": "calls, without the brackets", "texts": ["call render() after db.query()."], "terms": ["render", "db.query"] },
+  { "name": "file names", "texts": ["see take-socket.ts, README.md and .gitignore."], "terms": ["take-socket.ts", "README.md", ".gitignore"] },
+  { "name": "dotted names", "texts": ["import android.view.View from there"], "terms": ["android.view.View"] },
+  { "name": "handles", "texts": ["thanks @kris.r and @anna_k!"], "terms": ["@kris.r", "@anna_k"] },
+  { "name": "names in the middle of a sentence", "texts": ["I asked Anna Karlsson about Threa"], "terms": ["Anna Karlsson", "Threa"] },
+  { "name": "names with letters outside ASCII", "texts": ["vi ses med Åsa Öberg i Malmö"], "terms": ["Åsa Öberg", "Malmö"] },
+  { "name": "names after a comma", "texts": ["with Anna, Björn and Zoë"], "terms": ["Anna", "Björn", "Zoë"] },
+  { "name": "no first words of sentences", "texts": ["Hello there. Nothing here! Is it? Yes"], "terms": [] },
+  { "name": "no headings and buttons", "texts": ["New Message Settings", "Send", "Search Everywhere"], "terms": [] },
+  { "name": "no numbers, times and versions", "texts": ["at 10.30 it cost 3.14 for v 1.2.3"], "terms": [] },
+  { "name": "no abbreviations with dots", "texts": ["fruit, e.g. apples, i.e. food"], "terms": [] },
+  { "name": "no addresses", "texts": ["mail anna@example.com or open https://example.com/a_secret?token=aB3 now"], "terms": [] },
+  { "name": "each term once, in order", "texts": ["use fooBar", "then bazQux and fooBar"], "terms": ["fooBar", "bazQux"] },
+  { "name": "nothing in nothing", "texts": ["", "  "], "terms": [] }
+]

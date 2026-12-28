@@ -6,6 +6,7 @@ repository has the server, its web app and a command line client. Sign-in is by 
 - `apps/server`: the server
 - `apps/web`: the web app: recordings, words, settings, devices and invites
 - `apps/cli`: the `sooth` command
+- `apps/android`: the Android app
 - `packages/client`: connects to the server, for the CLI, the web app and later apps
 - `packages/protocol`: messages, API types and settings shared by all of them
 - `packages/crypto`: encryption and the recovery key
@@ -79,6 +80,35 @@ recordings; `sooth key` adds the key later.
 
 The token and recovery key are stored in `~/.config/sooth/credentials.json`, readable only by you. `sooth logout` deletes
 them.
+
+## Android
+
+A bubble floats over every app. Tap it, talk, and the text lands in the field you are in. It works without the app being
+open: the bubble, recording and typing are Kotlin, and React Native only draws the app's own screens.
+
+You need JDK 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`). From `apps/android/android`:
+
+```sh
+./gradlew assembleDebug                      # for https://sooth.seer.build
+./gradlew assembleDebug -PsoothServer=URL    # for another server
+./gradlew testDebugUnitTest                  # takes and terms, against the real server with fake providers
+```
+
+A release build is signed when `soothSigning` names a properties file, best kept outside the repository, with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Android only updates an app that has the same signature, so
+don't lose the key.
+
+```sh
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PsoothSigning=/path/to/signing.properties
+```
+
+The device tests drive an emulator (`emulator-5584`, or `SOOTH_EMULATOR`) with Android 13 or later. They install the
+app anew each time, and need a build for the server they start:
+
+```sh
+./gradlew assembleDebug -PsoothServer=http://10.0.2.2:47810
+bun run --cwd ../ test:device
+```
 
 ## Deployment
 

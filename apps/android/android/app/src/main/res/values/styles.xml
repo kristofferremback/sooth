@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorAccent">@color/quiet</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+    </style>
+</resources>

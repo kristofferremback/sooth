@@ -1,0 +1,50 @@
+<resources>
+    <string name="app_name" translatable="false">Sooth</string>
+
+    <string name="service_name">Sooth bubble</string>
+    <string name="service_summary">Dictate into any app</string>
+    <string name="service_description">Shows a bubble that you tap to dictate, and types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen and the text around your cursor, and sends them with your voice to the Sooth server so that names are spelled right. It never reads password fields, and reads nothing when you aren’t dictating.</string>
+
+    <string name="stone_start">Dictate</string>
+    <string name="finish">Finish</string>
+    <string name="cancel">Throw away</string>
+    <string name="listening">Listening</string>
+    <string name="state_recording">Recording</string>
+    <string name="state_waiting">Writing it down</string>
+    <string name="state_done">Typed</string>
+    <string name="state_cancelled">Thrown away</string>
+
+    <string name="problem_silenced">The microphone is off or in use by another app.</string>
+    <string name="problem_offline">No connection. Still recording.</string>
+    <string name="problem_trouble">Sooth is having trouble. Still recording.</string>
+    <string name="problem_unprotected">Android may stop this recording early.</string>
+
+    <string name="notice_copied">Couldn’t type it here, so it’s copied. It’s also in Sooth.</string>
+    <string name="notice_empty">No words in that recording.</string>
+    <string name="notice_not_typed">Your text couldn’t be typed. It’s in Sooth.</string>
+    <string name="late_unreachable">Can’t reach the server.</string>
+    <string name="late_trouble">Sooth is having trouble.</string>
+    <string name="late_slow">This is taking a while.</string>
+    <string name="late_notified">Your recording is safe, and you’ll be told when the text is ready.</string>
+    <string name="late_in_app">Your recording is safe, and the text will be in Sooth.</string>
+    <string name="notice_limit">That was an hour, the longest a recording can be. The text is on its way.</string>
+    <string name="notice_recording_stopped">The recording stopped early. What you said until then is on its way.</string>
+    <string name="notice_microphone_failed">The microphone didn’t start. Another app may be using it.</string>
+    <string name="notice_no_microphone_permission">Sooth isn’t allowed to use the microphone yet.</string>
+    <string name="notice_signed_out">You’re signed out. This recording is kept until you sign in again.</string>
+    <string name="notice_failed">Something went wrong. Try again.</string>
+    <string name="notice_no_browser">This phone has no browser. Open %s somewhere else.</string>
+    <string name="refused_no_key">Your account isn’t finished yet. Finish it on the web. Your recording is sent when you come back to Sooth.</string>
+    <string name="refused_no_model">The server can’t use the model you chose under Speech to text. Choose another. Your recording is sent when you come back to Sooth.</string>
+    <string name="refused_broken">Something went wrong with a recording. It’s kept, and Sooth tries again whenever you open the app.</string>
+    <string name="open_app">Open Sooth</string>
+    <string name="sign_in">Sign in</string>
+    <string name="finish_set_up">Finish set-up</string>
+    <string name="open_settings">Open settings</string>
+
+    <string name="recording_channel">Recording</string>
+    <string name="recording_notification">Sooth is recording</string>
+    <string name="recording_notification_text">Use the bubble to finish or throw it away.</string>
+    <string name="ready_channel">Finished texts</string>
+    <string name="ready_notification">Your text is ready. Tap to copy it.</string>
+</resources>

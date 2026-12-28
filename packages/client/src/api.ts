@@ -1,19 +1,20 @@
-import {
-  USER_HEADER,
-  type ApiError,
-  type Device,
-  type DevicePoll,
-  type DeviceKind,
-  type DeviceRequest,
-  type DeviceStart,
-  type Invite,
-  type Me,
-  type RecordingPage,
-  type RecordingSummary,
-  type Settings,
-  type SettingsPatch,
-  type WordsChange,
+import type {
+  ApiError,
+  Device,
+  DevicePoll,
+  DeviceKind,
+  DeviceRequest,
+  DeviceStart,
+  Invite,
+  Me,
+  RecordingPage,
+  RecordingSummary,
+  Settings,
+  SettingsPatch,
+  WordsChange,
 } from "@sooth/protocol"
+// By itself, so that the Android app doesn't have to load the schemas.
+import { USER_HEADER } from "@sooth/protocol/headers"
 
 const TIMEOUT_MS = 15_000
 /** An hour of audio is 14 MB. */

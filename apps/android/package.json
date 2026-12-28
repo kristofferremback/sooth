@@ -1,0 +1,30 @@
+{
+  "name": "@sooth/android",
+  "private": true,
+  "scripts": {
+    "start": "react-native start",
+    "test:device": "bun test ./test/bubble.ts ./test/app.ts --timeout 240000"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-native": "0.89.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/codegen": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/gradle-plugin": "0.89.1",
+    "@react-native/metro-config": "0.89.1",
+    "@sooth/client": "workspace:*",
+    "@types/react": "^19.2.0"
+  },
+  "codegenConfig": {
+    "name": "SoothSpec",
+    "type": "all",
+    "jsSrcsDir": "src",
+    "android": { "javaPackageName": "build.seer.sooth" }
+  }
+}

@@ -15,7 +15,7 @@ export class Proxy {
   private readonly listener
   readonly url: string
 
-  constructor(target: string) {
+  constructor(target: string, listenOn = 0) {
     const { hostname, port } = new URL(target)
     const forward = (socket: Socket<Side>, data: Buffer) => {
       if (this.freeze) return
@@ -35,7 +35,7 @@ export class Proxy {
     }
     this.listener = Bun.listen<Side>({
       hostname: "localhost",
-      port: 0,
+      port: listenOn,
       socket: {
         open: async (client) => {
           client.data = { peer: null, waiting: [] }

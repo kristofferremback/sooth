@@ -1,9 +1,9 @@
 import { findInRecording, openRecording, type OpenedRecording } from "@sooth/client"
+import { day } from "@sooth/client/time"
 import type { RecordingSummary } from "@sooth/protocol"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
 import { useAccount } from "./app"
 import { TakeView } from "./take"
-import { day } from "./time"
 import { Failure, Loading, Screen, useNotice } from "./ui"
 
 const PAGE_SIZE = 50
@@ -175,7 +175,8 @@ function NoTakes() {
   return (
     <Screen title="Your takes will show up here">
       <div className="inset">
-        <p>Make the first one from a terminal, with the sooth command installed:</p>
+        <p>On your phone, tap the Sooth bubble and talk.</p>
+        <p>From a terminal, with the sooth command installed:</p>
         <ol className="steps">
           <li>
             Connect it with <b>sooth login --server {location.origin}</b>

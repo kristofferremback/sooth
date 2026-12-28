@@ -21,10 +21,11 @@ COPY package.json bun.lock ./
 COPY packages/client/package.json packages/client/
 COPY packages/crypto/package.json packages/crypto/
 COPY packages/protocol/package.json packages/protocol/
+COPY apps/android/package.json apps/android/
 COPY apps/cli/package.json apps/cli/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --filter '!@sooth/android'
 COPY packages packages
 COPY apps apps
 RUN bun run --cwd apps/web build

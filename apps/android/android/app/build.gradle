@@ -1,0 +1,109 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "org.jetbrains.kotlin.plugin.serialization"
+apply plugin: "com.facebook.react"
+
+def server = new URI(soothServer)
+if (!(server.scheme in ["http", "https"]) || !server.host || server.path) {
+    throw new GradleException("soothServer must be an origin such as https://sooth.example.com, not $soothServer")
+}
+
+react {
+    // Debug builds have the JS in them too, so they also run without Metro.
+    debuggableVariants = []
+    // Bun keeps a package's own dependencies next to it, out of sight of the plugin.
+    hermesCommand = "${file("../../node_modules/react-native").canonicalFile.parent}/hermes-compiler/hermesc/%OS-BIN%/hermesc"
+    autolinkLibrariesWithApp()
+}
+
+// Outside the repository, so that the key can't end up in it.
+def signing = null
+if (project.hasProperty("soothSigning")) {
+    signing = new Properties()
+    file(soothSigning).withInputStream { signing.load(it) }
+}
+
+android {
+    namespace "build.seer.sooth"
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "build.seer.sooth"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+        buildConfigField "String", "SERVER", "\"$soothServer\""
+    }
+    if (signing) {
+        signingConfigs {
+            release {
+                storeFile file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions.unitTests {
+        // android.util.Log is all that the tested code uses of Android.
+        returnDefaultValues = true
+        all {
+            systemProperty "sooth.repository", rootProject.file("../../..").path
+            // They also test the server, which Gradle doesn't know about.
+            outputs.upToDateWhen { false }
+        }
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+abstract class NetworkSecurityConfig extends DefaultTask {
+    @Input abstract Property<String> getServer()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+
+    @TaskAction void write() {
+        def server = new URI(getServer().get())
+        def exception = server.scheme == "http" ? """
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">$server.host</domain>
+    </domain-config>""" : ""
+        def file = getOutput().file("xml/network_security_config.xml").get().asFile
+        file.parentFile.mkdirs()
+        file.text = """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />$exception
+</network-security-config>
+"""
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def task = tasks.register("write${variant.name.capitalize()}NetworkSecurityConfig", NetworkSecurityConfig) {
+        it.server = soothServer
+    }
+    variant.sources.res.addGeneratedSourceDirectory(task) { it.output }
+}
+
+dependencies {
+    // React Native's Gradle plugin sets the versions of these two.
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+    // The version that React Native brings.
+    implementation("com.squareup.okhttp3:okhttp:4.9.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
+    testImplementation("junit:junit:4.13.2")
+}

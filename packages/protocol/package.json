@@ -1,1 +1,1 @@
-{ "name": "@sooth/protocol", "private": true, "type": "module", "exports": { ".": "./src/index.ts" }, "dependencies": { "zod": "^4.0.0" } }
+{ "name": "@sooth/protocol", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./headers": "./src/headers.ts" }, "dependencies": { "zod": "^4.0.0" } }

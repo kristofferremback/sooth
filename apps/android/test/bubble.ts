@@ -1,0 +1,327 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
+import { joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
+import { Backend, DEVICE_PORT } from "./backend"
+import { Phone } from "./phone"
+
+const COPIED = "Couldn’t type it here, so it’s copied. It’s also in Sooth."
+
+const NOT_TYPED = "Your text couldn’t be typed. It’s in Sooth."
+const READY = "Your text is ready. Tap to copy it."
+
+let phone: Phone
+let backend: Backend
+
+beforeAll(async () => {
+  phone = await Phone.connect()
+  await phone.install()
+  await phone.allowAll()
+  backend = await Backend.start(DEVICE_PORT)
+}, 180_000)
+
+afterAll(() => backend?.stop())
+
+beforeEach(async () => {
+  await phone.network(true)
+  await phone.rotate(false)
+  await phone.until(({ state }) => state !== "None", "the bubble", 90_000)
+  await phone.tell("sign-out")
+  await phone.tell("sign-in", { email: backend.email, token: backend.user.token })
+  await phone.until(({ state }) => state === "Rest", "a bubble at rest")
+}, 120_000)
+
+const written = (...words: number[]) => said(...words).toUpperCase()
+const spoken = (...words: number[]) => joinAudio(speak(...words), PAUSE)
+
+/** Speaks all of it, and leaves the finishing to the test. */
+async function record(...words: number[]): Promise<void> {
+  await phone.hear(spoken(...words))
+  await phone.tap("stone")
+  await phone.until(({ settled }) => settled === said(...words), "the words in the panel")
+}
+
+const recording = async (...words: number[]) =>
+  (await backend.recordings()).find(({ raw }) => raw === said(...words))
+
+async function untilSaved(...words: number[]) {
+  await phone.until(({ unsent }) => unsent === 0, "the take to be saved", 30_000)
+  const found = await recording(...words)
+  if (!found) throw new Error("The server doesn't have the recording")
+  return found
+}
+
+test("should type into another app when the app itself was never opened", async () => {
+  await phone.openField("text", "Hello")
+  await record(1, 2, 3)
+  expect(await phone.recordingService()).toBe(true)
+  expect(await phone.notifications()).toEqual(["Sooth is recording"])
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  expect(await phone.typed()).toBe(`Hello ${written(1, 2, 3)}`)
+  await untilSaved(1, 2, 3)
+  const { recent } = await phone.until(({ state }) => state === "Rest", "rest")
+  expect(recent).toEqual([written(1, 2, 3)])
+  expect(await phone.recordingService()).toBe(false)
+  expect(await phone.notifications()).toEqual([])
+  expect(await phone.takeFiles()).toBe("")
+})
+
+test("should copy the text and say so when no field has the focus", async () => {
+  await phone.openField("none")
+  await record(4, 5)
+  await phone.tap("stone")
+  const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
+  expect(notice).toBe(COPIED)
+  await phone.until(({ state }) => state === "Rest", "the notice to go")
+  expect(await phone.pasted()).toBe(written(4, 5))
+})
+
+test("should leave nothing anywhere when the take is thrown away", async () => {
+  await phone.openField("text")
+  await record(6, 7)
+  await phone.tap("cross")
+  const { recent } = await phone.until(({ unsent, state }) => state === "Rest" && unsent === 0, "rest")
+  expect(recent).toEqual([])
+  await Bun.sleep(1_000)
+  expect(await phone.typed()).toBeNull()
+  expect(await phone.takeFiles()).toBe("")
+  expect(await recording(6, 7)).toBeUndefined()
+})
+
+// Not the first take: a process that has just started may need longer to read the screen than a take waits for it.
+test("should tell the server the names on the screen and what is around the cursor", async () => {
+  await phone.openField("text", "Hello")
+  await record(27)
+  await phone.tap("tick")
+  const { context } = await untilSaved(27)
+  expect(context).toEqual({
+    app: "Fields",
+    before: "Hello",
+    after: "",
+    terms: expect.arrayContaining(["Anna Karlsson", "getUserById"]),
+  })
+})
+
+test("should not send or type anything when the field is for a password", async () => {
+  await phone.openField("password", "hunter2")
+  await record(8, 9)
+  await phone.tap("tick")
+  const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
+  expect(notice).toBe(COPIED)
+  expect(await phone.typed()).toBeNull()
+  const { context } = await untilSaved(8, 9)
+  expect(context).toMatchObject({ before: "", after: "" })
+  expect(JSON.stringify(context)).not.toContain("hunter2")
+})
+
+test("should have every word when the network was away for the middle of the take", async () => {
+  await phone.openField("text")
+  await phone.hear(joinAudio(spoken(10, 11), speak(...Array(60).fill(0)), spoken(12, 13)))
+  await phone.tap("stone")
+  await phone.until(({ settled }) => settled === said(10, 11), "the first words")
+  await phone.network(false)
+  await phone.until(({ problem }) => problem === "No connection. Still recording.", "the bubble to notice", 20_000)
+  await phone.network(true)
+  await phone.until(({ settled }) => settled === said(10, 11, 12, 13), "the rest of the words", 30_000)
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  expect(await phone.typed()).toBe(written(10, 11, 12, 13))
+})
+
+test("should free the bubble and tell later when the network stays away", async () => {
+  await phone.openField("text")
+  await phone.network(false)
+  await phone.hear(spoken(14, 15))
+  await phone.tap("stone")
+  await Bun.sleep(1_500)
+  await phone.tap("tick")
+  const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice", 20_000)
+  expect(notice).toStartWith("Can’t reach the server.")
+  await phone.until(({ state }) => state === "Rest", "the notice to go")
+  await phone.network(true)
+  await untilSaved(14, 15)
+  expect(await phone.notifications()).toEqual([READY])
+  expect(await phone.typed()).toBeNull()
+})
+
+test("should type two texts in the order they were spoken when the second starts while the first waits", async () => {
+  await phone.openField("text")
+  const release = backend.holdTexts()
+  await record(16)
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Waiting", "waiting")
+  await Bun.sleep(400)
+  await record(17)
+  release()
+  await phone.tap("tick")
+  await phone.until(({ state, unsent }) => state === "Rest" && unsent === 0, "both")
+  expect(await phone.typed()).toBe(`${written(16)} ${written(17)}`)
+})
+
+test("should type where the focus is when it moved before the text came", async () => {
+  await phone.openField("text", "First")
+  const release = backend.holdTexts()
+  await record(18)
+  await phone.tap("tick")
+  await phone.openField("text", "Second")
+  release()
+  await phone.until(({ state }) => state === "Done", "the tick")
+  expect(await phone.typed()).toBe(`Second ${written(18)}`)
+})
+
+test("should go on with the take when the phone is turned", async () => {
+  await phone.openField("text")
+  await phone.hear(joinAudio(spoken(19), speak(...Array(30).fill(0)), spoken(20)))
+  await phone.tap("stone")
+  await phone.until(({ settled }) => settled === said(19), "the first word")
+  await phone.rotate(true)
+  await phone.until(({ settled }) => settled === said(19, 20), "the second word")
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  expect(await phone.typed()).toBe(written(19, 20))
+})
+
+test("should rest above the keys when the keyboard fills a phone that is turned", async () => {
+  await phone.openField("text", "Hello")
+  await phone.rotate(true)
+  await phone.until(({ state, targets }) => state === "Rest" && targets.stone![1] < 380, "the stone above the keys")
+  await record(35)
+  await phone.tap("cross")
+  await phone.until(({ state, targets }) => state === "Rest" && targets.stone![1] < 380, "the stone above the keys")
+})
+
+test("should finish the take and tell when the service is switched off while recording", async () => {
+  await phone.openField("text")
+  await record(21, 22)
+  await phone.switchBubble(false)
+  await untilSaved(21, 22)
+  expect(await phone.recordingService()).toBe(false)
+  expect(await phone.notifications()).toEqual([READY])
+  expect(await phone.typed()).toBeNull()
+  await phone.switchBubble(true)
+})
+
+test("should finish the take with what it has and tell when the process was killed while recording", async () => {
+  await phone.openField("text")
+  await record(23, 24)
+  await phone.kill()
+  await phone.until(({ state, recent }) => state === "Rest" && recent.length === 1, "the bubble to come back", 90_000)
+  await untilSaved(23, 24)
+  expect(await phone.notifications()).toEqual([READY])
+  expect(await phone.typed()).toBeNull()
+})
+
+test("should let a locked phone finish a take but neither show, type nor begin one", async () => {
+  await phone.openField("text")
+  await record(28, 29)
+  try {
+    await phone.lock()
+    expect(await phone.look()).toMatchObject({ state: "Recording", settled: "" })
+    await phone.press("Expand")
+    await phone.press("Finish")
+    await phone.until(({ state, recent }) => state === "Rest" && recent.length === 1, "the text")
+    expect(await phone.notifications()).toEqual([READY])
+    expect((await phone.notificationRecords()).join()).not.toMatch(/zebra/i)
+    await phone.tap("stone")
+    await Bun.sleep(1_000)
+    expect(await phone.look()).toMatchObject({ state: "Rest", unsent: 0 })
+  } finally {
+    await phone.unlock()
+  }
+  expect(await phone.typed()).toBeNull()
+})
+
+test("should show what became of a text once someone can see it when notifications are off", async () => {
+  await phone.refuseNotifications()
+  try {
+    await phone.openField("none")
+    const release = backend.holdTexts()
+    await record(30)
+    await phone.tap("tick")
+    await phone.until(({ state }) => state === "Waiting", "waiting")
+    await Bun.sleep(400)
+    await record(31)
+    release()
+    await phone.until(({ recent }) => recent.length === 1, "the first text")
+    expect(await phone.look()).toMatchObject({ state: "Recording" })
+    await phone.tap("cross")
+    const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
+    expect(notice).toBe(NOT_TYPED)
+
+    await phone.until(({ state }) => state === "Rest", "the notice to go")
+    await record(32)
+    await phone.lock()
+    await phone.tap("tick")
+    await phone.until(({ state, recent }) => state === "Rest" && recent.length === 2, "the second text")
+    await Bun.sleep(7_000)
+    await phone.unlock()
+    await phone.until((inside) => inside.notice === NOT_TYPED, "the notice after unlocking")
+  } finally {
+    if (await phone.isLocked()) await phone.unlock()
+    await phone.allowNotifications()
+  }
+})
+
+test("should say so when a recording ends because it can't get any longer", async () => {
+  await phone.openField("text")
+  await phone.network(false)
+  await phone.hear(spoken(33))
+  await phone.hurry(true)
+  try {
+    await phone.tap("stone")
+    const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice", 90_000)
+    expect(notice).toStartWith("That was an hour")
+    expect(await phone.recordedBytes()).toBe(60 * 60 * 32_000)
+  } finally {
+    await phone.hurry(false)
+  }
+})
+
+test("should show and say that the microphone is off when it was off from the start", async () => {
+  await phone.openField("text")
+  await phone.hear(null)
+  await phone.switchBubble(true, true)
+  await phone.microphoneAllowed(false)
+  try {
+    await phone.tap("stone")
+    const { problem } = await phone.until(({ problem }) => !!problem, "the problem")
+    expect(problem).toBe("The microphone is off or in use by another app.")
+    await phone.until(({ said }) => said.includes(problem!), "TalkBack to hear of it")
+    await phone.tap("cross")
+  } finally {
+    await phone.microphoneAllowed(true)
+  }
+  await phone.openField("none")
+  await record(34)
+  await phone.tap("tick")
+  await phone.until(({ said }) => said.includes(COPIED), "TalkBack to hear of the notice")
+  await phone.switchBubble(true)
+})
+
+// What the emulator's microphone hears is next to nothing, so it doesn't matter which words come of it.
+test("should record with the real microphone while another app is in front", async () => {
+  await phone.openField("text")
+  await phone.hear(null)
+  await phone.tap("stone")
+  await phone.until(({ state }) => state === "Recording", "the panel")
+  await Bun.sleep(1_000)
+  const before = await phone.recordedBytes()
+  await Bun.sleep(3_000)
+  const seconds = ((await phone.recordedBytes()) - before) / 32_000
+  expect(seconds).toBeWithin(2.5, 5)
+  expect(await phone.microphones()).toBeGreaterThan(0)
+  expect(await phone.recordingService()).toBe(true)
+  expect(await phone.notifications()).toEqual(["Sooth is recording"])
+  await phone.tap("tick")
+  await phone.until(({ state, unsent }) => state !== "Waiting" && unsent === 0, "the end of the take")
+})
+
+test("should have neither words nor the token in the phone's logs", async () => {
+  await phone.openField("text", "hunter2")
+  await record(25, 26)
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  const logs = await phone.logs()
+  expect(logs).toContain("Foreground service started")
+  expect(logs).not.toMatch(/zebra|hunter2/i)
+  expect(logs).not.toContain(backend.user.token)
+})

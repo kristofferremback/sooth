@@ -1,0 +1,106 @@
+package build.seer.sooth.take
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.polymorphic
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+
+// The same protocol as packages/protocol/src/take.ts, which explains it.
+
+const val SAMPLE_RATE = 16_000
+const val BYTES_PER_MS = SAMPLE_RATE * 2 / 1000
+const val FRAME_BYTES = 100 * BYTES_PER_MS
+const val MAX_TAKE_BYTES = 60L * 60 * 1000 * BYTES_PER_MS
+const val MAX_FRAME_AUDIO_BYTES = 256 * 1024
+private const val FRAME_HEADER_BYTES = 4
+
+const val CONTEXT_TERMS_MAX = 200
+const val CONTEXT_TERM_LENGTH_MAX = 80
+const val CONTEXT_TEXT_MAX = 2_000
+const val CONTEXT_APP_MAX = 200
+
+@Serializable
+data class TakeContext(
+    val terms: List<String> = emptyList(),
+    val before: String = "",
+    val after: String = "",
+    val app: String = "",
+)
+
+@Serializable
+sealed interface ClientMessage {
+    @Serializable
+    @SerialName("start")
+    data class Start(val takeId: String, val context: TakeContext) : ClientMessage
+
+    @Serializable
+    @SerialName("finish")
+    data class Finish(val bytes: Long) : ClientMessage
+
+    @Serializable
+    @SerialName("cancel")
+    data object Cancel : ClientMessage
+}
+
+@Serializable
+sealed interface ServerMessage {
+    @Serializable
+    @SerialName("alive")
+    data object Alive : ServerMessage
+
+    @Serializable
+    @SerialName("ready")
+    data class Ready(val received: Long, val settled: String) : ServerMessage
+
+    @Serializable
+    @SerialName("partial")
+    data class Partial(val text: String) : ServerMessage
+
+    @Serializable
+    @SerialName("final")
+    data class Final(val text: String) : ServerMessage
+
+    @Serializable
+    @SerialName("limit")
+    data object Limit : ServerMessage
+
+    @Serializable
+    @SerialName("result")
+    data class Result(val text: String, val raw: String) : ServerMessage
+
+    @Serializable
+    @SerialName("saved")
+    data object Saved : ServerMessage
+
+    @Serializable
+    @SerialName("error")
+    data class Error(val code: String) : ServerMessage
+
+    /** From a newer server. */
+    @Serializable
+    data object Unknown : ServerMessage
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+private val json = Json {
+    ignoreUnknownKeys = true
+    serializersModule = SerializersModule {
+        polymorphic(ServerMessage::class) { defaultDeserializer { ServerMessage.Unknown.serializer() } }
+    }
+}
+
+fun encode(message: ClientMessage): String = json.encodeToString(ClientMessage.serializer(), message)
+
+fun decode(message: String): ServerMessage = json.decodeFromString(ServerMessage.serializer(), message)
+
+fun encodeFrame(offset: Long, audio: ByteArray): ByteString {
+    val frame = ByteBuffer.allocate(FRAME_HEADER_BYTES + audio.size).order(ByteOrder.LITTLE_ENDIAN)
+    frame.putInt(offset.toInt()).put(audio).flip()
+    return frame.toByteString()
+}

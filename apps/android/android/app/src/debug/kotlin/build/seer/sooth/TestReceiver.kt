@@ -1,0 +1,88 @@
+package build.seer.sooth
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import build.seer.sooth.bubble.BubbleState
+import build.seer.sooth.take.RecentText
+import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Lets the device tests sign in and look inside. `am broadcast` prints the answer. */
+class TestReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val sooth = context.sooth
+        when (intent.getStringExtra("do")) {
+            "sign-in" ->
+                sooth.signIn(intent.getStringExtra("email").orEmpty(), intent.getStringExtra("token").orEmpty())
+            "sign-out" -> sooth.signOut()
+            "add-recent" -> {
+                val createdAt = System.currentTimeMillis() - intent.getStringExtra("ago").orEmpty().toLong()
+                sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
+            }
+            "tree" -> return tree(sooth.bubble)
+            "spot" -> {
+                val spot = Spot(intent.getBooleanExtra("right", true), intent.getFloatExtra("height", 0.45f))
+                for (landscape in listOf(true, false)) sooth.settings.rememberSpot(landscape, spot)
+                sooth.bubble?.dictation?.bubble?.recreate()
+            }
+        }
+        setResultData(describe(sooth).toString())
+    }
+
+    /** What TalkBack finds on the screen, in its order. Slow, so not on the main thread, which has to answer it. */
+    private fun tree(service: BubbleService?) {
+        val pending = goAsync()
+        thread {
+            val nodes = JSONArray()
+            service?.clearCache()
+            service?.windows?.sortedByDescending { it.layer }?.forEach { window ->
+                window.root?.let { addNodes(it, window.title, nodes) }
+            }
+            pending.setResultData(nodes.toString())
+            pending.finish()
+        }
+    }
+
+    private fun addNodes(node: AccessibilityNodeInfo, window: CharSequence?, nodes: JSONArray) {
+        if (!node.isVisibleToUser) return
+        val at = Rect().also(node::getBoundsInScreen)
+        val role = node.extras.getCharSequence("AccessibilityNodeInfo.roleDescription")
+        nodes.put(
+            JSONObject()
+                .put("window", window)
+                .put("role", role ?: node.className?.toString()?.substringAfterLast('.'))
+                .put("text", node.text)
+                .put("label", node.contentDescription)
+                .put("state", node.stateDescription)
+                .put("heading", node.isHeading)
+                .put("checked", if (node.isCheckable) node.isChecked else null)
+                .put("live", node.liveRegion != 0)
+                .put("focusable", node.isScreenReaderFocusable || node.isClickable || node.isFocusable)
+                .put("clickable", node.isClickable)
+                .put("at", JSONArray(listOf(at.left, at.top, at.right, at.bottom))),
+        )
+        for (i in 0 until node.childCount) node.getChild(i)?.let { addNodes(it, window, nodes) }
+    }
+
+    private fun describe(sooth: Sooth): JSONObject {
+        val service = sooth.bubble
+        val bubble = service?.dictation?.bubble
+        val state = bubble?.state
+        val targets = bubble?.targets().orEmpty().mapValues { (_, at) -> JSONArray(listOf(at.first, at.second)) }
+        return JSONObject()
+            .put("state", state?.javaClass?.simpleName ?: "None")
+            .put("stuck", service?.stuck ?: false)
+            .put("settled", (state as? BubbleState.Recording)?.settled)
+            .put("problem", (state as? BubbleState.Recording)?.problem)
+            .put("notice", (state as? BubbleState.Noticing)?.notice?.text)
+            .put("targets", JSONObject(targets))
+            .put("signedIn", sooth.credentials.signedIn != null)
+            .put("said", JSONArray(TestListener.said))
+            .put("unsent", sooth.takes.unsent)
+            .put("recent", JSONArray(sooth.recent.list().map { it.text }))
+    }
+}

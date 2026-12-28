@@ -1,0 +1,21 @@
+// Another app with text fields, for the device tests to dictate into.
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+android {
+    namespace "build.seer.sooth.fields"
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "build.seer.sooth.fields"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1"
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}

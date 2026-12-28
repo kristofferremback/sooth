@@ -1,8 +1,8 @@
 import { ApiRequestError } from "@sooth/client"
+import { when } from "@sooth/client/time"
 import { CLEANUP_MODELS, TRANSCRIPTION_MODELS, type Device, type SettingsPatch } from "@sooth/protocol"
 import { useState, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
-import { when } from "./time"
 import {
   ConfirmButton,
   CopyButton,

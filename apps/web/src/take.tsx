@@ -1,9 +1,9 @@
 import { fetchAudio, findInRecording } from "@sooth/client"
+import { clock, day, duration } from "@sooth/client/time"
 import { useEffect, useId, useRef, useState } from "react"
 import { useAccount } from "./app"
 import { SaidOrWritten } from "./said-or-written"
 import type { Take } from "./takes"
-import { clock, day, duration } from "./time"
 import { ConfirmButton, CopyButton, explain, useNotice } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */

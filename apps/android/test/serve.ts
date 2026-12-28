@@ -1,0 +1,42 @@
+/**
+ * A backend for one Kotlin test, which says over HTTP what should go wrong and asks what the server has. Prints where
+ * it is as one line of JSON, and stops when its stdin ends.
+ */
+import { Backend } from "./backend"
+
+const backend = await Backend.start()
+const { proxy, server, user } = backend
+let release = () => {}
+
+const actions: Record<string, () => unknown> = {
+  cut: () => proxy.cut(),
+  refuse: () => (proxy.refuse = true),
+  accept: () => (proxy.refuse = false),
+  freeze: () => (proxy.freeze = true),
+  thaw: () => (proxy.freeze = false),
+  restart: () => server.restart(),
+  hold: () => (release = backend.holdTexts()),
+  release: () => release(),
+  break: () => backend.breakProvider(),
+  "no-model": () => backend.useModel(false),
+  model: () => backend.useModel(true),
+  revoke: () => backend.revoke(),
+  pair: async () => ({ token: await server.pairDevice(user.cookie) }),
+  recordings: () => backend.recordings(),
+  status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
+}
+
+const control = Bun.serve({
+  port: 0,
+  hostname: "localhost",
+  fetch: async (req) => {
+    const answer = await actions[new URL(req.url).pathname.slice(1)]!()
+    return Response.json(typeof answer === "object" ? answer : null)
+  },
+})
+console.log(
+  JSON.stringify({ origin: proxy.url, control: control.url.origin, email: backend.email, token: user.token }),
+)
+await Bun.stdin.text()
+await backend.stop()
+process.exit(0)

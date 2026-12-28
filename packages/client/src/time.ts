@@ -1,7 +1,6 @@
-const format = (options: Intl.DateTimeFormatOptions) => {
-  const formatter = new Intl.DateTimeFormat("en-GB", options)
-  return (ms: number) => formatter.format(ms)
-}
+// Made anew every time, because a formatter keeps the time zone it was made in, and a phone's app lives long.
+const format = (options: Intl.DateTimeFormatOptions) => (ms: number) =>
+  new Intl.DateTimeFormat("en-GB", options).format(ms)
 
 export const clock = format({ hour: "2-digit", minute: "2-digit" })
 const weekday = format({ weekday: "long" })

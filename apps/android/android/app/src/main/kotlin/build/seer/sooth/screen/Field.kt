@@ -1,0 +1,29 @@
+package build.seer.sooth.screen
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.SurroundingText
+
+private val TEXT_PASSWORDS = setOf(
+    InputType.TYPE_TEXT_VARIATION_PASSWORD,
+    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+    InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+)
+
+fun EditorInfo.isPassword(): Boolean {
+    val variation = inputType and InputType.TYPE_MASK_VARIATION
+    return when (inputType and InputType.TYPE_MASK_CLASS) {
+        InputType.TYPE_CLASS_TEXT -> variation in TEXT_PASSWORDS
+        InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else -> false
+    }
+}
+
+/** Password fields give their text in the clear, so a field that doesn't say what it is may not be read either. */
+fun EditorInfo?.isReadable(): Boolean =
+    this != null && inputType and InputType.TYPE_MASK_CLASS != 0 && !isPassword()
+
+/** The text without what is selected, which typing would replace. */
+fun SurroundingText.before(): String = text.substring(0, minOf(selectionStart, selectionEnd).coerceIn(0, text.length))
+
+fun SurroundingText.after(): String = text.substring(maxOf(selectionStart, selectionEnd).coerceIn(0, text.length))

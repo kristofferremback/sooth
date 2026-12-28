@@ -125,7 +125,7 @@ function Answered({ request, allowed }: Answer) {
   }
   return (
     <Screen
-      title={`Go back to your ${DEVICE_KINDS[request.kind]}`}
+      title={request.kind === "android" ? "Go back to the Sooth app" : `Go back to your ${DEVICE_KINDS[request.kind]}`}
       mark={
         <div className="inset">
           <Mark expression="written" size={88} />

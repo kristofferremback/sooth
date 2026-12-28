@@ -1,0 +1,325 @@
+import { join } from "node:path"
+
+const APP = "build.seer.sooth"
+const FIELDS = "build.seer.sooth.fields"
+const SERVICE = `${APP}/${APP}.BubbleService`
+const LISTENER = `${APP}/${APP}.TestListener`
+const PIN = "1234"
+const BUILT = join(import.meta.dir, "../android")
+
+/** What the debug build tells about itself. */
+export interface Inside {
+  state: "None" | "Rest" | "Recording" | "Waiting" | "Done" | "Noticing"
+  stuck: boolean
+  settled?: string
+  problem?: string
+  notice?: string
+  targets: Partial<Record<"stone" | "cross" | "tick", [number, number]>>
+  signedIn: boolean
+  /** What TalkBack was told to say since the app was started, if `switchBubble` was told to listen. */
+  said: string[]
+  unsent: number
+  recent: string[]
+}
+
+/** Something on the screen, and the middle of it. */
+interface Thing {
+  names: string[]
+  at: [number, number]
+}
+
+/** An emulator over adb. */
+export class Phone {
+  private constructor(private readonly serial: string) {}
+
+  /** Never a real phone, whose data [install] would clear. */
+  static async connect(serial = process.env.SOOTH_EMULATOR ?? "emulator-5584"): Promise<Phone> {
+    if (!serial.startsWith("emulator-")) throw new Error(`${serial} is not an emulator`)
+    const phone = new Phone(serial)
+    if ((await phone.adb("get-state")).trim() !== "device") throw new Error(`${serial} isn't ready`)
+    return phone
+  }
+
+  /** What Gradle built, as if it had never been there. The bubble is off, and nothing is allowed. */
+  async install(): Promise<void> {
+    await this.switchBubble(false)
+    // Not `pm clear`, after which Android may switch the service off a moment after it was switched on.
+    const installed = (await this.shell("pm list packages")).split("\n")
+    if (installed.includes(`package:${APP}`)) await this.adb("uninstall", APP)
+    for (const name of ["app", "fields"]) {
+      await this.adb("install", "-r", "-t", join(BUILT, `${name}/build/outputs/apk/debug/${name}-debug.apk`))
+    }
+  }
+
+  /** Everything that Sooth needs from Android. */
+  async allowAll(): Promise<void> {
+    for (const permission of ["RECORD_AUDIO", "POST_NOTIFICATIONS"]) {
+      await this.shell(`pm grant ${APP} android.permission.${permission}`)
+    }
+    await this.shell(`dumpsys deviceidle whitelist +${APP}`)
+    await this.switchBubble(true)
+  }
+
+  async adb(...args: string[]): Promise<string> {
+    const adb = join(process.env.ANDROID_HOME ?? "", "platform-tools/adb")
+    const running = Bun.spawn([adb, "-s", this.serial, ...args], { stderr: "pipe" })
+    const [output, errors, code] = await Promise.all([
+      new Response(running.stdout).text(),
+      new Response(running.stderr).text(),
+      running.exited,
+    ])
+    if (code !== 0) throw new Error(`adb ${args[0]} failed: ${errors || output}`)
+    return output
+  }
+
+  shell(command: string): Promise<string> {
+    return this.adb("shell", command)
+  }
+
+  /** The accessibility service, as the switch in Android's settings does it. */
+  async switchBubble(on: boolean, listen = false): Promise<void> {
+    const services = [on && SERVICE, listen && LISTENER].filter(Boolean).join(":")
+    await this.shell(`settings put secure enabled_accessibility_services ${services || '""'}`)
+    await this.shell(`settings put secure accessibility_enabled ${on ? 1 : 0}`)
+  }
+
+  tell(action: string, extras: Record<string, string> = {}): Promise<Inside> {
+    return this.ask(action, extras)
+  }
+
+  private async ask<Answer>(action: string, extras: Record<string, string> = {}): Promise<Answer> {
+    const words = Object.entries({ do: action, ...extras }).map(([key, value]) => `--es ${key} ${quote(value)}`)
+    const receiver = `${APP}/${APP}.TestReceiver`
+    const broadcast = `am broadcast --receiver-foreground -n ${receiver} -a ${APP}.TEST`
+    const output = await this.shell(`${broadcast} ${words.join(" ")}`)
+    const data = output.match(/data="(.*)"/s)?.[1]
+    if (!data) throw new Error(`No answer from the app: ${output}`)
+    return JSON.parse(data)
+  }
+
+  look(): Promise<Inside> {
+    return this.tell("nothing")
+  }
+
+  async until(check: (inside: Inside) => boolean, what: string, withinMs = 10_000): Promise<Inside> {
+    let last: unknown
+    for (const deadline = Date.now() + withinMs; Date.now() < deadline; await Bun.sleep(50)) {
+      const inside = await this.look()
+      if (check(inside)) return inside
+      last = inside
+    }
+    throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(last)}`)
+  }
+
+  async tap(target: "stone" | "cross" | "tick"): Promise<void> {
+    const at = (await this.look()).targets[target]
+    if (!at) throw new Error(`There is no ${target} to tap`)
+    await this.shell(`input tap ${at[0]} ${at[1]}`)
+  }
+
+  /** Another app that is still opening may cover it at first, for which `am start -W` waits forever. */
+  async openApp(): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+      await this.shell(`am start -n ${APP}/.MainActivity`)
+      await Bun.sleep(1_000)
+      if (await this.isInFront(APP)) return
+    }
+    throw new Error("The app didn't open")
+  }
+
+  goHome(): Promise<string> {
+    return this.shell("input keyevent KEYCODE_HOME")
+  }
+
+  private async isInFront(app: string): Promise<boolean> {
+    return (await this.shell("dumpsys activity activities | grep ResumedActivity || true")).includes(`${app}/`)
+  }
+
+  async untilInFront(app: string): Promise<void> {
+    for (const deadline = Date.now() + 30_000; Date.now() < deadline; await Bun.sleep(200)) {
+      if (await this.isInFront(app)) return
+    }
+    throw new Error(`${app} didn't open`)
+  }
+
+  /** Waits for something with this name on the screen. */
+  async see(name: string | RegExp, withinMs = 20_000): Promise<Thing & { name: string }> {
+    let last: Thing[] = []
+    for (const deadline = Date.now() + withinMs; Date.now() < deadline; await Bun.sleep(200)) {
+      last = await this.things()
+      for (const thing of last) {
+        const found = thing.names.find((one) => (typeof name === "string" ? one === name : name.test(one)))
+        if (found) return { ...thing, name: found }
+      }
+    }
+    throw new Error(`Timed out waiting for ${name}: ${JSON.stringify(last.flatMap(({ names }) => names))}`)
+  }
+
+  async press(name: string | RegExp): Promise<void> {
+    const { at } = await this.see(name)
+    await this.shell(`input tap ${at[0]} ${at[1]}`)
+  }
+
+  async scrollDown(): Promise<void> {
+    for (let i = 0; i < 3; i++) await this.shell("input swipe 500 1700 500 500 200")
+    await Bun.sleep(1_000)
+  }
+
+  /** The bubble sees everything that is on the screen. Without it uiautomator looks, which would switch it off. */
+  private async things(): Promise<Thing[]> {
+    const middle = ([left, top, right, bottom]: number[]): [number, number] => [
+      Math.round((left! + right!) / 2),
+      Math.round((top! + bottom!) / 2),
+    ]
+    const seen = await this.ask<{ text?: string; label?: string; at: number[] }[]>("tree")
+    if (seen.length) return seen.map(({ text, label, at }) => ({ names: [text ?? "", label ?? ""], at: middle(at) }))
+    const file = "/data/local/tmp/screen.xml"
+    const xml = await this.shell(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} || true`)
+    return Array.from(xml.matchAll(/<node [^>]*>/g), ([node]) => {
+      const attribute = (name: string) => unescape(node.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? "")
+      const at = attribute("bounds").match(/\d+/g)!.map(Number)
+      return { names: [attribute("text"), attribute("content-desc")], at: middle(at) }
+    })
+  }
+
+  /** What the microphone hears from the next take on. Null for the real one. */
+  async hear(audio: Uint8Array | null): Promise<void> {
+    if (!audio) return void (await this.shell(`run-as ${APP} rm -f files/microphone.pcm`))
+    const file = join(process.env.TMPDIR ?? "/tmp", `sooth-microphone-${process.pid}.pcm`)
+    await Bun.write(file, audio)
+    await this.adb("push", file, "/data/local/tmp/microphone.pcm")
+    await Bun.file(file).delete()
+    await this.shell(`cat /data/local/tmp/microphone.pcm | run-as ${APP} sh -c 'cat > files/microphone.pcm'`)
+  }
+
+  /** With a PIN, and the lock screen showing. */
+  async lock(): Promise<void> {
+    await this.shell(`locksettings set-pin ${PIN}`)
+    await this.shell("input keyevent KEYCODE_SLEEP")
+    await Bun.sleep(1_000)
+    await this.shell("input keyevent KEYCODE_WAKEUP")
+    await Bun.sleep(1_000)
+    if (!(await this.isLocked())) throw new Error("The phone isn't locked")
+  }
+
+  async unlock(): Promise<void> {
+    // The key to wake it does nothing while the screen is on its way to turning off.
+    for (let i = 0; i < 4 && (await this.isLocked()); i++) {
+      await this.shell("input keyevent KEYCODE_WAKEUP")
+      await this.shell("wm dismiss-keyguard")
+      await Bun.sleep(2_000)
+      await this.shell(`input text ${PIN}`)
+      await this.shell("input keyevent KEYCODE_ENTER")
+      await Bun.sleep(1_500)
+    }
+    if (await this.isLocked()) throw new Error("The phone didn't unlock")
+    await this.shell(`locksettings clear --old ${PIN}`)
+  }
+
+  async isLocked(): Promise<boolean> {
+    return /mDreamingLockscreen=true|KeyguardShowing=true/.test(await this.shell("dumpsys window"))
+  }
+
+  /** Android stops the process when it takes the permission away. */
+  async refuseNotifications(): Promise<void> {
+    await this.shell(`pm revoke ${APP} android.permission.POST_NOTIFICATIONS`)
+    await Bun.sleep(1_000)
+    await this.until(({ state }) => state === "Rest", "the bubble to come back", 90_000)
+  }
+
+  async allowNotifications(): Promise<void> {
+    await this.shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
+  }
+
+  /** An hour of the played microphone passes in seconds. */
+  async hurry(on: boolean): Promise<void> {
+    await this.shell(`run-as ${APP} ${on ? "touch" : "rm -f"} files/hurry`)
+  }
+
+  /** The switch in the quick settings. */
+  async microphoneAllowed(allowed: boolean): Promise<void> {
+    await this.shell(`cmd sensor_privacy ${allowed ? "disable" : "enable"} 0 microphone`)
+  }
+
+  /** Another app, with a field that has the focus and `text` in it. */
+  async openField(kind: "text" | "password" | "none", text = ""): Promise<void> {
+    await this.adb("logcat", "-c")
+    await this.shell(`am start -S -W -n ${FIELDS}/.FieldsActivity --es field ${kind} --es text ${quote(text)}`)
+    if (kind === "none") return
+    for (const deadline = Date.now() + 15_000; Date.now() < deadline; await Bun.sleep(100)) {
+      const input = await this.shell("dumpsys input_method")
+      if (/mInputShown=true/.test(input) && input.includes(`packageName=${FIELDS}`)) return void (await Bun.sleep(300))
+    }
+    throw new Error("The keyboard didn't open")
+  }
+
+  /** What the field holds since something was last typed there, or null when nothing was. */
+  async typed(): Promise<string | null> {
+    const lines = (await this.adb("logcat", "-d", "-v", "raw", "-s", "SoothFields")).trim().split("\n")
+    return lines.at(-1)!.match(/^\[(.*)\]$/)?.[1] ?? null
+  }
+
+  async pasted(): Promise<string | null> {
+    await this.openField("text")
+    await this.shell("input keyevent KEYCODE_PASTE")
+    await Bun.sleep(500)
+    return this.typed()
+  }
+
+  network(on: boolean): Promise<string> {
+    return this.shell(`cmd connectivity airplane-mode ${on ? "disable" : "enable"}`)
+  }
+
+  rotate(landscape: boolean): Promise<string> {
+    return this.shell(`cmd window user-rotation lock ${landscape ? 1 : 0}`)
+  }
+
+  /** As Android does it when it needs the memory. `am force-stop` would switch the service off for good. */
+  async kill(): Promise<void> {
+    const old = (await this.shell(`pidof ${APP}`)).trim()
+    await this.shell(`run-as ${APP} kill -9 ${old}`)
+    // A question that reaches it while it dies is never answered.
+    await this.shell(`while [ "$(pidof ${APP})" = ${old} ]; do sleep 0.1; done; sleep 0.5`)
+  }
+
+  async recordingService(): Promise<boolean> {
+    return (await this.shell(`dumpsys activity services ${APP}`)).includes("isForeground=true")
+  }
+
+  /** All that Android knows of this app's notifications. */
+  async notificationRecords(): Promise<string[]> {
+    const all = (await this.shell("dumpsys notification --noredact")).split("NotificationRecord(").slice(1)
+    return all.filter((one) => one.includes(`pkg=${APP} `))
+  }
+
+  /** Their titles. */
+  async notifications(): Promise<string[]> {
+    return (await this.notificationRecords()).flatMap((one) => one.match(/android\.title=String \((.*)\)/)?.[1] ?? [])
+  }
+
+  takeFiles(): Promise<string> {
+    return this.shell(`run-as ${APP} sh -c 'ls files/takes 2>/dev/null || true'`)
+  }
+
+  /** How much audio the takes that aren't saved yet have. */
+  async recordedBytes(): Promise<number> {
+    return Number(await this.shell(`run-as ${APP} sh -c 'cat files/takes/*/audio | wc -c'`))
+  }
+
+  /** The recordings that Android itself knows of, and that aren't silenced. */
+  async microphones(): Promise<number> {
+    const audio = await this.shell("dumpsys audio")
+    return audio.split("\n").filter((line) => line.includes(`pack:${APP}`) && line.includes("silenced:false")).length
+  }
+
+  /** Everything logged on the phone, but for what the tests themselves have logged there. */
+  async logs(): Promise<string> {
+    const lines = (await this.adb("logcat", "-d")).split("\n")
+    return lines.filter((line) => !/SoothFields|Broadcast completed/.test(line)).join("\n")
+  }
+}
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" }
+const unescape = (xml: string) => xml.replace(/&\w+;/g, (entity) => ENTITIES[entity] ?? entity)
+
+const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
