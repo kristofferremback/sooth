@@ -1,5 +1,8 @@
 export const SOURCE_URL = "https://github.com/kristofferremback/sooth"
 
+/** Of the newest release that is finished, by the file's name. */
+export const downloadUrl = (file: string) => `${SOURCE_URL}/releases/latest/download/${file}`
+
 export interface SourceVersion {
   short: string
   url: string

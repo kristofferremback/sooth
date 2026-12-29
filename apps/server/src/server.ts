@@ -8,6 +8,7 @@ import type { Config } from "./config"
 import { openDatabase, openLocalDatabase, type Store } from "./db"
 import { errorResponse, HttpError, notFound, securityHeaders } from "./http"
 import { Keys } from "./keys"
+import { createLatestVersion, LATEST_RELEASE_URL } from "./latest-version"
 import { consoleLog, describeError, type Log } from "./log"
 import { Recordings } from "./recordings"
 import { TakeSockets, type TakeSocketData } from "./take-socket"
@@ -37,6 +38,7 @@ export interface ServerDeps {
   providers?: ProviderOverrides
   openRouterUrl?: string
   google?: GoogleEndpoints
+  latestReleaseUrl?: string
 }
 
 export interface SoothServer {
@@ -47,6 +49,7 @@ export interface SoothServer {
 
 export async function createServer(config: Config, deps: ServerDeps = {}): Promise<SoothServer> {
   const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER_URL, google = GOOGLE_ENDPOINTS } = deps
+  const latestVersion = createLatestVersion(deps.latestReleaseUrl ?? LATEST_RELEASE_URL, log)
   const timing = { ...DEFAULT_TIMING, ...deps.timing }
   const { baseUrl } = config
   const blobs = createBlobs(config.blobs)
@@ -106,6 +109,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       recordings,
       pieces,
       usage,
+      latestVersion,
       timing,
       log,
       signedOut: (userId, deviceId) => live.signedOut(userId, deviceId),

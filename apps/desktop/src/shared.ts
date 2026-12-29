@@ -75,6 +75,8 @@ export interface Prefs {
   alwaysShown: boolean
   /** On which display the stone is, and where on it, both ways from 0 to 1. Null until someone has moved it. */
   place: { display: number; x: number; y: number } | null
+  /** The newest version that a notification was about. */
+  toldVersion: string | null
 }
 
 export interface SignedIn {
@@ -87,6 +89,8 @@ export interface SignedIn {
 export interface DesktopState {
   platform: "mac" | "linux"
   version: string
+  /** One that is newer than that. */
+  newVersion: string | null
   server: string
   account: SignedIn | null
   /** Someone is letting this computer in. */

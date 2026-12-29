@@ -32,7 +32,7 @@ export class Computer {
   server!: TestServer
   stone!: Page
 
-  static async start(): Promise<Computer> {
+  static async start(latestVersion: string | null = null): Promise<Computer> {
     const computer = new Computer()
     // Before the server is made, which goes when this has.
     onTestFinished(async () => {
@@ -42,6 +42,7 @@ export class Computer {
       expect(computer.problems).toEqual([])
     })
     computer.server = new TestServer()
+    computer.server.releases.latest = latestVersion
     // Opus isn't exact, so the words can't be told from the sound.
     computer.server.provider.hears = 1
     computer.server.openRouter.answer = () => completion("Zebra1.")
@@ -122,8 +123,13 @@ export class Computer {
   /** The link that the app opens in the browser. */
   private async openedLink(): Promise<URL> {
     const { url } = await until(async () => (await this.state()).linking, "a code")
-    if (isLinux) await until(() => existsSync(this.opened) && readFileSync(this.opened, "utf8") === url, "the link")
+    await this.opensInBrowser(url)
     return new URL(url)
+  }
+
+  /** On a Mac nothing tells. */
+  async opensInBrowser(url: string): Promise<void> {
+    if (isLinux) await until(() => existsSync(this.opened) && readFileSync(this.opened, "utf8") === url, url)
   }
 
   /** Someone signs in, and says yes in a browser that has the key. */

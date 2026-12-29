@@ -3,10 +3,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses"
 import { packager } from "@electron/packager"
-import { version } from "./package.json"
 
 const DIST = join(import.meta.dir, "dist")
 const OUT = join(import.meta.dir, "out")
+const { version } = await Bun.file(join(DIST, "package.json")).json()
 const isMac = process.platform === "darwin"
 
 /** The app with Electron, from what build.ts made. */

@@ -8,6 +8,7 @@ import {
   newPayloadSchema,
   newPieceSchema,
   PIECE_ID,
+  type LatestVersion,
   type Me,
 } from "@sooth/protocol"
 import { z } from "zod"
@@ -63,6 +64,7 @@ export function createApiRoutes(deps: {
   recordings: Recordings
   pieces: Pieces
   usage: Usage
+  latestVersion(): Promise<string | null>
   /** A device that was signed out must not hear any more. It is null for a browser. */
   signedOut(userId: string, deviceId: string | null): void
   /** Nothing of a deleted account may go on. */
@@ -122,6 +124,9 @@ export function createApiRoutes(deps: {
         }
         return noContent()
       }),
+    },
+    "/api/latest-version": {
+      GET: async () => Response.json({ version: await deps.latestVersion() } satisfies LatestVersion),
     },
     "/api/logout": {
       POST: browser((_req, user) => {

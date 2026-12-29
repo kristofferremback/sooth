@@ -63,6 +63,9 @@ export function Welcome({ expired }: { expired: boolean }) {
         Your recordings are locked. Only your own key opens them. <Link href="/transparency">See who can see what</Link>
       </p>
       <p className="inset quiet">
+        <Link href="/download">Get the app</Link>
+      </p>
+      <p className="inset quiet">
         <Link href="/privacy">Privacy policy</Link>
       </p>
     </Screen>

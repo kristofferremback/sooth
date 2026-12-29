@@ -190,6 +190,23 @@ class FakeGoogle {
   }
 }
 
+/** The page of the newest release, which sends whoever opens it to that release's own. */
+class FakeReleases {
+  latest: string | null = null
+  asked = 0
+  private readonly server = Bun.serve({
+    port: 0,
+    fetch: () => {
+      this.asked++
+      return Response.redirect(this.latest ? `/releases/tag/v${this.latest}` : "/releases")
+    },
+  })
+  readonly url = `http://localhost:${this.server.port}/releases/latest`
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
 export interface TestUser {
   id: string
   cookie: string
@@ -214,6 +231,7 @@ export class TestServer {
   readonly openRouter = new FakeOpenRouter()
   readonly logs: { event: string; fields?: LogFields }[] = []
   readonly google = new FakeGoogle()
+  readonly releases = new FakeReleases()
   readonly tokens: string[] = []
   private readonly port = freePort()
   readonly baseUrl = `http://localhost:${this.port}`
@@ -233,6 +251,7 @@ export class TestServer {
     this.provider.stop()
     this.openRouter.stop()
     this.google.stop()
+    this.releases.stop()
     rmSync(this.dir, { recursive: true, force: true })
   }
 
@@ -251,6 +270,7 @@ export class TestServer {
       log: (event, fields) => this.logs.push({ event, fields }),
       openRouterUrl: this.openRouter.url,
       google: this.google.endpoints,
+      latestReleaseUrl: this.releases.url,
       ...this.deps,
       providers: { deepgram: { url: this.provider.url, maxSpeed: 1000, ...this.deps.providers?.deepgram } },
       timing: { ...FAST, ...this.deps.timing },

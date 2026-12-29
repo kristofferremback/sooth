@@ -19,6 +19,7 @@ import { Helper } from "./helper"
 import { opensAtLogin, setOpensAtLogin, startedQuietly } from "./login-item"
 import { log } from "./log"
 import { MainWindow } from "./main-window"
+import { watchForNewVersion } from "./new-version"
 import { guardPages, PAGES, registerScheme, servePages } from "./pages"
 import { PrefsFile } from "./prefs"
 import { Press } from "./press"
@@ -60,12 +61,14 @@ function start(): void {
     })
   })
 
+  let newVersion: string | null = null
   let typing = false
   let capturing = false
   const microphone = () => (isMac ? systemPreferences.getMediaAccessStatus("microphone") : "granted")
   const state = (): DesktopState => ({
     platform: isMac ? "mac" : "linux",
     version: app.getVersion(),
+    newVersion,
     server: SERVER,
     account: account.signedIn,
     linking: account.linking,
@@ -97,6 +100,7 @@ function start(): void {
     helper.capture(on)
     changed()
   }
+  const openWeb = (path: string) => void shell.openExternal(new URL(path, SERVER).href)
   const main = new MainWindow(
     {
       state: async () => state(),
@@ -114,7 +118,7 @@ function start(): void {
         setOpensAtLogin(on)
         changed()
       },
-      openWeb: (path) => void shell.openExternal(new URL(path, SERVER).href),
+      openWeb,
     },
     // Someone may come back from the system's settings.
     changed,
@@ -129,6 +133,13 @@ function start(): void {
 
   /** Nothing else keeps them, and a click on one that is gone does nothing. */
   const notifications = new Set<Notification>()
+  const notify = (title: string, body: string, clicked: () => void) => {
+    const notification = new Notification({ title, body })
+    notifications.add(notification)
+    notification.on("click", clicked)
+    notification.on("close", () => notifications.delete(notification))
+    notification.show()
+  }
   const dictation: Dictation = new Dictation({
     show: (view) => stone.show(view),
     microphone: (take) => page.send("microphone", take),
@@ -139,13 +150,7 @@ function start(): void {
     read: (withTexts, withinMs) => helper.read(withTexts, withinMs),
     paste: (text) => helper.paste(text),
     copy: (text) => clipboard.writeText(text),
-    notify(text) {
-      const notification = new Notification({ title: "Your text is ready", body: "Click to copy it." })
-      notifications.add(notification)
-      notification.on("click", () => clipboard.writeText(text))
-      notification.on("close", () => notifications.delete(notification))
-      notification.show()
-    },
+    notify: (text) => notify("Your text is ready", "Click to copy it.", () => clipboard.writeText(text)),
     openWindow: (path) => main.open(path),
   })
   const press = new Press(dictation)
@@ -194,15 +199,27 @@ function start(): void {
   const icon = join(app.getAppPath(), isMac ? "trayTemplate.png" : "tray.png")
   const tray = new Tray(icon)
   tray.setToolTip("Sooth")
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: "Takes", click: () => main.open("/") },
-      { label: "Words", click: () => main.open("/words") },
-      { label: "Settings", click: () => main.open("/settings") },
-      { type: "separator" },
-      { label: "Quit Sooth", click: () => app.quit() },
-    ]),
-  )
+  const download = () => openWeb("/download")
+  const showMenu = () =>
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        ...(newVersion ? [{ label: `Get Sooth ${newVersion}`, click: download }] : []),
+        { label: "Takes", click: () => main.open("/") },
+        { label: "Words", click: () => main.open("/words") },
+        { label: "Settings", click: () => main.open("/settings") },
+        { type: "separator" },
+        { label: "Quit Sooth", click: () => app.quit() },
+      ]),
+    )
+  showMenu()
+  watchForNewVersion(SERVER, app.getVersion(), (version) => {
+    newVersion = version
+    showMenu()
+    changed()
+    if (prefs.get().toldVersion === version) return
+    prefs.set({ toldVersion: version })
+    notify(`Sooth ${version} is out`, "Click to get it.", download)
+  })
   // Without it the usual keys, such as the one for pasting, do nothing in the window.
   const view = { label: "View", submenu: (["resetZoom", "zoomIn", "zoomOut"] as const).map((role) => ({ role })) }
   Menu.setApplicationMenu(

@@ -135,9 +135,9 @@ bun run package     # after bun run build: out/ gets the app, and on Linux a .de
 also needs `xvfb`, `xfwm4` and `xdotool`, and `node node_modules/electron/install.js` in `apps/desktop` once. On a Mac
 it needs a packaged app that is allowed to use the microphone and to control the computer: see the workflow for how.
 
-The workflow "Signed desktop app" makes `sooth.dmg` and `sooth.deb`. The Mac app is signed with a certificate of our own
-and Apple hasn't checked it, so macOS refuses to open it the first time. Allow it under System Settings, Privacy &
-Security, with Open Anyway.
+The workflow "Signed desktop app", which every release runs, makes `sooth.dmg` and `sooth.deb`. The Mac app is signed
+with a certificate of our own and Apple hasn't checked it, so macOS refuses to open it the first time. Allow it under
+System Settings, Privacy & Security, with Open Anyway.
 
 ## Android
 
@@ -177,6 +177,15 @@ app anew each time, and need a build for the server they start:
 ./gradlew assembleDebug -PsoothServer=http://10.0.2.2:47810
 bun run --cwd ../ test:device
 ```
+
+## Releases
+
+Publish a release on GitHub with a new tag such as `v1.2.3` on `main`. The workflow "Release" builds and signs the apps
+with that version and attaches them. Until then it marks the release as a pre-release, so that sooth.seer.build/download
+keeps offering the one before. If something fails, run the failed jobs again within a day, or all of them later.
+
+The desktop app asks its server a few times a day whether there is a newer version, and says so once. Google Play gets
+its `sooth.aab` by hand.
 
 ## Deployment
 

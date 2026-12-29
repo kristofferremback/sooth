@@ -38,8 +38,8 @@ class Visitor {
     page.on("request", (request) => this.sent.push(`${request.url()} ${request.postData() ?? ""}`))
   }
 
-  static async open(server: TestServer): Promise<Visitor> {
-    const context = await browser.newContext({ baseURL: server.baseUrl })
+  static async open(server: TestServer, userAgent?: string): Promise<Visitor> {
+    const context = await browser.newContext({ baseURL: server.baseUrl, userAgent })
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     context.setDefaultTimeout(WAIT_MS)
     return new Visitor(server, context, await context.newPage())
@@ -854,4 +854,30 @@ test("should tell anyone who can see what, before they sign in", async () => {
   await visitor.notNow()
   await visitor.see("Nothing was used this month.")
   await visitor.finish()
+}, 20_000)
+
+test("should offer the app for the computer that someone is on first, before they sign in", async () => {
+  const server = startServer()
+  const files = "https://github.com/kristofferremback/sooth/releases/latest/download"
+  for (const [system, name, file] of [
+    ["Macintosh; Intel Mac OS X 10_15_7", "Mac", "sooth.dmg"],
+    ["X11; Linux x86_64", "Linux", "sooth.deb"],
+    ["Linux; Android 17", "Android", null],
+  ] as const) {
+    const visitor = await Visitor.open(server, `Mozilla/5.0 (${system}) AppleWebKit/537.36 Chrome/150.0.0.0`)
+    const { page } = visitor
+    await page.goto("/")
+    await page.getByRole("link", { name: "Get the app" }).click()
+    await visitor.heading("Get Sooth")
+    expect((await page.reload())!.status()).toBe(200)
+    await page.getByRole("heading", { level: 2 }).first().waitFor()
+    expect(await page.getByRole("heading", { level: 2 }).first().innerText()).toBe(name)
+    expect(await page.getByRole("link", { name: /^Download for/ }).count()).toBe(2)
+    if (file) {
+      const button = page.getByRole("link", { name: `Download for ${name}` })
+      expect(await button.getAttribute("href")).toBe(`${files}/${file}`)
+      expect(await button.getAttribute("class")).toBe("primary")
+    }
+    await visitor.finish()
+  }
 }, 20_000)

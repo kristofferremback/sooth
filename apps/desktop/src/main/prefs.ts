@@ -18,6 +18,7 @@ const schema = z.object({
   size: z.enum(["minimal", "small", "full"]).default("small"),
   alwaysShown: z.boolean().default(true),
   place: z.object({ display: z.number(), x: z.number(), y: z.number() }).nullable().default(null),
+  toldVersion: z.string().nullable().default(null),
 })
 
 /** How the app is set up on this computer. The account's settings are elsewhere, as every device shares them. */

@@ -48,7 +48,8 @@ async function build(): Promise<void> {
     cp(join(import.meta.dir, "../web/src/public"), PAGES, { recursive: true }),
     cp(join(import.meta.dir, "assets"), DIST, { recursive: true }),
   ])
-  const { productName, version } = await Bun.file(join(import.meta.dir, "package.json")).json()
+  const { productName, version: unreleased } = await Bun.file(join(import.meta.dir, "package.json")).json()
+  const version = process.env.VERSION || unreleased
   await Bun.write(join(DIST, "package.json"), JSON.stringify({ name: "sooth", productName, version, main: "main.js" }))
   await buildHelper()
 }

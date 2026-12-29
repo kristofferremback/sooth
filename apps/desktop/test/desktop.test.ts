@@ -193,6 +193,16 @@ test("should not quit before the server has what someone said", async () => {
   await computer.open()
 })
 
+test("should tell about a new version, and open the page that has it", async () => {
+  const computer = await Computer.start("99.0.0")
+  const window = await computer.window()
+  await window.see("Sooth 99.0.0 is out")
+  await shoot("new-version")
+  await window.press("Get the new version")
+  await computer.opensInBrowser(`${computer.server.baseUrl}/download`)
+  expect((await computer.state()).prefs.toldVersion).toBe("99.0.0")
+})
+
 test("should ask for the key when the browser didn’t have it, and forget everything on signing out", async () => {
   const computer = await Computer.start()
   const user = await computer.server.createUser()
