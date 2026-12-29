@@ -8,7 +8,7 @@ import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
 import { canUsePasskeys } from "./passkey"
-import { MakeKey, OfferPasskey, Unlock } from "./recovery-key"
+import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
 import { Takes } from "./takes"
@@ -25,7 +25,7 @@ const PAGES = [
   ["/settings", "Settings"],
 ] as const
 
-const OTHER_PAGES = ["/device", "/usage", "/delete-account"]
+const OTHER_PAGES = ["/device", "/usage", "/delete-account", "/recovery-key"]
 
 type State =
   | { kind: "loading" }
@@ -166,6 +166,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (pathname === "/usage") return <UsageScreen />
   if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
   if (!key) return <Unlock publicKey={me.publicKey} />
+  if (pathname === "/recovery-key") return <SaveKeyAgain />
   if (live) {
     if (pathname === "/settings") return <SettingsScreen live={live} />
     if (pathname === "/words") return <Words settings={live.settings} />

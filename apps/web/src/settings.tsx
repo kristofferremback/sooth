@@ -49,6 +49,14 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
           </Link>
         </Section>
       )}
+      {live && (
+        <Section title="Recovery key">
+          <p className="quiet">Opens your takes, words and settings anywhere. A password manager can keep it for you.</p>
+          <Link className="tool" href="/recovery-key">
+            Save your key
+          </Link>
+        </Section>
+      )}
       <Devices />
       <Passkeys />
       {me.owner && <Invites />}

@@ -32,6 +32,7 @@ You rarely have to type the recovery key:
   Allow, and the server passes that on without being able to open it. The short code alone isn't enough for this.
 - A passkey can lock a copy of the recovery key, which the server keeps. Only the passkey opens it. Your browser, phone
   or password manager holds the passkey, and has to support its PRF extension.
+- A password manager can save the recovery key as your password for Sooth, and fill it in when a browser asks for it.
 
 Removing a device stops it from getting anything new. It keeps the key and what it already has.
 

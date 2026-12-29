@@ -406,6 +406,12 @@ input[type="radio"] {
   width: 11em;
 }
 
+.secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
 /* The button is on the field's row, whatever the label and the problem take. */
 .add {
   display: grid;
@@ -510,6 +516,11 @@ p.key + .tools {
 
 .tools + .primary {
   margin-top: 20px;
+}
+
+.inset > .primary + .tool {
+  display: block;
+  margin: 8px 0 0 calc(-1 * var(--tool-inset));
 }
 
 .inset > p + .primary,

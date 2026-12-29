@@ -64,10 +64,10 @@ class Visitor {
   }
 
   /** Lets passkeys work without anyone there. */
-  async addAuthenticator(): Promise<void> {
+  async addAuthenticator({ isUserVerified = true, hasPrf = true } = {}): Promise<void> {
     const cdp = await this.context.newCDPSession(this.page)
     await cdp.send("WebAuthn.enable")
-    const abilities = { hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true }
+    const abilities = { hasResidentKey: true, hasUserVerification: true, isUserVerified, hasPrf }
     await cdp.send("WebAuthn.addVirtualAuthenticator", {
       options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", ...abilities },
     })
@@ -209,6 +209,64 @@ test("should make a key, keep it out of reach and open the first take when someo
   await visitor.finish()
 }, 20_000)
 
+test("should let a password manager save the key and fill it in", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  await visitor.signIn()
+  const key = await visitor.readKey()
+  const username = page.locator("form input[autocomplete=username]")
+
+  await visitor.button("Save in your password manager").click()
+  const saving = page.locator("form input[type=password][autocomplete=new-password]")
+  await visitor.button("Save").click()
+  await visitor.heading("Check that you saved it")
+  expect(await saving.count()).toBe(0)
+  const filling = page.locator("form input[type=password][autocomplete=current-password]")
+  expect(await filling.inputValue()).toBe("")
+  // Four characters would do on the other way, but a password manager could take them for the new key.
+  await filling.fill(key.slice(-4))
+  await visitor.button("Continue").click()
+  await visitor.see("That isn’t your key.")
+  expect(await username.inputValue()).toBe(OWNER)
+  await filling.fill(key)
+  await visitor.button("Continue").click()
+  await visitor.notNow()
+
+  await page.getByRole("link", { name: "Settings" }).click()
+  await page.getByRole("link", { name: "Save your key" }).click()
+  expect(await visitor.readKey()).toBe(key)
+  await visitor.button("Save in your password manager").click()
+  await page.waitForFunction((key) => document.querySelector<HTMLInputElement>("[type=password]")?.value === key, key)
+  // Firefox doesn't offer to save a value that is the field's default as well.
+  expect(await saving.evaluate((field: HTMLInputElement) => field.defaultValue)).toBe("")
+  expect(await username.inputValue()).toBe(OWNER)
+  await visitor.button("Save").click()
+  await filling.fill(key)
+  await visitor.button("Show").click()
+  expect(await page.getByLabel("Recovery key").getAttribute("type")).toBe("text")
+  await visitor.button("Continue").click()
+  await visitor.heading("Settings")
+  for (const text of visitor.sent) expect(text).not.toContain(key.slice(0, 9))
+  await visitor.finish()
+}, 20_000)
+
+test.each([
+  ["it is cancelled", { isUserVerified: false }, "The passkey wasn’t set up."],
+  ["it can’t lock the key", { hasPrf: false }, "This passkey can’t lock anything"],
+])("should say so when no passkey comes of it because %s", async (_why, abilities, message) => {
+  const visitor = await Visitor.open(startServer())
+  await visitor.addAuthenticator(abilities)
+  await visitor.signIn()
+  await visitor.saveKey()
+  await visitor.button("Create a passkey").click()
+  await visitor.see(message)
+  await visitor.see("save your recovery key in your password manager instead")
+  await visitor.notNow()
+  await visitor.heading("Your takes will show up here")
+  await visitor.finish()
+}, 20_000)
+
 test("should open takes in another browser with the right key only", async () => {
   const server = startServer()
   const first = await Visitor.open(server)
@@ -250,8 +308,16 @@ test("should send someone to the existing key when another window made one first
   const late = await Visitor.open(server)
   await late.signIn()
   const unused = await late.readKey()
+  const storing = await Visitor.open(server)
+  await storing.signIn()
+  await storing.readKey()
   const first = await Visitor.open(server)
   const key = await first.setUp()
+
+  await storing.button("Save in your password manager").click()
+  await storing.see("A key was already made for this account")
+  expect(await storing.page.locator("[type=password]").inputValue()).toBe("")
+  await storing.finish()
 
   await late.button("I’ve saved it").click()
   await late.page.getByLabel(/last four characters/i).fill(unused.slice(-4))
