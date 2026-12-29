@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite"
 import type { ServerWebSocket } from "bun"
 import {
   clientMessageSchema,
@@ -10,6 +9,7 @@ import {
   type TakeErrorCode,
 } from "@sooth/protocol"
 import { TakeCleanup, type CleanupService } from "./cleanup"
+import type { Store } from "./db"
 import { describeError, type Log } from "./log"
 import type { Recordings } from "./recordings"
 import { Take, type TakeClient } from "./take"
@@ -34,7 +34,7 @@ export interface TakeSocketData {
 type Socket = ServerWebSocket<TakeSocketData>
 
 export interface TakeSocketDeps {
-  db: Database
+  store: Store
   recordings: Recordings
   findUpstream: FindUpstream
   cleanupService: Omit<CleanupService, "meter" | "allowed">
@@ -127,8 +127,8 @@ export class TakeSockets {
   }
 
   private create(ws: Socket, message: StartMessage, onGone: () => void): Take | null {
-    const { db, recordings, findUpstream, cleanupService, usage, timing, log } = this.deps
-    const user = findUser(db, ws.data.userId)!
+    const { store, recordings, findUpstream, cleanupService, usage, timing, log } = this.deps
+    const user = findUser(store, ws.data.userId)!
     const settings = { ...DEFAULT_SETTINGS, ...message.settings }
     if (message.save && !user.publicKey) {
       refuse(ws, "no_public_key", "Sign in on the web once to create your recovery key")

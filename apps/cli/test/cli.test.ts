@@ -1,10 +1,9 @@
-import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRecoveryKey, identityFromRecoveryKey, sealForLink, toBase64 } from "@sooth/crypto"
-import { readLinkKey } from "@sooth/protocol"
+import { DEFAULT_SETTINGS, readLinkKey } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
 import { completion, joinAudio, OWNER, PAUSE, range, said, speak, TestServer } from "../../server/test/harness"
 
@@ -319,9 +318,9 @@ test("should go on past a recording that can't be opened when listing and search
   for (const word of [1, 2, 3]) {
     ids.push((await machine.json<{ id: string }>("transcribe", machine.writeWav(speak(word)))).id)
   }
-  const db = new Database(join(machine.server.dir, "sooth.db"))
-  db.query("UPDATE recordings SET payload = ? WHERE id = ?").run(new Uint8Array(80), ids[1]!)
-  db.close()
+  const { transcriptionModel, cleanupModel, cleanupLevel } = DEFAULT_SETTINGS
+  const broken = { payload: "A".repeat(80), transcriptionModel, cleanupModel, cleanupLevel }
+  await machine.server.request("PUT", `/api/recordings/${ids[1]}/payload`, machine.cookie, broken)
 
   const list = await machine.run("list")
   expect(list).toMatchObject({ code: 0, stderr: "" })

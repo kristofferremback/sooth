@@ -1,11 +1,22 @@
 import { Database } from "bun:sqlite"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
+import { toBase64 } from "@sooth/crypto"
+import type { Keys } from "./keys"
 
-export const DATABASE_FILE = "sooth.db"
+export interface Store {
+  /** Backed up, so what is personal in it is locked with `keys`. */
+  db: Database
+  /** Never leaves this machine, and may be gone when the server starts. */
+  local: Database
+  keys: Keys
+}
+
+const DATABASE_FILE = "sooth.db"
+const LOCAL_FILE = "local.db"
 
 /** Applied in order; `user_version` is how many have run. Never edit one that has shipped. */
-const MIGRATIONS = [
+const MIGRATIONS: (string | ((db: Database, keys: Keys) => void))[] = [
   `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -136,10 +147,139 @@ const MIGRATIONS = [
   CREATE INDEX usage_by_user ON usage(user_id, created_at);
   CREATE TABLE abandoned_blobs (key TEXT PRIMARY KEY) STRICT;
   `,
+  lockEverything,
 ]
 
-export function openDatabase(dataDir: string): Database {
+/** From here on `email`, `name`, `locked_key` and `content` are locked by the server. See keys.ts. */
+function lockEverything(db: Database, keys: Keys): void {
+  db.run(`
+    DROP TABLE device_requests;
+    DELETE FROM devices WHERE revoked_at IS NOT NULL;
+    ALTER TABLE devices DROP COLUMN revoked_at;
+    DELETE FROM invites WHERE accepted_at IS NOT NULL;
+    ALTER TABLE invites DROP COLUMN accepted_at;
+    DROP INDEX invites_by_email;
+    CREATE TABLE locked_recordings (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      -- The first number it had, which gives the order they were made in.
+      place INTEGER NOT NULL,
+      number INTEGER NOT NULL,
+      audio_key TEXT NOT NULL,
+      content BLOB NOT NULL,
+      PRIMARY KEY (user_id, id)
+    ) STRICT;
+  `)
+  const rows = <Row>(table: string) => db.query<Row, []>(`SELECT * FROM ${table}`).all()
+  for (const { id, email } of rows<{ id: string; email: string }>("users")) {
+    keys.create(id)
+    db.query("UPDATE users SET email = ? WHERE id = ?").run(keys.lockText(id, email), id)
+  }
+  for (const { token, created_by, email } of rows<{ token: string; created_by: string; email: string }>("invites")) {
+    const keyId = `${created_by}/${token}`
+    keys.create(keyId)
+    db.query("UPDATE invites SET email = ? WHERE token = ?").run(keys.lockText(keyId, email), token)
+  }
+  for (const { id, user_id, name } of rows<{ id: string; user_id: string; name: string }>("devices")) {
+    db.query("UPDATE devices SET name = ? WHERE id = ?").run(keys.lockText(user_id, name), id)
+  }
+  type Passkey = { id: string; user_id: string; name: string; locked_key: Uint8Array }
+  for (const { id, user_id, name, locked_key } of rows<Passkey>("passkeys")) {
+    db.query("UPDATE passkeys SET name = ?, locked_key = ? WHERE id = ?").run(
+      keys.lockText(user_id, name),
+      keys.lock(user_id, locked_key),
+      id,
+    )
+  }
+  type Piece = { user_id: string; id: string; content: Uint8Array }
+  for (const { user_id, id, content } of rows<Piece>("pieces WHERE content IS NOT NULL")) {
+    db.query("UPDATE pieces SET content = ? WHERE user_id = ? AND id = ?").run(keys.lock(user_id, content), user_id, id)
+  }
+  type Recording = {
+    user_id: string
+    id: string
+    created_at: number
+    duration_ms: number
+    transcription_model: string
+    cleanup_model: string
+    cleanup_level: string
+    audio_key: string
+    audio_bytes: number
+    payload: Uint8Array
+    number: number
+  }
+  const places = new Map<string, number>()
+  for (const row of rows<Recording>("recordings ORDER BY created_at, id")) {
+    const keyId = `${row.user_id}/${row.id}`
+    keys.create(keyId)
+    const place = (places.get(row.user_id) ?? 0) + 1
+    places.set(row.user_id, place)
+    const content = {
+      createdAt: row.created_at,
+      durationMs: row.duration_ms,
+      transcriptionModel: row.transcription_model,
+      cleanupModel: row.cleanup_model,
+      cleanupLevel: row.cleanup_level,
+      audioBytes: row.audio_bytes,
+      payload: toBase64(row.payload),
+    }
+    db.query(
+      "INSERT INTO locked_recordings (user_id, id, place, number, audio_key, content) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(row.user_id, row.id, place, row.number, row.audio_key, keys.lock(keyId, Buffer.from(JSON.stringify(content))))
+  }
+  db.run(`
+    DROP TABLE recordings;
+    ALTER TABLE locked_recordings RENAME TO recordings;
+    CREATE UNIQUE INDEX recordings_by_place ON recordings(user_id, place);
+    CREATE UNIQUE INDEX recordings_by_number ON recordings(user_id, number);
+  `)
+}
+
+/** What was deleted after the backup that this database came from, or just before the server crashed. */
+function deleteWithoutKeys(db: Database, keys: Keys): void {
+  db.transaction(() => {
+    for (const { id } of db.query<{ id: string }, []>("SELECT id FROM users").all()) {
+      if (keys.has(id)) continue
+      db.query("INSERT OR IGNORE INTO abandoned_blobs (key) SELECT audio_key FROM recordings WHERE user_id = ?").run(id)
+      db.query("DELETE FROM users WHERE id = ?").run(id)
+    }
+    for (const { user_id, id } of db
+      .query<{ user_id: string; id: string }, []>("SELECT user_id, id FROM recordings")
+      .all()) {
+      if (!keys.has(`${user_id}/${id}`))
+        db.query("DELETE FROM recordings WHERE user_id = ? AND id = ?").run(user_id, id)
+    }
+    for (const { created_by, token } of db
+      .query<{ created_by: string; token: string }, []>("SELECT * FROM invites")
+      .all()) {
+      if (!keys.has(`${created_by}/${token}`)) db.query("DELETE FROM invites WHERE token = ?").run(token)
+    }
+  })()
+}
+
+/** What only this machine has: the keys, and requests to connect a device, which nobody misses when they are gone. */
+export function openLocalDatabase(dataDir: string): Database {
   mkdirSync(dataDir, { recursive: true })
+  const local = new Database(join(dataDir, LOCAL_FILE), { strict: true })
+  // A log would keep destroyed keys for a while.
+  local.run("PRAGMA journal_mode = DELETE")
+  local.run("PRAGMA secure_delete = ON")
+  local.run(`
+    CREATE TABLE IF NOT EXISTS device_requests (
+      device_code_hash TEXT PRIMARY KEY,
+      user_code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+      user_id TEXT,
+      expires_at INTEGER NOT NULL,
+      sealed_key BLOB
+    ) STRICT
+  `)
+  return local
+}
+
+export function openDatabase(dataDir: string, keys: Keys): Database {
   const db = new Database(join(dataDir, DATABASE_FILE), { strict: true })
   db.run("PRAGMA busy_timeout = 5000")
   db.run("PRAGMA journal_mode = WAL")
@@ -151,9 +291,20 @@ export function openDatabase(dataDir: string): Database {
   if (version > MIGRATIONS.length) throw new Error(`Database is at version ${version}, newer than this server`)
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.transaction(() => {
-      db.run(MIGRATIONS[i]!)
+      const migration = MIGRATIONS[i]!
+      if (typeof migration === "string") db.run(migration)
+      else migration(db, keys)
       db.run(`PRAGMA user_version = ${i + 1}`)
     })()
   }
+  const accounts = db.query<{ id: string }, []>("SELECT id FROM users").all()
+  if (accounts.length && !accounts.some(({ id }) => keys.has(id))) {
+    // Going on would delete them all.
+    throw new Error(
+      `None of the accounts in ${DATABASE_FILE} has a key. To look for copies in the bucket again, remove ${LOCAL_FILE}. ` +
+        `If every account was deleted after this backup was made, remove ${DATABASE_FILE} instead.`,
+    )
+  }
+  deleteWithoutKeys(db, keys)
   return db
 }

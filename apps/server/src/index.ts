@@ -23,7 +23,7 @@ async function loadWeb() {
   return serveWeb((path) => (path.includes(".") ? files : (files = files.then(build, build))))
 }
 
-const server = createServer(loadConfig(), { web: await loadWeb() })
+const server = await createServer(loadConfig(), { web: await loadWeb() })
 let stopping = false
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, async () => {

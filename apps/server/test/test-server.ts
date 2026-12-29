@@ -202,6 +202,7 @@ const FAST: Partial<Timing> = {
   reopenDelaysMs: [5, 5, 5],
   speculateMs: 20,
   saveRetryDelaysMs: [5, 5],
+  keyRetryMs: 20,
   flushWaitMs: 500,
   devicePollMs: 20,
 }
@@ -216,7 +217,8 @@ export class TestServer {
   readonly tokens: string[] = []
   private readonly port = freePort()
   readonly baseUrl = `http://localhost:${this.port}`
-  private server: SoothServer
+  /** Every request waits for it. */
+  private server: Promise<SoothServer>
 
   constructor(
     private readonly deps: ServerDeps = {},
@@ -227,14 +229,14 @@ export class TestServer {
 
   /** Stops everything and removes the data. */
   async close(): Promise<void> {
-    await this.server.stop()
+    await (await this.server).stop()
     this.provider.stop()
     this.openRouter.stop()
     this.google.stop()
     rmSync(this.dir, { recursive: true, force: true })
   }
 
-  private boot(): SoothServer {
+  private boot(): Promise<SoothServer> {
     const config = parseConfig({
       ...SECRETS,
       BASE_URL: this.baseUrl,
@@ -257,12 +259,18 @@ export class TestServer {
 
   /** Same database and blobs, nothing in memory. */
   async restart(): Promise<void> {
-    await this.server.stop()
-    this.server = this.boot()
+    await this.stop()
+    await this.start()
   }
 
-  stop(): Promise<void> {
-    return this.server.stop()
+  async stop(): Promise<void> {
+    await (await this.server).stop()
+  }
+
+  /** After `stop`, with what is in its folder by then. */
+  async start(): Promise<void> {
+    this.server = this.boot()
+    await this.server
   }
 
   blobs(): string[] {
@@ -270,13 +278,14 @@ export class TestServer {
     return (readdirSync(this.blobDir, { recursive: true }) as string[]).filter((path) => path.endsWith(".sealed"))
   }
 
-  request(
+  async request(
     method: string,
     path: string,
     credentials: string | null,
     body?: object,
     extraHeaders: Record<string, string> = {},
   ): Promise<Response> {
+    await this.server
     const headers = new Headers({ origin: this.baseUrl, ...extraHeaders })
     if (credentials?.startsWith("sooth_session=")) headers.set("cookie", credentials)
     else if (credentials) headers.set("authorization", `Bearer ${credentials}`)
@@ -324,6 +333,7 @@ export class TestServer {
 
   /** With the fake provider and one word, unless `start` has other settings. */
   async openTake(token: string, start?: Omit<StartMessageInput, "type">): Promise<TestTake> {
+    await this.server
     const options = { headers: { authorization: `Bearer ${token}` } }
     const take = new TestTake(new WebSocket(`${this.baseUrl}/api/take`, options as never))
     await take.opened.promise

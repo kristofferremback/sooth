@@ -59,8 +59,13 @@ export function Transparency() {
           take your key. The locks protect what’s stored, also if the server is broken into, but they can’t rule that out.
         </p>
         <p>
-          A device that you remove gets nothing new, but it still has your key and what it had already. A recording that
-          you delete can stay in the server’s backup for up to three days, locked.
+          A device that you remove gets nothing new, but it still has your key and what it had already.
+        </p>
+        <p>
+          The server locks its own records too, such as your email address and the date of each recording, with a key for
+          each account and each recording. Its backups don’t have those keys. When you delete a recording or your account,
+          its key is destroyed, so nobody can read what a backup still has of it. Older versions of your words and
+          settings, and devices you removed, are gone from the backups within three days.
         </p>
         <p>
           You can <Link href="/delete-account">delete your account</Link> with everything in it.

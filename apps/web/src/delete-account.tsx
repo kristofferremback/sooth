@@ -13,8 +13,8 @@ export function WhatDeletingDoes() {
         <li>Your email address, your devices and your passkeys.</li>
       </ul>
       <p>
-        Sooth keeps how much you used and what it cost, without your email address. A backup of the database can have the
-        rest for up to three days, with your recordings still locked.
+        Sooth keeps how much you used and what it cost, without your email address. Backups can have the rest for a few
+        more days, but nobody can read it there, because the keys to it are destroyed.
       </p>
     </div>
   )

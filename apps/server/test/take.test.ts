@@ -379,7 +379,7 @@ test("should report save_failed and save on the next connection when storage was
   const server = new TestServer()
   const user = await server.createUser()
   const takeId = newTakeId()
-  writeFileSync(server.blobDir, "in the way")
+  writeFileSync(join(server.blobDir, user.id), "in the way")
   const first = await server.openTake(user.token, { takeId })
   first.sendAudio(speak(1))
   first.send({ type: "finish", bytes: 3200 })
@@ -388,7 +388,7 @@ test("should report save_failed and save on the next connection when storage was
   await first.waitForClose()
   expect(await recordings(server, user)).toEqual([])
 
-  rmSync(server.blobDir)
+  rmSync(join(server.blobDir, user.id))
   const second = await server.openTake(user.token, { takeId })
   await second.waitFor("saved")
   expect(await recordings(server, user)).toHaveLength(1)

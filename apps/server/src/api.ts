@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite"
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
 import {
@@ -21,6 +20,7 @@ import {
   revokeDevice,
   startDeviceRequest,
 } from "./devices"
+import type { Store } from "./db"
 import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Log } from "./log"
@@ -39,10 +39,7 @@ const publicKeyBody = z.object({ publicKey: z.base64() })
 const pollBody = z.object({ deviceCode: z.string().min(1) })
 const inviteBody = z.object({ email: z.email().toLowerCase() })
 const pageQuery = z.object({
-  before: z
-    .string()
-    .regex(/^\d+\..+$/)
-    .optional(),
+  before: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 
@@ -61,7 +58,7 @@ function readQuery<T>(req: Request, schema: z.ZodType<T>): T {
 
 export function createApiRoutes(deps: {
   baseUrl: string
-  db: Database
+  store: Store
   auth: Auth
   recordings: Recordings
   pieces: Pieces
@@ -73,7 +70,7 @@ export function createApiRoutes(deps: {
   timing: Timing
   log: Log
 }): Routes {
-  const { baseUrl, db, auth, recordings, pieces, usage, timing, log } = deps
+  const { baseUrl, store, auth, recordings, pieces, usage, timing, log } = deps
 
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
@@ -97,13 +94,13 @@ export function createApiRoutes(deps: {
           email: user.email,
           owner: auth.isOwner(user),
           publicKey: user.publicKey && toBase64(user.publicKey),
-          hasPasskey: listPasskeys(db, user.id).length > 0,
+          hasPasskey: listPasskeys(store, user.id).length > 0,
           free: usage.allowance(user),
         }
         return Response.json(me)
       }),
       DELETE: browser((_req, user) => {
-        deleteUser(db, user)
+        deleteUser(store, user)
         deps.deleted(user.id)
         log("account_deleted")
         return auth.signedOut()
@@ -120,7 +117,7 @@ export function createApiRoutes(deps: {
             () => false,
           ))
         if (!usable) throw new HttpError(400, "bad_request", "Invalid publicKey")
-        if (!setPublicKey(db, user.id, publicKey)) {
+        if (!setPublicKey(store, user.id, publicKey)) {
           throw new HttpError(409, "public_key_set", "This account already has a recovery key")
         }
         return noContent()
@@ -144,12 +141,12 @@ export function createApiRoutes(deps: {
       }),
     },
     "/api/devices": {
-      GET: signedIn((_req, { user, deviceId }) => Response.json(listDevices(db, user.id, deviceId))),
+      GET: signedIn((_req, { user, deviceId }) => Response.json(listDevices(store, user.id, deviceId))),
     },
     "/api/devices/:id": {
       DELETE: signedIn((req, { user }) => {
         const id = param(req, "id")
-        if (!revokeDevice(db, user.id, id)) throw notFound("Device")
+        if (!revokeDevice(store, user.id, id)) throw notFound("Device")
         deps.signedOut(user.id, id)
         return noContent()
       }),
@@ -168,48 +165,48 @@ export function createApiRoutes(deps: {
         const device = await readBody(req, deviceStartSchema)
         // Then nobody can send someone a link that asks for their key as if it were one of their own browsers.
         const userId = device.kind === "browser" ? auth.requireBrowser(req).id : null
-        return Response.json(startDeviceRequest(db, baseUrl, device, userId, timing.devicePollMs))
+        return Response.json(startDeviceRequest(store, baseUrl, device, userId, timing.devicePollMs))
       },
     },
     "/api/device/poll": {
-      POST: async (req) => Response.json(pollDeviceRequest(db, (await readBody(req, pollBody)).deviceCode)),
+      POST: async (req) => Response.json(pollDeviceRequest(store, (await readBody(req, pollBody)).deviceCode)),
     },
     "/api/device/request": {
       GET: browser((req, user) => {
-        const request = findDeviceRequest(db, user.id, new URL(req.url).searchParams.get("code") ?? "")
+        const request = findDeviceRequest(store, user.id, new URL(req.url).searchParams.get("code") ?? "")
         if (!request) throw notFound("Code")
         return Response.json(request)
       }),
     },
     "/api/device/approve": {
       POST: browser(async (req, user) => {
-        if (!answerDeviceRequest(db, user.id, await readBody(req, deviceAnswerSchema))) throw notFound("Code")
+        if (!answerDeviceRequest(store, user.id, await readBody(req, deviceAnswerSchema))) throw notFound("Code")
         return noContent()
       }),
     },
     "/api/passkeys": {
-      GET: browser((_req, user) => Response.json(listPasskeys(db, user.id))),
+      GET: browser((_req, user) => Response.json(listPasskeys(store, user.id))),
       POST: browser(async (req, user) => {
-        addPasskey(db, user.id, await readBody(req, newPasskeySchema))
+        addPasskey(store, user.id, await readBody(req, newPasskeySchema))
         return noContent()
       }),
     },
     "/api/passkeys/:id": {
       DELETE: browser((req, user) => {
-        if (!deletePasskey(db, user.id, param(req, "id"))) throw notFound("Passkey")
+        if (!deletePasskey(store, user.id, param(req, "id"))) throw notFound("Passkey")
         return noContent()
       }),
     },
     "/api/invites": {
-      GET: owner(() => Response.json(listInvites(db, baseUrl))),
+      GET: owner(() => Response.json(listInvites(store, baseUrl))),
       POST: owner(async (req, user) => {
         const { email } = await readBody(req, inviteBody)
-        return Response.json(createInvite(db, baseUrl, user.id, email), { status: 201 })
+        return Response.json(createInvite(store, baseUrl, user.id, email), { status: 201 })
       }),
     },
     "/api/invites/:token": {
       DELETE: owner((req) => {
-        if (!deleteInvite(db, param(req, "token"))) throw notFound("Invite")
+        if (!deleteInvite(store, param(req, "token"))) throw notFound("Invite")
         return noContent()
       }),
     },
@@ -222,9 +219,7 @@ export function createApiRoutes(deps: {
     "/api/recordings": {
       GET: signedIn((req, { user }) => {
         const { before, limit } = readQuery(req, pageQuery)
-        const dot = before?.indexOf(".") ?? 0
-        const cursor = before ? { createdAt: Number(before.slice(0, dot)), id: before.slice(dot + 1) } : null
-        return Response.json(recordings.list(user.id, cursor, limit))
+        return Response.json(recordings.list(user.id, before ?? null, limit))
       }),
     },
     "/api/recordings/:id": {

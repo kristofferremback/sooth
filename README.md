@@ -48,6 +48,11 @@ What the server can see:
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
   and the phone's model and version. Never anything you said. The server writes these to its logs.
 
+The server also locks everything personal in its database with keys of its own, such as your email address, the names of
+your devices and the date of each recording. Only what it counted for usage is stored in the open, by account. Every
+account and every recording has its own key. The backups of the database don't have these keys, so when deleting a
+recording or an account destroys its key, every copy in a backup becomes unreadable too.
+
 The transcription provider you choose hears the audio and gets your words list. OpenRouter and the cleanup model get the
 text, your words list and the screen text, unless cleanup is off. What they keep is up to them.
 
@@ -148,6 +153,10 @@ bun run --cwd ../ test:device
 The Dockerfile runs the server with Litestream, which copies the database to the S3 bucket that holds the audio.
 `.env.example` describes every variable. The server needs one instance with a volume at `DATA_DIR`, a health check on `/healthz`
 and 30 seconds to stop: takes that are finished get 10 to be saved, and then Litestream copies the database once more.
+
+The server uses its keys from `local.db` on the volume, and keeps one copy of each under `keys/` in the bucket. On an
+empty volume it gets the database from the backup and the keys from there. Deleting only works for good if nothing else
+keeps them: don't back up the volume, and use a bucket that doesn't keep old versions. A lost key can't be replaced.
 
 The page about who can see what names the commit that the web app was built from, and the Android app names its own under
 Settings. A build with changes that aren't committed says that it doesn't know.

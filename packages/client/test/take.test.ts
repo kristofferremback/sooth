@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import type { StartMessageInput } from "@sooth/protocol"
 import { completion, FAKE_PROVIDER, joinAudio, PAUSE, range, said, speak, TestServer } from "../../../apps/server/test/harness"
 import { Api, TakeClient, type TakeError } from "../src"
@@ -124,15 +125,15 @@ test("should start before the server can be reached, and lose nothing", async ()
 })
 
 test("should deliver the result and keep trying to save when storage is down", async () => {
-  const { server, start, interruptions, recordings } = await setUp()
-  writeFileSync(server.blobDir, "in the way")
+  const { server, user, start, interruptions, recordings } = await setUp()
+  writeFileSync(join(server.blobDir, user.id), "in the way")
   const take = start()
   take.push(speak(1))
   take.finish()
   expect((await take.result).raw).toBe(said(1))
   await until(() => interruptions.length)
   expect(interruptions[0]).toEqual({ attempt: 1, code: "save_failed" })
-  rmSync(server.blobDir)
+  rmSync(join(server.blobDir, user.id))
   await take.done
   expect(await recordings()).toHaveLength(1)
 })

@@ -18,6 +18,8 @@ export interface Timing {
   cleanupFinalMs: number
   /** One entry per retry after the first attempt. */
   saveRetryDelaysMs: readonly number[]
+  /** How long until a copy of a key that couldn't be written or deleted is tried again. */
+  keyRetryMs: number
   shutdownMs: number
   /** How often a device asks whether its sign-in was approved. */
   devicePollMs: number
@@ -35,6 +37,7 @@ export const DEFAULT_TIMING: Timing = {
   cleanupLiveMs: 6_500,
   cleanupFinalMs: 8_000,
   saveRetryDelaysMs: [500, 2_000],
+  keyRetryMs: 10_000,
   shutdownMs: 10_000,
   devicePollMs: 2_000,
 }

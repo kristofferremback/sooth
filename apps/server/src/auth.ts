@@ -1,11 +1,12 @@
-import type { Database } from "bun:sqlite"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol"
 import type { AuthConfig, Config } from "./config"
+import type { Store } from "./db"
 import { HttpError } from "./http"
 import { hashSecret, newSecret } from "./ids"
+import { dropInvites } from "./invites"
 import type { Log } from "./log"
-import { ensureUser, findUser, type User } from "./users"
+import { ensureUser, findUser, findUserId, type User } from "./users"
 
 const SESSION_COOKIE = "sooth_session"
 const STATE_COOKIE = "sooth_oauth"
@@ -33,7 +34,7 @@ export class Auth {
 
   constructor(
     private readonly config: Config,
-    private readonly db: Database,
+    private readonly store: Store,
     private readonly google: GoogleEndpoints,
     private readonly log: Log,
   ) {
@@ -54,22 +55,22 @@ export class Auth {
     const token = req.headers.get("authorization")?.match(/^Bearer (sooth_.+)$/)?.[1]
     const device =
       token &&
-      this.db
+      this.store.db
         .query<{ id: string; user_id: string; last_used_at: number | null }, [string]>(
-          "SELECT id, user_id, last_used_at FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
+          "SELECT id, user_id, last_used_at FROM devices WHERE token_hash = ?",
         )
         .get(hashSecret(token))
-    const user = device && findUser(this.db, device.user_id)
+    const user = device && findUser(this.store, device.user_id)
     if (!device || !user) throw new HttpError(401, "unauthorized", "This device isn't signed in")
     if (Date.now() - (device.last_used_at ?? 0) > LAST_USED_THROTTLE_MS) {
-      this.db.query("UPDATE devices SET last_used_at = ? WHERE id = ?").run(Date.now(), device.id)
+      this.store.db.query("UPDATE devices SET last_used_at = ? WHERE id = ?").run(Date.now(), device.id)
     }
     return { user, deviceId: device.id }
   }
 
   requireBrowser(req: Request): User {
-    const userId = this.devEmail ? ensureUser(this.db, this.devEmail, true) : this.readSession(req)
-    const user = userId && findUser(this.db, userId)
+    const userId = this.devEmail ? ensureUser(this.store, this.devEmail, true) : this.readSession(req)
+    const user = userId && findUser(this.store, userId)
     if (!user) throw new HttpError(401, "unauthorized", "Sign in first")
     // A socket is opened with a GET, and the browser lets every page do that.
     const reads = req.method === "GET" && !req.headers.has("upgrade")
@@ -164,13 +165,10 @@ export class Auth {
 
   /** The user id, or null when this server only lets invited people in and this isn't one. */
   private admit(email: string): string | null {
-    return this.db.transaction(() => {
-      const known = this.db.query("SELECT 1 FROM users WHERE email = ?").get(email)
-      const invited = this.db
-        .query("UPDATE invites SET accepted_at = ?1 WHERE email = ?2 AND accepted_at IS NULL AND expires_at > ?1")
-        .run(Date.now(), email).changes
-      const unlimited = invited > 0 || this.config.ownerEmails.includes(email)
-      return known || unlimited || this.config.freeMonthlyUsd > 0 ? ensureUser(this.db, email, unlimited) : null
+    return this.store.db.transaction(() => {
+      const known = findUserId(this.store, email)
+      const unlimited = dropInvites(this.store, email) || this.config.ownerEmails.includes(email)
+      return known || unlimited || this.config.freeMonthlyUsd > 0 ? ensureUser(this.store, email, unlimited) : null
     })()
   }
 

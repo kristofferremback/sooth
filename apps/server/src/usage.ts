@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite"
 import {
   FREE_MONTHLY_MS,
   MAX_TAKE_MS,
@@ -7,8 +6,9 @@ import {
   type TakeErrorCode,
   type UsageLine,
 } from "@sooth/protocol"
+import type { Store } from "./db"
 import { describeError, type Log } from "./log"
-import type { User } from "./users"
+import { findUser, type User } from "./users"
 
 /** One request to a provider, or one connection to it. */
 export type Use =
@@ -22,7 +22,7 @@ const FREE_PERSON_USD = 2
 /** What everyone costs. It has no content, and stays when a recording or an account is deleted. */
 export class Usage {
   constructor(
-    private readonly db: Database,
+    private readonly store: Store,
     private readonly freeMonthlyUsd: number,
     private readonly log: Log,
   ) {}
@@ -31,7 +31,7 @@ export class Usage {
     return (use) => {
       const { audioMs, inputTokens, outputTokens } = { audioMs: 0, inputTokens: 0, outputTokens: 0, ...use }
       try {
-        this.db
+        this.store.db
           .query(
             // The account may have been deleted since.
             `INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens,
@@ -61,7 +61,7 @@ export class Usage {
   allowance({ id, unlimited }: User): FreeAllowance | null {
     if (unlimited) return null
     const { from, to } = thisMonth()
-    const { usedMs } = this.db
+    const { usedMs } = this.store.db
       .query<{ usedMs: number }, [string, number]>(
         "SELECT coalesce(sum(audio_ms), 0) AS usedMs FROM usage WHERE user_id = ? AND created_at >= ?",
       )
@@ -79,7 +79,7 @@ export class Usage {
 
   mayTidyUp({ id, unlimited }: User): boolean {
     if (unlimited) return true
-    const { costUsd } = this.db
+    const { costUsd } = this.store.db
       .query<{ costUsd: number }, [string, number]>(
         "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE user_id = ? AND created_at >= ?",
       )
@@ -89,13 +89,13 @@ export class Usage {
 
   /** This take was allowed to start, and comes back after the server restarted or gave up waiting for it. */
   private isGoingOn({ id }: User, takeId: string): boolean {
-    const last = this.db
+    const last = this.store.db
       .query<{ takeId: string }, [string]>(
         "SELECT take_id AS takeId FROM usage WHERE user_id = ? AND kind = 'speech' ORDER BY id DESC LIMIT 1",
       )
       .get(id)
     if (last?.takeId !== takeId) return false
-    const { heardMs } = this.db
+    const { heardMs } = this.store.db
       .query<{ heardMs: number }, [string, string]>(
         "SELECT sum(audio_ms) AS heardMs FROM usage WHERE user_id = ? AND take_id = ?",
       )
@@ -106,7 +106,7 @@ export class Usage {
 
   /** Everyone without an invite has together cost what this server gives away in a month. */
   private freeIsUsedUp(): boolean {
-    const { costUsd } = this.db
+    const { costUsd } = this.store.db
       .query<{ costUsd: number }, [number]>(
         "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE free AND created_at >= ?",
       )
@@ -116,19 +116,21 @@ export class Usage {
 
   /** From `from` until just before `to`, for one user or for everyone who used something. Those who cost most first. */
   between(from: number, to: number, userId: string | null): PersonUsage[] {
-    const rows = this.db
-      .query<UsageLine & { email: string | null }, { from: number; to: number; userId: string | null }>(
-        `SELECT email, kind, model, COUNT(DISTINCT take_id) AS takes, SUM(audio_ms) AS audioMs,
+    const rows = this.store.db
+      .query<UsageLine & { user_id: string | null }, { from: number; to: number; userId: string | null }>(
+        `SELECT user_id, kind, model, COUNT(DISTINCT take_id) AS takes, SUM(audio_ms) AS audioMs,
            SUM(input_tokens) AS inputTokens, SUM(output_tokens) AS outputTokens, SUM(cost_usd) AS costUsd
-         FROM usage LEFT JOIN users ON users.id = user_id
-         WHERE usage.created_at >= $from AND usage.created_at < $to AND ($userId IS NULL OR user_id = $userId)
+         FROM usage WHERE created_at >= $from AND created_at < $to AND ($userId IS NULL OR user_id = $userId)
          GROUP BY user_id, kind, model ORDER BY kind, costUsd DESC`,
       )
       .all({ from, to, userId })
-    const people = Map.groupBy(rows, ({ email }) => email)
+    const people = Map.groupBy(rows, ({ user_id }) => user_id)
     const cost = ({ lines }: PersonUsage) => lines.reduce((sum, { costUsd }) => sum + costUsd, 0)
     return [...people]
-      .map(([email, own]) => ({ email, lines: own.map(({ email: _, ...line }) => line) }))
+      .map(([id, own]) => ({
+        email: id && findUser(this.store, id)!.email,
+        lines: own.map(({ user_id: _, ...line }) => line),
+      }))
       .sort((a, b) => cost(b) - cost(a))
   }
 }

@@ -5,8 +5,9 @@ import { Auth, GOOGLE_ENDPOINTS, type GoogleEndpoints } from "./auth"
 import { createBlobs } from "./blobs"
 import { OPENROUTER_URL } from "./cleanup"
 import type { Config } from "./config"
-import { openDatabase } from "./db"
+import { openDatabase, openLocalDatabase, type Store } from "./db"
 import { errorResponse, HttpError, notFound, securityHeaders } from "./http"
+import { Keys } from "./keys"
 import { consoleLog, describeError, type Log } from "./log"
 import { Recordings } from "./recordings"
 import { TakeSockets, type TakeSocketData } from "./take-socket"
@@ -44,22 +45,25 @@ export interface SoothServer {
   stop(): Promise<void>
 }
 
-export function createServer(config: Config, deps: ServerDeps = {}): SoothServer {
+export async function createServer(config: Config, deps: ServerDeps = {}): Promise<SoothServer> {
   const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER_URL, google = GOOGLE_ENDPOINTS } = deps
   const timing = { ...DEFAULT_TIMING, ...deps.timing }
   const { baseUrl } = config
-  const db = openDatabase(config.dataDir)
-  const auth = new Auth(config, db, google, log)
+  const blobs = createBlobs(config.blobs)
+  const local = openLocalDatabase(config.dataDir)
+  const keys = await Keys.open(local, blobs, timing.keyRetryMs, log)
+  const store: Store = { db: openDatabase(config.dataDir, keys), local, keys }
+  const auth = new Auth(config, store, google, log)
   const changesAfter = (userId: string, number: number, limit: number): Change[] =>
     [...pieces.after(userId, number, limit), ...recordings.after(userId, number, limit)]
       .sort((a, b) => a.number - b.number)
       .slice(0, limit)
   const live = new LiveSockets(changesAfter, timing.liveAliveMs)
-  const pieces = new Pieces(db, live.publish)
-  const recordings = new Recordings(db, createBlobs(config.blobs), timing.saveRetryDelaysMs, live.publish, log)
-  const usage = new Usage(db, config.freeMonthlyUsd, log)
+  const pieces = new Pieces(store, live.publish)
+  const recordings = new Recordings(store, blobs, timing.saveRetryDelaysMs, live.publish, log)
+  const usage = new Usage(store, config.freeMonthlyUsd, log)
   const takes = new TakeSockets({
-    db,
+    store,
     recordings,
     usage,
     findUpstream: createTranscription(config.providerKeys, providers, timing, log),
@@ -97,7 +101,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const routes: Routes = {
     ...createApiRoutes({
       baseUrl,
-      db,
+      store,
       auth,
       recordings,
       pieces,
@@ -113,7 +117,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
     }),
     "/healthz": {
       GET: () => {
-        db.query("SELECT 1").get()
+        store.db.query("SELECT 1").get()
         return new Response("ok")
       },
     },
@@ -178,7 +182,9 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
       await takes.shutdown()
       // Closes at once. Its promise never resolves after a server-side ws.close() (Bun 1.3.14), so it isn't awaited.
       void server.stop(true)
-      db.close()
+      await keys.close()
+      store.db.close()
+      local.close()
     },
   }
 }

@@ -8,7 +8,8 @@ dbs:
       region: ${S3_REGION}
       access-key-id: ${S3_ACCESS_KEY_ID}
       secret-access-key: ${S3_SECRET_ACCESS_KEY}
-# The website says that what someone deletes is gone from the backup within three days.
+# A deleted recording or account can't be read from this backup, because its key is gone: see apps/server/src/keys.ts. The
+# keys must never get in here. The website says that the rest, such as older versions of words, goes within three days.
 snapshot:
   interval: 24h
   retention: 24h
