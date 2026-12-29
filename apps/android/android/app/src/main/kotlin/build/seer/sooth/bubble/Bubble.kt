@@ -6,7 +6,9 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -17,6 +19,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityManager
+import android.widget.FrameLayout
 import build.seer.sooth.R
 import build.seer.sooth.Settings
 import build.seer.sooth.Size
@@ -79,7 +82,12 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private var look = Look(context)
     private var motion = StoneMotion(look)
     private var stone = createStone()
-    private val stoneAt = layoutParams("Sooth", look.dp(STONE_VIEW_DP), look.dp(STONE_VIEW_DP))
+    private var stoneWindow = StoneWindow()
+
+    /** The round stone's place, without the room to move that its window has. */
+    private val stoneAt = Point()
+    private val stoneSize: Int
+        get() = look.dp(STONE_VIEW_DP)
     private var live: LivePanel? = null
     private var panel: Panel? = null
     private var sliding: ValueAnimator? = null
@@ -124,7 +132,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val expression = when (state) {
             BubbleState.Rest, is BubbleState.Noticing -> Expression.REST
             is BubbleState.Recording -> Expression.LISTENING
-            BubbleState.Waiting -> Expression.WAITING
+            // It chews when the panel says that all is eaten.
+            BubbleState.Waiting -> if (motion.expression == Expression.EATING) Expression.EATING else Expression.CHEWING
             BubbleState.Done -> Expression.WRITTEN
         }
         stone.expression = expression
@@ -166,8 +175,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         // It was long already.
         if (state is BubbleState.Recording) motion.stretch = 1f
         stone = createStone()
-        stoneAt.width = look.dp(STONE_VIEW_DP)
-        stoneAt.height = look.dp(STONE_VIEW_DP)
+        stoneWindow = StoneWindow()
         describe()
         openPanel()
         update()
@@ -181,7 +189,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         live = null
         panel?.let(windows::removeViewImmediate)
         panel = null
-        if (added) windows.removeViewImmediate(stone)
+        if (added) windows.removeViewImmediate(stoneWindow)
         added = false
         leaving = false
     }
@@ -207,6 +215,27 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         }
         accessibilityDelegate = AsButton
         addOnLayoutChangeListener(KeepsGestures)
+    }
+
+    /** Holds the stone, with room above it that lets touches through. */
+    private inner class StoneWindow : FrameLayout(context) {
+        private val headroom = look.dp(HEADROOM_DP)
+        private val at = layoutParams("Sooth", stoneSize, headroom + stoneSize)
+
+        init {
+            clipChildren = false
+            addView(stone, FrameLayout.LayoutParams(stoneSize, stoneSize, Gravity.BOTTOM))
+        }
+
+        fun place() = at.apply {
+            x = stoneAt.x
+            y = stoneAt.y - headroom
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            rootSurfaceControl?.setTouchableRegion(Region(0, headroom, stoneSize, headroom + stoneSize))
+        }
     }
 
     private val drag = Drag()
@@ -288,7 +317,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun closeLive() {
         val closing = live?.takeIf { !it.closing } ?: return
         makeUntouchable(closing)
-        closing.close()
+        closing.close(eat = state is BubbleState.Waiting)
     }
 
     /** The long stone is round again, and in the round one's place. */
@@ -347,7 +376,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             bounds.right - taken.right - margin, bounds.bottom - taken.bottom - margin,
         )
         val aboveKeyboard = keyboardTop?.minus(margin) ?: return free
-        val needed = if (panel == null) stoneAt.height else look.dp(ROOM_DP)
+        val needed = if (panel == null) stoneSize else look.dp(ROOM_DP)
         if (aboveKeyboard - free.top >= needed) free.bottom = minOf(free.bottom, aboveKeyboard)
         return free
     }
@@ -356,17 +385,17 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         if (!wanted) return leave()
         val free = free()
         val spot = settings.spot(landscape())
-        val x = if (spot.right) free.right - stoneAt.width else free.left
+        val x = if (spot.right) free.right - stoneSize else free.left
         // A keyboard that closes under an open panel leaves both where they are.
         val speaking = state is BubbleState.Recording
         val top = if (speaking) free.top + look.dp(ROOM_ABOVE_DP) else free.top
-        val lowest = maxOf(free.top, free.bottom - stoneAt.height)
+        val lowest = maxOf(free.top, free.bottom - stoneSize)
         val open = speaking || panel != null
         val stays = added && open && stoneAt.y in top..lowest && stoneAt.x == x
         val y = if (stays) {
             stoneAt.y
         } else {
-            val whole = (windows.currentWindowMetrics.bounds.height() - stoneAt.height) * spot.height
+            val whole = (windows.currentWindowMetrics.bounds.height() - stoneSize) * spot.height
             whole.roundToInt().coerceIn(minOf(top, lowest), lowest)
         }
         when {
@@ -396,10 +425,9 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun addStone(x: Int, y: Int) {
-        stoneAt.x = x
-        stoneAt.y = y
+        stoneAt.set(x, y)
         stone.alpha = 0f
-        windows.addView(stone, stoneAt)
+        windows.addView(stoneWindow, stoneWindow.place())
         added = true
         fade(1f)
     }
@@ -424,7 +452,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun placePanel(free: Rect, stoneOnRight: Boolean, stoneX: Int, stoneY: Int) {
         val panel = panel ?: return
         val gap = look.dp(GAP_DP)
-        val room = if (stoneOnRight) stoneX - gap - free.left else free.right - stoneX - stoneAt.width - gap
+        val room = if (stoneOnRight) stoneX - gap - free.left else free.right - stoneX - stoneSize - gap
         val width = minOf(look.dp(PANEL_DP), room)
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -433,14 +461,14 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val at = panel.layoutParams as? LayoutParams ?: layoutParams("Sooth panel", width, 0)
         at.width = width
         at.height = panel.measuredHeight
-        at.x = if (stoneOnRight) stoneX - gap - width else stoneX + stoneAt.width + gap
+        at.x = if (stoneOnRight) stoneX - gap - width else stoneX + stoneSize + gap
         val copied = (state as? BubbleState.Noticing)?.notice?.copied == true
         val bottom = free.bottom - if (copied) look.dp(CLIPBOARD_PREVIEW_DP) else 0
-        at.y = (stoneY + (stoneAt.height - at.height) / 2).coerceIn(free.top, maxOf(free.top, bottom - at.height))
+        at.y = (stoneY + (stoneSize - at.height) / 2).coerceIn(free.top, maxOf(free.top, bottom - at.height))
         if (panel.parent != null) return windows.updateViewLayout(panel, at)
         windows.addView(panel, at)
         panel.pivotX = if (stoneOnRight) width.toFloat() else 0f
-        panel.pivotY = (stoneY + stoneAt.height / 2f - at.y).coerceIn(0f, at.height.toFloat())
+        panel.pivotY = (stoneY + stoneSize / 2f - at.y).coerceIn(0f, at.height.toFloat())
         panel.alpha = 0f
         panel.scaleX = SHUT
         panel.scaleY = SHUT
@@ -466,9 +494,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun moveStone(x: Int, y: Int) {
         if (!added) return
         sliding?.cancel()
-        stoneAt.x = x
-        stoneAt.y = y
-        windows.updateViewLayout(stone, stoneAt)
+        stoneAt.set(x, y)
+        windows.updateViewLayout(stoneWindow, stoneWindow.place())
     }
 
     private fun layoutParams(name: String, width: Int, height: Int) = LayoutParams(
@@ -524,8 +551,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
         private fun drop() {
             val bounds = windows.currentWindowMetrics.bounds
-            val height = stoneAt.y.toFloat() / (bounds.height() - stoneAt.height)
-            val middle = live?.middle(stoneAt.x) ?: (stoneAt.x + stoneAt.width / 2)
+            val height = stoneAt.y.toFloat() / (bounds.height() - stoneSize)
+            val middle = live?.middle(stoneAt.x) ?: (stoneAt.x + stoneSize / 2)
             settings.rememberSpot(landscape(), Spot(middle > bounds.width() / 2, height.coerceIn(0f, 1f)))
             place()
         }

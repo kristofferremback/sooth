@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -36,6 +37,12 @@ private const val ICON_DP = 24f
 private const val ICON_UNITS = 24f
 private const val CROSS = "M7 7L17 17M17 7L7 17"
 private const val TICK = "M5 12.5L10 17.5L19.5 7"
+
+/** How long the words take to slide into the mouth. */
+private const val EAT_MS = 470L
+
+/** Slow at first, as the words have to get going. */
+private val SWALLOW = PathInterpolator(0.5f, 0f, 0.8f, 0.6f)
 
 /**
  * The take being spoken: the long stone, and the card with the words that comes out of it. Fills the screen, so that
@@ -97,12 +104,16 @@ class LivePanel(
     private val from = Shape()
     private val to = Shape()
     private val moving = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = MORPH_MS
-        interpolator = MORPH
+        interpolator = null
         addUpdateListener {
-            now.between(from, to, it.animatedValue as Float)
+            val ms = it.animatedFraction * it.duration
+            now.between(from, to, MORPH.getInterpolation(minOf(1f, ms / MORPH_MS)))
+            if (eaten) now.spread = mix(from.spread, to.spread, SWALLOW.getInterpolation(ms / EAT_MS))
             apply()
-            if (it.animatedFraction == 1f && closing) actions.closed()
+            if (it.animatedFraction == 1f && closing) {
+                if (stone.expression == Expression.EATING) stone.expression = Expression.CHEWING
+                actions.closed()
+            }
         }
     }
 
@@ -126,6 +137,7 @@ class LivePanel(
     @SuppressLint("ClickableViewAccessibility")
     private val grip = object : FrameLayout(context) {
         init {
+            clipChildren = false
             addView(stone)
             addView(buttons)
             addOnLayoutChangeListener(KeepsGestures)
@@ -165,6 +177,7 @@ class LivePanel(
     private var carried = false
     var closing = false
         private set
+    private var eaten = false
 
     var size = Size.SMALL
         set(value) {
@@ -187,6 +200,7 @@ class LivePanel(
 
     init {
         isForceDarkAllowed = false
+        clipChildren = false
         // It is as large as the screen. What is on it speaks for itself.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         // Whatever is touched beside the stone is the card.
@@ -240,8 +254,15 @@ class LivePanel(
         invalidate()
     }
 
-    fun close() {
+    /** The stone eats the words if [eat] and there are any on the screen. */
+    fun close(eat: Boolean) {
         closing = true
+        eaten = eat && look.moves && to.spread == 1f && size != Size.MINIMAL
+        if (eaten) {
+            stone.expression = Expression.EATING
+            // The large card folds down to the line, which is what gets eaten.
+            line.leavesTidied = false
+        }
         aim()
     }
 
@@ -289,7 +310,8 @@ class LivePanel(
         val noteRise = if (beside) maxOf(0, note.measuredHeight + 2 * look.dp(NOTE_TOP_DP) - row.height()) else 0
         val noteTop = if (beside) (row.top - noteRise + row.bottom - note.measuredHeight) / 2 else row.top - noteSpace()
         val cardLeft = if (motion.onRight) free.left else stoneAt.left
-        put(note, if (beside) row.left else cardLeft + look.dp(SIDE_DP), noteTop + if (beside) 0 else look.dp(NOTE_TOP_DP))
+        val noteLeft = if (beside) row.left else cardLeft + look.dp(SIDE_DP)
+        put(note, noteLeft, noteTop + if (beside) 0 else look.dp(NOTE_TOP_DP))
         put(pane, cardLeft, row.top - noteSpace() - pane.measuredHeight)
 
         to.line = if (beside) 0f else 1f
@@ -329,6 +351,7 @@ class LivePanel(
             return
         }
         from.set(now)
+        moving.duration = if (eaten) EAT_MS else MORPH_MS
         moving.start()
     }
 
@@ -340,6 +363,8 @@ class LivePanel(
         val short = (1 - now.stretch) * look.px(GROWTH_DP)
         cross.translationX = if (motion.onRight) short else 0f
         tick.translationX = if (motion.onRight) 0f else -short
+        // They come out of the stone with the card, and go back into it.
+        line.translationX = farEdge() - farEnd()
         line.alpha = now.line
         note.alpha = now.note
         pane.alpha = now.pane
@@ -382,13 +407,22 @@ class LivePanel(
         return more
     }
 
+    /** The side of the screen that the card reaches for. */
+    private fun farEnd() = if (motion.onRight) free.left + look.px(RIM_DP) else free.right - look.px(RIM_DP)
+
+    /** Where the card's end is now. It comes out of the middle of the stone, long or round. */
+    private fun farEdge(): Float {
+        val middle = look.px(mix(STONE_VIEW_DP, LONG_VIEW_DP, now.stretch)) / 2
+        val stone = if (motion.onRight) stoneAt.right - middle else stoneAt.left + middle
+        return mix(stone, farEnd(), now.spread)
+    }
+
     /** At the stone's end it lies just inside of the stone's outline, and at the other end it is round. */
     private fun shapeCard() {
-        val rim = look.px(RIM_DP)
-        val inset = look.px(mix(STONE_INSET_DP, LONG_INSET_DP, now.stretch))
+        // Behind the round stone, which has no flat side to lie against, it ends in the middle.
+        val inset = look.px(mix(STONE_VIEW_DP / 2, LONG_INSET_DP, now.stretch))
         val near = if (motion.onRight) stoneAt.right - inset else stoneAt.left + inset
-        val far = if (motion.onRight) free.left + rim else free.right - rim
-        val edge = mix(stoneAt.exactCenterX(), far, now.spread)
+        val edge = farEdge()
         cardAt.set(minOf(near, edge), row.top - now.height, maxOf(near, edge), row.bottom.toFloat())
         val round = look.px(CORNER_DP)
         val risen = (now.height / round).coerceIn(0f, 1f)
