@@ -21,10 +21,15 @@ export interface Me {
   owner: boolean
   /** Base64 X25519 public key, or null before the first browser sign-in has made one. */
   publicKey: string | null
+  /** A passkey has a copy of the recovery key, which `GET /api/passkeys` gives. */
+  hasPasskey: boolean
 }
 
 export const deviceKindSchema = z.enum(["cli", "android", "mac"])
 export type DeviceKind = z.infer<typeof deviceKindSchema>
+/** A browser signs in by itself, and only asks an unlocked one of the same account for the recovery key. */
+export const requestKindSchema = z.enum([...deviceKindSchema.options, "browser"])
+export type RequestKind = z.infer<typeof requestKindSchema>
 
 export interface Device {
   id: string
@@ -42,8 +47,11 @@ const deviceNameSchema = z
   .min(1)
   .max(80)
   .regex(/^[^\p{Cc}\u2028\u2029]*$/u)
-export const deviceStartSchema = z.object({ name: deviceNameSchema, kind: deviceKindSchema })
-/** The device shows `userCode`, opens `approveUrl` in a browser and polls with `deviceCode`. */
+export const deviceStartSchema = z.object({ name: deviceNameSchema, kind: requestKindSchema })
+/**
+ * The device shows `userCode`, opens `approveUrl` in a browser and polls with `deviceCode`. With a public key of its own
+ * in the link (see link.ts) it may also get the recovery key.
+ */
 export interface DeviceStart {
   deviceCode: string
   userCode: string
@@ -55,12 +63,40 @@ export type DevicePoll =
   | { status: "pending" }
   | { status: "denied" }
   | { status: "expired" }
-  | { status: "approved"; token: string; email: string }
+  | {
+      status: "approved"
+      token: string
+      userId: string
+      email: string
+      publicKey: string | null
+      /** The recovery key, locked with the public key in the link. Null when that browser had none or saw no link. */
+      sealedKey: string | null
+    }
+  /** What a browser gets, as it has no use for a token. */
+  | { status: "unlocked"; sealedKey: string }
 export interface DeviceRequest {
   userCode: string
   name: string
-  kind: DeviceKind
+  kind: RequestKind
 }
+export const deviceAnswerSchema = z.object({
+  userCode: z.string().min(1),
+  allow: z.boolean(),
+  sealedKey: z.base64().min(1).max(400).nullable(),
+})
+export type DeviceAnswer = z.infer<typeof deviceAnswerSchema>
+
+/** A browser's own passkey (WebAuthn with the PRF extension) makes the key that `lockedKey` is locked with. */
+export const newPasskeySchema = z.object({
+  /** The credential's, in base64url. */
+  id: z.string().regex(/^[\w-]{1,1400}$/),
+  /** The browser that made it, for people to tell them apart. */
+  name: deviceNameSchema,
+  /** The recovery key, base64. */
+  lockedKey: z.base64().min(1).max(1_000),
+})
+export type NewPasskey = z.infer<typeof newPasskeySchema>
+export type Passkey = NewPasskey & { createdAt: number }
 
 /** What went wrong on a device: kinds of errors and places in the code, never words. The server only logs it. */
 export const diagnosticsSchema = z.object({

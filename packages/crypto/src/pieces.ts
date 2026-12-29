@@ -1,4 +1,4 @@
-import { fromBase64, toBase64 } from "./base64"
+import { fromBase64, toBase64, toBase64Url } from "./base64"
 
 /**
  * What the account's devices write for each other: AES-256-GCM with a key made from the recovery key, so every device
@@ -35,7 +35,7 @@ export class PieceBox {
   /** Always the same for the same name, and says nothing about it to anyone without the key. */
   async idOf(name: string): Promise<string> {
     const mac = new Uint8Array(await crypto.subtle.sign("HMAC", this.idKey, encode(name)))
-    return toBase64(mac.subarray(0, ID_BYTES)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")
+    return toBase64Url(mac.subarray(0, ID_BYTES))
   }
 
   async seal(id: string, version: number, text: string): Promise<string> {

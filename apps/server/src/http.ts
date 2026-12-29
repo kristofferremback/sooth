@@ -34,6 +34,9 @@ export function securityHeaders(https: boolean): Record<string, string> {
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    // The page has the recovery key. Text that got onto it can't become a script either.
+    "require-trusted-types-for 'script'",
+    "trusted-types 'none'",
   ]
   return {
     "content-security-policy": csp.join("; "),

@@ -12,6 +12,7 @@ import {
 } from "@sooth/protocol"
 import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
+import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
 import {
   ConfirmButton,
@@ -40,13 +41,14 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         <Choices live={live.settings} />
       ) : (
         <Section title="Speech and tidy-up">
-          <p>These settings are locked. This browser needs your recovery key to open them.</p>
+          <p>These settings are locked, and this browser doesn’t have your key yet.</p>
           <Link className="tool" href="/">
-            Enter your recovery key
+            Unlock this browser
           </Link>
         </Section>
       )}
       <Devices />
+      <Passkeys />
       {me.owner && <Invites />}
       <Section title="Usage">
         <p className="quiet">
@@ -58,7 +60,8 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
       </Section>
       <Section title="Account">
         <p>{me.email}</p>
-        <p className="quiet">Signing out removes your recovery key from this browser. You’ll need it to come back.</p>
+        <p className="quiet">Signing out removes your recovery key from this browser. Coming back takes the key, a passkey or another unlocked
+          browser.</p>
         <button
           className="tool"
           disabled={busy}
@@ -212,6 +215,50 @@ function Devices() {
           </li>
         ))}
       </ul>
+    </Section>
+  )
+}
+
+function Passkeys() {
+  const { api, key, refresh } = useAccount()
+  const say = useNotice()
+  const { data: passkeys, error, reload } = useLoad(api.passkeys)
+  const { add, busy, problem } = useAddPasskey(() => void reload())
+  const remove = async (id: string) => {
+    try {
+      await api.deletePasskey(id)
+      await Promise.all([reload(), refresh()])
+      say({ text: "Removed" })
+      focusHeading()
+    } catch (error) {
+      say({ text: explain(error), failed: true })
+    }
+  }
+  return (
+    <Section title="Passkeys">
+      <p className="quiet">Unlock your other browsers with your fingerprint, face or screen lock.</p>
+      {error ? <Failure error={error} retry={reload} /> : !passkeys && <Loading />}
+      <ul className="rows">
+        {passkeys?.map(({ id, name, createdAt }) => (
+          <li key={id}>
+            <p>
+              Made in {name}
+              <span className="quiet">{when(createdAt)}</span>
+            </p>
+            <ConfirmButton label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
+          </li>
+        ))}
+      </ul>
+      {key && (
+        <div className="tools">
+          <button className="tool" disabled={busy} onClick={add}>
+            Add a passkey
+          </button>
+        </div>
+      )}
+      <p className="problem" role="alert">
+        {problem}
+      </p>
     </Section>
   )
 }

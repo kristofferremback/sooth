@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
-import { MakeKey, Unlock } from "./recovery-key"
+import { canUsePasskeys } from "./passkey"
+import { MakeKey, OfferPasskey, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
 import { Takes } from "./takes"
@@ -143,11 +144,13 @@ async function storedKey(me: Me): Promise<Key | null> {
   return toBase64(identity.publicKey) === me.publicKey ? { recoveryKey, identity } : null
 }
 
-function Page({ pathname, error, retry }: { pathname: string; error: unknown; retry: () => void }) {
+function Page(props: { pathname: string; error: unknown; retry: () => void; offer: { close(): void } | null }) {
+  const { pathname, error, retry, offer } = props
   const { me, key, live } = useAccount()
   // A device waiting for an answer comes first: its code expires.
   if (pathname === "/device") return <DeviceApproval />
   if (!me.publicKey) return <MakeKey />
+  if (offer) return <OfferPasskey close={offer.close} />
   if (pathname === "/usage") return <UsageScreen />
   if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
   if (!key) return <Unlock publicKey={me.publicKey} />
@@ -176,6 +179,7 @@ function SignedIn(props: {
   const api = useMemo(() => new Api(location.origin, null, { userId: me.id, lost }), [])
   const [live, setLive] = useState<LiveAccount | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [offering, setOffering] = useState(false)
   const load = async ({ identity }: Key) => {
     setError(null)
     const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, me.id, sealed)
@@ -196,6 +200,7 @@ function SignedIn(props: {
     async unlock(key) {
       // A browser that won't keep the key can still use it until the page closes, and asks for it again after that.
       await saveKey(me.id, key.recoveryKey).catch(() => {})
+      setOffering(!me.hasPasskey && (await canUsePasskeys()))
       update({ ...me, publicKey: toBase64(key.identity.publicKey) }, key)
     },
     async refresh() {
@@ -215,7 +220,12 @@ function SignedIn(props: {
   }
   return (
     <AccountContext value={account}>
-      <Page pathname={pathname} error={error} retry={() => void load(key!)} />
+      <Page
+        pathname={pathname}
+        error={error}
+        retry={() => void load(key!)}
+        offer={offering ? { close: () => setOffering(false) } : null}
+      />
     </AccountContext>
   )
 }

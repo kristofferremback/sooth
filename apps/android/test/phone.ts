@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import type { DeviceStart } from "@sooth/protocol"
 
 const APP = "build.seer.sooth"
 const FIELDS = "build.seer.sooth.fields"
@@ -23,6 +24,9 @@ export interface Inside {
   notice?: string
   targets: Partial<Record<Target, [number, number]>>
   signedIn: boolean
+  unlocked: boolean
+  /** While it waits for the browser. */
+  pendingSignIn?: DeviceStart
   /** What TalkBack was told to say since the app was started, if `switchBubble` was told to listen. */
   said: string[]
   unsent: number

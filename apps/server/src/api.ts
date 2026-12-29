@@ -2,8 +2,10 @@ import type { Database } from "bun:sqlite"
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
 import {
+  deviceAnswerSchema,
   deviceStartSchema,
   diagnosticsSchema,
+  newPasskeySchema,
   newPayloadSchema,
   newPieceSchema,
   PIECE_ID,
@@ -22,6 +24,7 @@ import {
 import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Log } from "./log"
+import { addPasskey, deletePasskey, listPasskeys } from "./passkeys"
 import type { Pieces } from "./pieces"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
@@ -34,7 +37,6 @@ export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PAT
 const PUBLIC_KEY_BYTES = 32
 const publicKeyBody = z.object({ publicKey: z.base64() })
 const pollBody = z.object({ deviceCode: z.string().min(1) })
-const approveBody = z.object({ userCode: z.string().min(1), allow: z.boolean() })
 const inviteBody = z.object({ email: z.email().toLowerCase() })
 const pageQuery = z.object({
   before: z
@@ -93,6 +95,7 @@ export function createApiRoutes(deps: {
           email: user.email,
           owner: auth.isOwner(user),
           publicKey: user.publicKey && toBase64(user.publicKey),
+          hasPasskey: listPasskeys(db, user.id).length > 0,
         }
         return Response.json(me)
       }),
@@ -149,23 +152,37 @@ export function createApiRoutes(deps: {
     "/api/device/start": {
       POST: async (req) => {
         const device = await readBody(req, deviceStartSchema)
-        return Response.json(startDeviceRequest(db, baseUrl, device, timing.devicePollMs))
+        // Then nobody can send someone a link that asks for their key as if it were one of their own browsers.
+        const userId = device.kind === "browser" ? auth.requireBrowser(req).id : null
+        return Response.json(startDeviceRequest(db, baseUrl, device, userId, timing.devicePollMs))
       },
     },
     "/api/device/poll": {
       POST: async (req) => Response.json(pollDeviceRequest(db, (await readBody(req, pollBody)).deviceCode)),
     },
     "/api/device/request": {
-      GET: browser((req) => {
-        const request = findDeviceRequest(db, new URL(req.url).searchParams.get("code") ?? "")
+      GET: browser((req, user) => {
+        const request = findDeviceRequest(db, user.id, new URL(req.url).searchParams.get("code") ?? "")
         if (!request) throw notFound("Code")
         return Response.json(request)
       }),
     },
     "/api/device/approve": {
       POST: browser(async (req, user) => {
-        const { userCode, allow } = await readBody(req, approveBody)
-        if (!answerDeviceRequest(db, user.id, userCode, allow)) throw notFound("Code")
+        if (!answerDeviceRequest(db, user.id, await readBody(req, deviceAnswerSchema))) throw notFound("Code")
+        return noContent()
+      }),
+    },
+    "/api/passkeys": {
+      GET: browser((_req, user) => Response.json(listPasskeys(db, user.id))),
+      POST: browser(async (req, user) => {
+        addPasskey(db, user.id, await readBody(req, newPasskeySchema))
+        return noContent()
+      }),
+    },
+    "/api/passkeys/:id": {
+      DELETE: browser((req, user) => {
+        if (!deletePasskey(db, user.id, param(req, "id"))) throw notFound("Passkey")
         return noContent()
       }),
     },

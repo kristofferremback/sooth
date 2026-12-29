@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
+import { readLinkKey } from "@sooth/protocol"
 import { joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
 import { Backend, DEVICE_PORT } from "./backend"
 import { Phone } from "./phone"
@@ -75,7 +76,10 @@ async function dictate(...words: number[]): Promise<void> {
 }
 
 test("should get from a fresh install to the first dictation", async () => {
-  await backend.answerSignIn(await startSignIn(), true)
+  const code = await startSignIn()
+  const { pendingSignIn } = await phone.look()
+  await backend.answerSignIn(code, true, readLinkKey(new URL(pendingSignIn!.approveUrl).hash)!)
+  await phone.until(({ unlocked }) => unlocked, "the key from the browser")
   await phone.press("Allow the microphone")
   await phone.press("While using the app")
   await phone.see("Let Sooth type for you")

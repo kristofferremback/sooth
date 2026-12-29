@@ -1,19 +1,12 @@
-import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke/core"
-import { fromBase64 } from "./base64"
+import { fromBase64Url } from "./base64"
 import { PieceBox } from "./pieces"
 
-export { fromBase64, toBase64 } from "./base64"
+export { fromBase64, fromBase64Url, toBase64 } from "./base64"
+export { open, seal } from "./hpke"
+export { createLinkKey, sealForLink, type LinkKey } from "./link"
 export { PieceBox } from "./pieces"
 
-/**
- * HPKE base mode (RFC 9180) with X25519, HKDF-SHA256 and AES-256-GCM. A sealed blob is the 32-byte
- * encapsulated key followed by the ciphertext. Anyone with the public key can seal; only the
- * recovery key opens. `aad` binds a blob to where it belongs, so one cannot be swapped for another.
- */
-const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
-const ENCAPSULATED_KEY_BYTES = 32
 const KEY_BYTES = 32
-const INFO = new TextEncoder().encode("sooth/v1")
 
 type Bytes = Uint8Array<ArrayBuffer>
 const owned = (bytes: Uint8Array): Bytes => new Uint8Array(bytes)
@@ -21,21 +14,6 @@ const owned = (bytes: Uint8Array): Bytes => new Uint8Array(bytes)
 export type RecordingPart = "audio" | "payload"
 export function recordingAad(userId: string, recordingId: string, part: RecordingPart): Bytes {
   return owned(new TextEncoder().encode(`${userId}|${recordingId}|${part}`))
-}
-
-export async function seal(publicKey: Uint8Array, plaintext: Uint8Array, aad: Uint8Array): Promise<Bytes> {
-  const recipientPublicKey = await suite.kem.deserializePublicKey(owned(publicKey).buffer)
-  const { enc, ct } = await suite.seal({ recipientPublicKey, info: INFO }, owned(plaintext), owned(aad))
-  const sealed = new Uint8Array(enc.byteLength + ct.byteLength)
-  sealed.set(new Uint8Array(enc), 0)
-  sealed.set(new Uint8Array(ct), enc.byteLength)
-  return sealed
-}
-
-export async function open(privateKey: CryptoKey, sealed: Uint8Array, aad: Uint8Array): Promise<Bytes> {
-  const enc = owned(sealed.subarray(0, ENCAPSULATED_KEY_BYTES))
-  const ct = owned(sealed.subarray(ENCAPSULATED_KEY_BYTES))
-  return new Uint8Array(await suite.open({ recipientKey: privateKey, enc, info: INFO }, ct, owned(aad)))
 }
 
 const PKCS8_X25519_PREFIX = new Uint8Array([
@@ -57,7 +35,7 @@ async function identityFromSecret(secret: Bytes): Promise<Identity> {
   pkcs8.set(secret, PKCS8_X25519_PREFIX.length)
   const extractable = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "X25519" }, true, ["deriveBits"])
   const jwk = await crypto.subtle.exportKey("jwk", extractable)
-  const publicKey = fromBase64(jwk.x!.replaceAll("-", "+").replaceAll("_", "/"))
+  const publicKey = fromBase64Url(jwk.x!)
   const privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "X25519" }, false, ["deriveBits"])
   return { privateKey, publicKey, pieces: await PieceBox.fromSecret(secret) }
 }

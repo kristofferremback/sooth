@@ -3,7 +3,8 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createRecoveryKey, identityFromRecoveryKey, toBase64 } from "@sooth/crypto"
+import { createRecoveryKey, identityFromRecoveryKey, sealForLink, toBase64 } from "@sooth/crypto"
+import { readLinkKey } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
 import { completion, joinAudio, OWNER, PAUSE, range, said, speak, TestServer } from "../../server/test/harness"
 
@@ -68,12 +69,15 @@ class Machine {
     return JSON.parse(stdout) as T
   }
 
-  approve(code: string, allow = true): Promise<Response> {
-    return this.server.request("POST", "/api/device/approve", this.cookie, { userCode: code, allow })
+  approve(userCode: string, sealedKey: string | null = null): Promise<Response> {
+    return this.server.request("POST", "/api/device/approve", this.cookie, { userCode, allow: true, sealedKey })
   }
 
-  /** Approves the request as soon as the CLI shows its code. */
-  async login(args: string[], { stdin, url = this.server.baseUrl }: { stdin?: string; url?: string } = {}) {
+  /** Approves the request as soon as the CLI shows its code, from a browser that has `browserKey`. */
+  async login(
+    args: string[],
+    { stdin, url = this.server.baseUrl, browserKey }: { stdin?: string; url?: string; browserKey?: string } = {},
+  ) {
     const child = this.spawn(["login", "--server", url, ...args], stdin)
     let stderr = ""
     let approved = false
@@ -84,7 +88,8 @@ class Machine {
         const code = stderr.match(/shows (\w{4}-\w{4})/)?.[1]
         if (code && !approved) {
           approved = true
-          await this.approve(code)
+          const linkKey = readLinkKey(new URL(stderr.match(/Open (\S+)/)![1]!).hash)
+          await this.approve(code, linkKey && browserKey ? await sealForLink(linkKey, browserKey) : null)
         }
       }
     })()
@@ -168,6 +173,26 @@ test("should sign in, keep credentials private and sign out when run headless", 
   expect(await machine.run("whoami")).toMatchObject({ code: 1, stderr: "You're not signed in. Run `sooth login`.\n" })
   machine.expectNoSecrets()
   expect(machine.output.toUpperCase()).not.toContain(machine.recoveryKey)
+}, 20_000)
+
+test("should get the key from the browser that allows it, but only the account's own", async () => {
+  const machine = await createMachine()
+  const { code, stderr } = await machine.login([], { browserKey: await createRecoveryKey() })
+  expect(code).toBe(1)
+  expect(stderr).toContain("belongs to another account")
+  expect(await machine.json("whoami")).toMatchObject({ hasKey: false })
+  await machine.run("logout")
+
+  const login = await machine.login([], { browserKey: machine.recoveryKey })
+  expect(login).toMatchObject({ code: 0, stdout: "Ready. Try `sooth list`.\n" })
+  expect(login.stderr).toContain("Your browser gave this device your recovery key.")
+  expect(await machine.json("words")).toEqual({ words: [] })
+  machine.expectNoSecrets()
+
+  await machine.run("logout")
+  // Whoever doesn't want the key here doesn't ask for it either.
+  const without = await machine.login(["--no-key"], { browserKey: machine.recoveryKey })
+  expect(without.stderr).not.toContain("#key=")
 }, 20_000)
 
 test.each([

@@ -3,6 +3,7 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import { DEFAULT_SETTINGS, type OpenedRecording } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
 import { settingsOn } from "../../../packages/client/test/settings"
+import { sealForLink } from "../../../packages/crypto/src"
 import { completion, FAKE_PROVIDER, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
 
 /** The app is built for this address: `-PsoothServer=http://10.0.2.2:47810`, which is this machine for an emulator. */
@@ -73,9 +74,11 @@ export class Backend {
     return ((await answer.json()) as { name: string }[]).map(({ name }) => name)
   }
 
-  /** What someone presses in the browser. */
-  async answerSignIn(userCode: string, allow: boolean): Promise<void> {
-    const answer = await this.server.request("POST", "/api/device/approve", this.user.cookie, { userCode, allow })
+  /** What someone presses in the browser. One that has the recovery key gives it to whoever has `linkKey`. */
+  async answerSignIn(userCode: string, allow: boolean, linkKey: string | null = null): Promise<void> {
+    const sealedKey = linkKey && (await sealForLink(linkKey, this.user.recoveryKey))
+    const body = { userCode, allow, sealedKey }
+    const answer = await this.server.request("POST", "/api/device/approve", this.user.cookie, body)
     if (!answer.ok) throw new Error(`The server didn't take the code: ${answer.status}`)
   }
 

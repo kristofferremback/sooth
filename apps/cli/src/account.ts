@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
-import { identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@sooth/crypto"
+import { createLinkKey, identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@sooth/crypto"
 import {
   CLEANUP_MODELS,
   cleanupLevelSchema,
   INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
+  withLinkKey,
   WORD_MAX_LENGTH,
   WORDS_MAX,
   wordSchema,
@@ -29,9 +30,10 @@ const DEFAULT_SERVER = "https://sooth.seer.build"
 export const login = command({
   usage: "login [--server URL] [--key-file PATH | --no-key]",
   summary:
-    "Sign this device in from a browser on any device, then add your recovery key.\n" +
-    "The key is asked for, or read from --key-file or stdin. Without it (--no-key) this\n" +
-    "device can only transcribe, and without your words and settings.",
+    "Sign this device in from a browser on any device. A browser where Sooth is unlocked\n" +
+    "also gives it your recovery key. Otherwise the key is asked for, or read from\n" +
+    "--key-file or stdin. Without it (--no-key) this device can only transcribe, and\n" +
+    "without your words and settings.",
   example: "sooth login --key-file ~/sooth-key.txt",
   options: { server: { type: "string" }, "key-file": { type: "string" }, "no-key": { type: "boolean" } },
   async run({ values, print }) {
@@ -43,10 +45,11 @@ export const login = command({
     // Read before the browser step, so a missing file fails at once.
     const keyFromFile = keyFile === undefined ? null : readKeyFile(keyFile)
 
-    const { token, email } = await approveDevice(new Api(server, null))
+    const storedKey = existing?.recoveryKey ?? null
+    const wantsKey = !noKey && keyFromFile === null && !storedKey
+    const { token, email, linkedKey } = await approveDevice(new Api(server, null), wantsKey)
     const api = new Api(server, token)
     const me = await api.me()
-    const storedKey = existing?.recoveryKey ?? null
     if (storedKey && existing!.userId !== me.id) {
       await revokeThisDevice(api)
       throw new CliError(
@@ -62,6 +65,9 @@ export const login = command({
       progress(`This account has no recovery key yet. Create it at ${server}, then run \`sooth key\`.`)
     } else if (storedKey && (await belongsTo(me.publicKey, storedKey).catch(() => false))) {
       progress("Your recovery key is still on this device.")
+    } else if (linkedKey) {
+      await addKey(credentials, me.publicKey, linkedKey)
+      progress("Your browser gave this device your recovery key.")
     } else if (!noKey) {
       await addKey(credentials, me.publicKey, keyFromFile ?? (await askForKey()))
     }
@@ -275,17 +281,26 @@ async function revokeThisDevice(api: Api): Promise<void> {
   if (current) await api.revokeDevice(current.id)
 }
 
-async function approveDevice(api: Api): Promise<{ token: string; email: string }> {
+/** `linkedKey` is the recovery key, when it was wanted and the browser had it. */
+async function approveDevice(
+  api: Api,
+  wantsKey: boolean,
+): Promise<{ token: string; email: string; linkedKey: string | null }> {
+  const linkKey = wantsKey ? await createLinkKey() : null
   const { deviceCode, userCode, approveUrl, expiresAt, pollMs } = await api.startDevice(hostname().slice(0, 80), "cli")
-  progress(`Open ${approveUrl}\nand check that it shows ${userCode}. Waiting...`)
-  openBrowser(approveUrl)
+  const url = linkKey ? withLinkKey(approveUrl, linkKey.publicKey) : approveUrl
+  progress(`Open ${url}\nand check that it shows ${userCode}. Waiting...`)
+  openBrowser(url)
   for (;;) {
     await Bun.sleep(pollMs)
     const poll = await api.pollDevice(deviceCode).catch((error: unknown) => {
       if (error instanceof ApiRequestError && error.status === null && Date.now() < expiresAt) return null
       throw error
     })
-    if (poll?.status === "approved") return poll
+    if (poll?.status === "approved") {
+      const { token, email, sealedKey } = poll
+      return { token, email, linkedKey: linkKey && sealedKey ? await linkKey.open(sealedKey) : null }
+    }
     if (poll?.status === "denied") throw new CliError("The request was denied in the browser.", "denied")
     if (poll?.status === "expired") throw new CliError("The code expired. Run `sooth login` again.", "expired")
   }

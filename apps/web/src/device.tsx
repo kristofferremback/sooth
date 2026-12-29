@@ -1,8 +1,11 @@
 import { ApiRequestError } from "@sooth/client"
+import { sealForLink } from "@sooth/crypto"
 import { DEVICE_KINDS, type DeviceRequest } from "@sooth/protocol"
 import { useEffect, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
+import { forgetLinkKey, linkKeyFor } from "./link-key"
 import { Mark } from "./mark"
+import { MakeKey, Unlock } from "./recovery-key"
 import { Link, navigate, useLocation } from "./router"
 import { explain, Failure, Field, Loading, Screen, useBusy, useLoad } from "./ui"
 
@@ -53,7 +56,9 @@ function EnterCode({ missing = false }: { missing?: boolean }) {
 }
 
 function Request({ code, answered }: { code: string; answered(answer: Answer): void }) {
-  const { api, me } = useAccount()
+  const { api, me, key } = useAccount()
+  const [linkKey] = useState(() => linkKeyFor(code))
+  const [withoutKey, setWithoutKey] = useState(false)
   const [missing, setMissing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
@@ -71,11 +76,30 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
     )
   }
   if (!request) return <Loading />
+  const isBrowser = request.kind === "browser"
+  const place = isBrowser ? "other browser" : DEVICE_KINDS[request.kind]
+  // First the key, as this is the one time that the device can get it without anyone typing it there.
+  if (linkKey && !key && !withoutKey) {
+    if (!me.publicKey) return <MakeKey />
+    return (
+      <Unlock publicKey={me.publicKey} gives={`Once it does, it can unlock your ${place} too.`}>
+        {!isBrowser && (
+          <p className="apart">
+            <button className="tool" onClick={() => setWithoutKey(true)}>
+              Continue without unlocking
+            </button>
+          </p>
+        )}
+      </Unlock>
+    )
+  }
+  const handsOver = linkKey !== null && key !== null
 
   const respond = (allow: boolean) =>
     run(async () => {
       try {
-        await api.answerDevice(code, allow)
+        const sealedKey = allow && handsOver ? await sealForLink(linkKey, key.recoveryKey) : null
+        await api.answerDevice({ userCode: code, allow, sealedKey })
         answered({ code, request, allowed: allow })
       } catch (error) {
         if (isMissing(error)) setMissing(true)
@@ -83,20 +107,29 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
       }
     })
   return (
-    <Screen title="Let a device use Sooth?">
+    <Screen title={isBrowser ? "Unlock another browser?" : "Let a device use Sooth?"}>
       <div className="inset">
         <p className="name">
           It says its name is <bdi>“{request.name}”</bdi>.
         </p>
         <p>
-          It will act as {me.email}. Only allow it if your {DEVICE_KINDS[request.kind]} shows this code:
+          {!isBrowser && `It will act as ${me.email}. `}
+          {handsOver && "It gets your key, so it can open your takes, words and settings. "}
+          {!isBrowser && !handsOver && "It will ask for your recovery key. "}
+          Only allow it if your {place} shows this code:
         </p>
         <p className="key">{request.userCode}</p>
-        <p className="warning">If you didn’t start this, press Deny.</p>
+        <p className="warning">
+          {isBrowser && !handsOver
+            ? "The code alone can’t unlock it. Open the link that it shows, or scan its picture."
+            : "If you didn’t start this, press Deny."}
+        </p>
         <div className="tools">
-          <button className="primary" disabled={busy} onClick={() => respond(true)}>
-            Allow
-          </button>
+          {(handsOver || !isBrowser) && (
+            <button className="primary" disabled={busy} onClick={() => respond(true)}>
+              Allow
+            </button>
+          )}
           <button className="tool" disabled={busy} onClick={() => respond(false)}>
             Deny
           </button>
@@ -112,7 +145,10 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
 function Answered({ request, allowed }: Answer) {
   const { me } = useAccount()
   // The code is used up, so reloading the page must not ask about it again.
-  useEffect(() => navigate("/device", { replace: true }), [])
+  useEffect(() => {
+    forgetLinkKey()
+    navigate("/device", { replace: true })
+  }, [])
   if (!allowed) {
     return (
       <Screen title="Not let in">
@@ -122,9 +158,11 @@ function Answered({ request, allowed }: Answer) {
       </Screen>
     )
   }
+  const isBrowser = request.kind === "browser"
+  const place = isBrowser ? "other browser" : DEVICE_KINDS[request.kind]
   return (
     <Screen
-      title={request.kind === "android" ? "Go back to the Sooth app" : `Go back to your ${DEVICE_KINDS[request.kind]}`}
+      title={request.kind === "android" ? "Go back to the Sooth app" : `Go back to your ${place}`}
       mark={
         <div className="inset">
           <Mark expression="written" size={88} />
@@ -132,7 +170,7 @@ function Answered({ request, allowed }: Answer) {
       }
     >
       <p className="inset">
-        <bdi>“{request.name}”</bdi> is connected.
+        <bdi>“{request.name}”</bdi> is {isBrowser ? "unlocked" : "connected"}.
       </p>
       {!me.publicKey && (
         <>

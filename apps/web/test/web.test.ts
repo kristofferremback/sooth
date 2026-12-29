@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import type { LiveSettings } from "@sooth/client/live-settings"
-import { createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
-import type { DeviceStart, Me } from "@sooth/protocol"
+import { createLinkKey, createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
+import { withLinkKey, type DevicePoll, type DeviceStart, type Me } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { completion, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
 import { settingsOn } from "../../../packages/client/test/settings"
@@ -57,7 +57,20 @@ class Visitor {
   /** Signs in for the first time and saves the key. */
   async setUp(): Promise<string> {
     await this.signIn()
-    return this.saveKey()
+    const key = await this.saveKey()
+    await this.notNow()
+    await this.heading("Your takes will show up here")
+    return key
+  }
+
+  /** Lets passkeys work without anyone there. */
+  async addAuthenticator(): Promise<void> {
+    const cdp = await this.context.newCDPSession(this.page)
+    await cdp.send("WebAuthn.enable")
+    const abilities = { hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true }
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", ...abilities },
+    })
   }
 
   async saveKey(): Promise<string> {
@@ -65,9 +78,10 @@ class Visitor {
     await this.button("I’ve saved it").click()
     await this.page.getByLabel(/last four characters/i).fill(key.slice(-4))
     await this.button("Continue").click()
-    await this.heading("Your takes will show up here")
     return key
   }
+
+  notNow = () => this.button("Not now").click()
 
   async readKey(): Promise<string> {
     const text = await this.page.getByLabel("Recovery key", { exact: true }).innerText()
@@ -161,6 +175,7 @@ test("should make a key, keep it out of reach and open the first take when someo
 
   await page.getByLabel(/last four characters/i).fill(key.slice(-4).toLowerCase())
   await visitor.button("Continue").click()
+  await visitor.notNow()
   await visitor.heading("Your takes will show up here")
   expect(await visitor.storedKeys()).toEqual([{ id: (await me()).id, key }])
 
@@ -202,7 +217,7 @@ test("should open takes in another browser with the right key only", async () =>
 
   const second = await Visitor.open(server)
   await second.signIn()
-  await second.heading("Enter your recovery key")
+  await second.heading("Unlock this browser")
   await second.unlock(await createRecoveryKey())
   await second.see("That key is for another account")
   await second.unlock(key.slice(0, -1))
@@ -210,10 +225,11 @@ test("should open takes in another browser with the right key only", async () =>
   expect(await second.storedKeys()).toEqual([])
 
   await second.page.getByRole("link", { name: "Settings" }).click()
-  await second.see("These settings are locked.")
+  await second.see("These settings are locked")
   await second.page.getByRole("link", { name: "Words" }).click()
-  await second.heading("Enter your recovery key")
+  await second.heading("Unlock this browser")
   await second.unlock(key.toLowerCase())
+  await second.notNow()
   await second.heading("Words")
   await second.page.getByRole("link", { name: "Takes" }).click()
   await second.see("ZEBRA7")
@@ -242,6 +258,7 @@ test("should send someone to the existing key when another window made one first
   await late.button("Continue").click()
   await late.see("A key was already made for this account")
   await late.unlock(key)
+  await late.notNow()
   await late.heading("Your takes will show up here")
   await late.finish(/status of 409/)
   await first.finish()
@@ -418,11 +435,92 @@ test("should let a device in through sign-in, and remove it again", async () => 
 
   await page.getByRole("link", { name: "Sooth" }).click()
   await visitor.saveKey()
+  await visitor.notNow()
   await page.getByRole("link", { name: "Settings" }).click()
   await visitor.button("Remove Laptop").click()
   await visitor.button("Remove for good Laptop").click()
   await visitor.see("None yet")
   await visitor.finish(/status of 404.* \/api\/device\/request$/)
+}, 20_000)
+
+test("should give a new device the key through the link that someone signs up with", async () => {
+  const server = startServer()
+  const device = (await (
+    await server.request("POST", "/api/device/start", null, { name: "Pixel", kind: "android" })
+  ).json()) as DeviceStart
+  const linkKey = await createLinkKey()
+  const visitor = await Visitor.open(server)
+  await visitor.signIn(withLinkKey(device.approveUrl, linkKey.publicKey))
+  const key = await visitor.saveKey()
+  await visitor.see("It gets your key")
+  await visitor.see(device.userCode)
+  await visitor.button("Allow").click()
+  await visitor.heading("Go back to the Sooth app")
+  const res = await server.request("POST", "/api/device/poll", null, { deviceCode: device.deviceCode })
+  const poll = (await res.json()) as DevicePoll & { status: "approved" }
+  expect(await linkKey.open(poll.sealedKey!)).toBe(key)
+  // The server could only pass on its own, so it must not even know this one.
+  for (const text of visitor.sent) expect(text).not.toContain(linkKey.publicKey)
+  expect(await visitor.page.evaluate(() => sessionStorage.length)).toBe(0)
+  await visitor.finish()
+}, 20_000)
+
+test("should unlock a browser from another one, and hand over nothing for the code alone", async () => {
+  const server = startServer()
+  const first = await Visitor.open(server)
+  const key = await first.setUp()
+  const second = await Visitor.open(server)
+  await second.signIn()
+  await second.button("Use a browser that’s already unlocked").click()
+  await second.page.getByRole("img", { name: "QR code of the link" }).waitFor()
+  await second.button("Copy link").click()
+  await second.see("Copied")
+  const link = await second.page.evaluate(() => navigator.clipboard.readText())
+
+  await first.page.goto(link.split("#")[0]!)
+  await first.see("The code alone can’t unlock it.")
+  expect(await first.button("Allow").count()).toBe(0)
+  await first.page.goto("/words")
+  await first.page.goto(link)
+  await first.heading("Unlock another browser?")
+  await first.button("Allow").click()
+  await first.heading("Go back to your other browser")
+  await second.notNow()
+  await second.heading("Your takes will show up here")
+  expect((await second.storedKeys()).map(({ key }) => key)).toEqual([key])
+  for (const text of [...first.sent, ...second.sent]) expect(text).not.toContain(link.split("#key=")[1]!)
+  await first.finish()
+  await second.finish()
+}, 20_000)
+
+test("should unlock with a passkey instead of the key", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  await visitor.addAuthenticator()
+  await visitor.signIn()
+  const key = await visitor.saveKey()
+  await visitor.button("Create a passkey").click()
+  await visitor.heading("Your takes will show up here")
+  for (const text of visitor.sent) expect(text).not.toContain(key.slice(0, 9))
+
+  const { page } = visitor
+  await page.getByRole("link", { name: "Settings" }).click()
+  await visitor.see("Made in Chrome on Linux")
+  await visitor.button("Add a passkey").click()
+  await visitor.see("You already have a passkey for Sooth there.")
+  await visitor.button("Sign out").click()
+  await page.getByRole("link", { name: "Sign in with Google" }).click()
+  await page.getByRole("link", { name: "Unlock this browser" }).click()
+  await visitor.button("Use your passkey").click()
+  await visitor.heading("Your takes will show up here")
+  expect((await visitor.storedKeys()).map(({ key }) => key)).toEqual([key])
+
+  await page.getByRole("link", { name: "Settings" }).click()
+  await visitor.button(/^Remove Chrome/).click()
+  await visitor.button(/^Remove for good/).click()
+  await visitor.see("Removed")
+  expect(await page.getByText("Made in Chrome").count()).toBe(0)
+  await visitor.finish()
 }, 20_000)
 
 test("should turn away an address until an owner invites it", async () => {
@@ -470,6 +568,7 @@ test("should forget the key when signing out, and keep it when the sign-in only 
   expect((await visitor.context.cookies()).map(({ name }) => name)).not.toContain("sooth_session")
   await visitor.signIn()
   await visitor.unlock(key)
+  await visitor.notNow()
   await visitor.see("ZEBRA5")
   await visitor.finish(/status of 401/)
 }, 20_000)
@@ -590,6 +689,7 @@ test("should say there is no room when undoing a removal with 100 words", async 
   await narrow.page.setViewportSize({ width: 320, height: 640 })
   await narrow.signIn("/words")
   await narrow.unlock(key)
+  await narrow.notNow()
   const [field, button] = [narrow.page.getByLabel(/Add words/), narrow.button("Add")]
   expect((await field.boundingBox())!.y).toBe((await button.boundingBox())!.y)
   await narrow.finish()

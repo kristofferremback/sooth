@@ -1,3 +1,5 @@
+import { useEffect } from "react"
+import { linkKeyFor } from "./link-key"
 import { useLocation } from "./router"
 import { SaidOrWritten } from "./said-or-written"
 import { Screen } from "./ui"
@@ -18,8 +20,10 @@ function SignIn({ next, children = "Sign in with Google" }: { next: string; chil
 }
 
 export function Welcome({ expired }: { expired: boolean }) {
-  const { pathname, search } = useLocation()
+  const { pathname, search, searchParams } = useLocation()
   const next = pathname + search
+  // Before the sign-in loses it.
+  useEffect(() => void linkKeyFor(searchParams.get("code")), [])
   if (expired) {
     return (
       <Screen title="Your sign-in ended">

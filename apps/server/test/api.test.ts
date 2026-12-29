@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
+import { toBase64 } from "@sooth/crypto"
 import type {
   ApiError,
   Change,
@@ -99,9 +100,9 @@ test("should refuse a cookie request that changes something when it comes from a
   }
 })
 
-test("should return the device token exactly once when the request is approved", async () => {
+test("should return the device token and the sealed key exactly once when the request is approved", async () => {
   const server = new TestServer()
-  const { cookie, token } = await server.createUser()
+  const { id, cookie, token, identity } = await server.createUser()
   const res = await server.request("POST", "/api/device/start", null, { name: "Pixel", kind: "android" })
   const start = (await res.json()) as DeviceStart
   expect(start.userCode).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
@@ -113,12 +114,19 @@ test("should return the device token exactly once when the request is approved",
   const request = await server.request("GET", `/api/device/request?code=${typed}`, cookie)
   expect(await request.json()).toEqual({ userCode: start.userCode, name: "Pixel", kind: "android" })
   const approve = (credentials: string) =>
-    server.request("POST", "/api/device/approve", credentials, { userCode: typed, allow: true })
+    server.request("POST", "/api/device/approve", credentials, { userCode: typed, allow: true, sealedKey: "c2VhbGVk" })
   expect((await approve(token)).status).toBe(401)
   expect((await approve(cookie)).status).toBe(204)
   expect((await approve(cookie)).status).toBe(404)
 
-  expect(await poll()).toEqual({ status: "approved", token: expect.stringMatching(/^sooth_/), email: OWNER })
+  expect(await poll()).toEqual({
+    status: "approved",
+    token: expect.stringMatching(/^sooth_/),
+    userId: id,
+    email: OWNER,
+    publicKey: toBase64(identity.publicKey),
+    sealedKey: "c2VhbGVk",
+  })
   expect(await poll()).toEqual({ status: "expired" })
 })
 
@@ -127,9 +135,45 @@ test("should tell the device when its request is denied", async () => {
   const { cookie } = await server.createUser()
   const res = await server.request("POST", "/api/device/start", null, { name: "Mac", kind: "mac" })
   const { userCode, deviceCode } = (await res.json()) as DeviceStart
-  await server.request("POST", "/api/device/approve", cookie, { userCode, allow: false })
+  await server.request("POST", "/api/device/approve", cookie, { userCode, allow: false, sealedKey: null })
   const poll = await server.request("POST", "/api/device/poll", null, { deviceCode })
   expect(await poll.json()).toEqual({ status: "denied" })
+})
+
+test("should pass a sealed key between two browsers of one account, and no token", async () => {
+  const server = new TestServer()
+  const { cookie } = await server.createUser()
+  await server.request("POST", "/api/invites", cookie, { email: "friend@example.com" })
+  const friend = await server.createUser("friend@example.com")
+  const res = await server.request("POST", "/api/device/start", cookie, { name: "Firefox on Linux", kind: "browser" })
+  const { userCode, deviceCode } = (await res.json()) as DeviceStart
+  const answer = async (credentials: string, sealedKey: string | null) =>
+    (await server.request("POST", "/api/device/approve", credentials, { userCode, allow: true, sealedKey })).status
+  expect((await server.request("GET", `/api/device/request?code=${userCode}`, friend.cookie)).status).toBe(404)
+  expect(await answer(friend.cookie, "ZnJpZW5k")).toBe(404)
+  expect(await answer(cookie, null)).toBe(400)
+  expect(await answer(cookie, "c2VhbGVk")).toBe(204)
+  const poll = await server.request("POST", "/api/device/poll", null, { deviceCode })
+  expect(await poll.json()).toEqual({ status: "unlocked", sealedKey: "c2VhbGVk" })
+  expect(await (await server.request("GET", "/api/devices", cookie)).json()).toHaveLength(1)
+})
+
+test("should keep each account's locked copies of its key", async () => {
+  const server = new TestServer()
+  const { cookie } = await server.createUser()
+  await server.request("POST", "/api/invites", cookie, { email: "friend@example.com" })
+  const friend = await server.createUser("friend@example.com")
+  const hasPasskey = async () => ((await (await server.request("GET", "/api/me", cookie)).json()) as Me).hasPasskey
+  const list = async (credentials: string) => (await server.request("GET", "/api/passkeys", credentials)).json()
+  expect(await hasPasskey()).toBe(false)
+  const passkey = { id: "cGFzc2tleQ", name: "Chrome on Android", lockedKey: "c2VhbGVk" }
+  expect((await server.request("POST", "/api/passkeys", cookie, passkey)).status).toBe(204)
+  expect(await hasPasskey()).toBe(true)
+  expect(await list(cookie)).toEqual([{ ...passkey, createdAt: expect.any(Number) }])
+  expect(await list(friend.cookie)).toEqual([])
+  expect((await server.request("DELETE", `/api/passkeys/${passkey.id}`, friend.cookie)).status).toBe(404)
+  expect((await server.request("DELETE", `/api/passkeys/${passkey.id}`, cookie)).status).toBe(204)
+  expect(await hasPasskey()).toBe(false)
 })
 
 test("should refuse a revoked device but let its running take finish", async () => {
@@ -339,7 +383,11 @@ test("should keep what a lost device must not do to the browser session", async 
     ["POST", "/api/invites", { email: "friend@example.com" }, 201],
     ["DELETE", "/api/invites/x", undefined, 404],
     ["GET", "/api/device/request?code=x", undefined, 404],
-    ["POST", "/api/device/approve", { userCode: "x", allow: true }, 404],
+    ["POST", "/api/device/approve", { userCode: "x", allow: true, sealedKey: null }, 404],
+    ["GET", "/api/passkeys", undefined, 200],
+    ["POST", "/api/passkeys", { id: "x", name: "Chrome", lockedKey: "c2VhbGVk" }, 204],
+    ["DELETE", "/api/passkeys/x", undefined, 204],
+    ["POST", "/api/device/start", { name: "Chrome", kind: "browser" }, 200],
   ] as const
   for (const [method, path, body, status] of requests) {
     expect((await server.request(method, path, token, body)).status).toBe(401)
@@ -358,7 +406,7 @@ test("should do nothing for a page of another account than the browser's", async
   ).json()) as DeviceStart
   const requests = [
     ["PUT", "/api/me/public-key", { publicKey: Buffer.from(new Uint8Array(32).fill(9)).toString("base64") }],
-    ["POST", "/api/device/approve", { userCode: start.userCode, allow: true }],
+    ["POST", "/api/device/approve", { userCode: start.userCode, allow: true, sealedKey: null }],
     ["PUT", `/api/pieces/${"a".repeat(22)}`, { version: 1, content: "c2VhbGVk" }],
     ["GET", "/api/recordings", undefined],
     ["POST", "/api/logout", undefined],

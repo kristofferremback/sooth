@@ -1,4 +1,4 @@
-import type { DeviceKind } from "./api"
+import type { RequestKind } from "./api"
 import type { Settings, WordsChange } from "./settings"
 
 // Without the schemas, so that the Android app can have the lists without loading them.
@@ -21,7 +21,12 @@ export const CLEANUP_LEVELS = [
 ] as const
 
 /** For the middle of a sentence. */
-export const DEVICE_KINDS: Record<DeviceKind, string> = { cli: "terminal", android: "phone", mac: "Mac" }
+export const DEVICE_KINDS: Record<RequestKind, string> = {
+  cli: "terminal",
+  android: "phone",
+  mac: "Mac",
+  browser: "browser",
+}
 
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50

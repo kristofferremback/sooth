@@ -19,6 +19,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
@@ -168,8 +169,12 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun getToken(promise: Promise) = answer(promise) { sooth.credentials.signedIn?.token }
 
-    override fun signIn(email: String, token: String, promise: Promise) = answer(promise) {
-        sooth.signIn(email, token)
+    override fun signIn(email: String, token: String, linked: ReadableMap?, promise: Promise) = answer(promise) {
+        val account = linked?.run {
+            val bytes = { name: String -> fromBase64(getString(name)!!) }
+            LinkedAccount(getString("userId")!!, bytes("publicKey"), bytes("sealedKey"))
+        }
+        sooth.signIn(email, token, account)
         null
     }
 
@@ -179,6 +184,10 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     override fun getPendingSignIn(promise: Promise) = answer(promise) { sooth.pendingSignIn }
+
+    override fun makeLinkKey(promise: Promise) = answer(promise) {
+        Base64.encodeToString(sooth.linkKey.make(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    }
 
     override fun setPendingSignIn(value: String?, promise: Promise) = answer(promise) {
         sooth.pendingSignIn = value

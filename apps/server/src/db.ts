@@ -100,6 +100,17 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE UNIQUE INDEX pieces_by_number ON pieces(user_id, number);
   `,
+  `
+  ALTER TABLE device_requests ADD COLUMN sealed_key BLOB;
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    locked_key BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX passkeys_by_user ON passkeys(user_id);
+  `,
 ]
 
 export function openDatabase(dataDir: string): Database {

@@ -512,6 +512,50 @@ p.key + .tools {
   margin-top: 20px;
 }
 
+.inset > p + .primary,
+.inset > p + .tools {
+  margin-top: 20px;
+}
+
+.inset > form > .tool,
+.inset > .apart > .tool {
+  margin-left: calc(-1 * var(--tool-inset));
+}
+
+.inset > .problem + .tool {
+  margin: 12px 0 0 calc(-1 * var(--tool-inset));
+}
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+  max-width: 34em;
+  margin-top: 24px;
+}
+
+.link > div {
+  flex: 1 1 240px;
+}
+
+.link .key {
+  margin: 12px 0;
+}
+
+.link .tool {
+  margin-left: calc(-1 * var(--tool-inset));
+}
+
+.qr {
+  flex: none;
+  width: 200px;
+  height: 200px;
+  border-radius: 12px;
+  /* Many cameras only find a dark code on a light ground. */
+  background: var(--ink);
+  fill: var(--ground);
+}
+
 main .inset > .key {
   max-width: 24em;
 }

@@ -1,5 +1,6 @@
 import { Api } from "@sooth/client/api"
 import type { DeviceStart } from "@sooth/protocol"
+import { withLinkKey } from "@sooth/protocol/link"
 import { useEffect, useState } from "react"
 import { Platform, StyleSheet, View } from "react-native"
 import NativeSooth from "./NativeSooth"
@@ -54,12 +55,13 @@ export function useSignIn(): SignIn {
           if (answer.status === "approved") {
             approved = answer
             // Also when this has been cancelled or closed since.
-            await NativeSooth.signIn(answer.email, answer.token)
+            const { email, token, userId, publicKey, sealedKey } = answer
+            await NativeSooth.signIn(email, token, publicKey && sealedKey ? { userId, publicKey, sealedKey } : null)
             return setState({ kind: "idle" })
           }
           if (over) return
           setProblem(null)
-          if (answer.status !== "pending") return await end(answer.status)
+          if (answer.status === "denied" || answer.status === "expired") return await end(answer.status)
         } catch (error) {
           if (!over) {
             const offline = "Can’t reach Sooth. Sign-in continues when you’re back online."
@@ -86,7 +88,12 @@ export function useSignIn(): SignIn {
       setProblem(null)
       setState({ kind: "starting" })
       try {
-        const next = await api.startDevice(phoneName(), "android")
+        const started = await api.startDevice(phoneName(), "android")
+        // A phone that has the key already doesn't make anyone unlock their browser for it.
+        const { unlocked } = await NativeSooth.getState()
+        const next = unlocked
+          ? started
+          : { ...started, approveUrl: withLinkKey(started.approveUrl, await NativeSooth.makeLinkKey()) }
         await NativeSooth.setPendingSignIn(JSON.stringify(next))
         setState({ kind: "waiting", request: next })
         await openPage(next.approveUrl)

@@ -21,7 +21,7 @@ class TestReceiver : BroadcastReceiver() {
         val sooth = context.sooth
         when (intent.getStringExtra("do")) {
             "sign-in" ->
-                sooth.signIn(intent.getStringExtra("email").orEmpty(), intent.getStringExtra("token").orEmpty())
+                sooth.signIn(intent.getStringExtra("email").orEmpty(), intent.getStringExtra("token").orEmpty(), null)
             "sign-out" -> sooth.signOut()
             "add-recent" -> {
                 val createdAt = System.currentTimeMillis() - intent.getStringExtra("ago").orEmpty().toLong()
@@ -91,6 +91,8 @@ class TestReceiver : BroadcastReceiver() {
             .put("notice", (state as? BubbleState.Noticing)?.notice?.text)
             .put("targets", JSONObject(targets))
             .put("signedIn", sooth.credentials.signedIn != null)
+            .put("unlocked", sooth.vault.isOpen)
+            .put("pendingSignIn", sooth.pendingSignIn?.let(::JSONObject))
             .put("said", JSONArray(TestListener.said))
             .put("unsent", sooth.takes.unsent)
             .put("recent", JSONArray(sooth.recent.list().map { it.text }))

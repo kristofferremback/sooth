@@ -24,12 +24,22 @@ Your custom words, your instructions for the cleanup and your choice of models a
 server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the rest. A
 device without the recovery key can dictate, but without your words and settings.
 
+You rarely have to type the recovery key:
+
+- A new device or browser makes a key pair for one time and puts the public half in the link that lets it in, after the
+  `#`, which browsers never send to the server. A browser that is unlocked locks the recovery key with it when you press
+  Allow, and the server passes that on without being able to open it. The short code alone isn't enough for this.
+- A passkey can lock a copy of the recovery key, which the server keeps. Only the passkey opens it. Your browser, phone
+  or password manager holds the passkey, and has to support its PRF extension.
+
+Removing a device stops it from getting anything new. It keeps the key and what it already has.
+
 What the server can see:
 
 - While you dictate, and until the recording is saved: the audio, the text, your words and settings, and any screen text
   the app sends along. It has to, to transcribe. They are kept in memory only, never written to disk or logs.
-- Always: your email address and devices, how many custom words you have and when they changed, and each recording's date,
-  duration, size and models.
+- Always: your email address, devices and passkeys (never their secrets), how many custom words you have and when they
+  changed, and each recording's date, duration, size and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
   kept when a recording is deleted. You see your own under Settings, and an owner sees everyone's.
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
@@ -70,7 +80,7 @@ bun run --cwd apps/cli build
 It needs ffmpeg to read audio files.
 
 ```sh
-sooth login                        # approve in any browser, then enter your recovery key
+sooth login                        # allow it in a browser, which also hands over your recovery key
 sooth transcribe memo.m4a          # any audio or video file up to an hour
 sooth list
 sooth search "release notes"
@@ -84,9 +94,9 @@ sooth settings instructions "Never end with a period."
 `sooth --help` lists every command, and each one has its own `--help`. With `--json` a command prints one JSON document.
 The exit code is 0 when it worked, 1 when it failed and 2 when the command was mistyped.
 
-On a machine without a browser, open the URL somewhere else. `sooth login --key-file PATH` reads the key from a file, or
-pipe it in. With `--no-key` you can transcribe, but without your words and settings, and not open recordings; `sooth key`
-adds the key later.
+On a machine without a browser, open the URL somewhere else. If that browser isn't unlocked, `sooth login` asks for the
+recovery key. `sooth login --key-file PATH` reads the key from a file, or pipe it in. With `--no-key` you can
+transcribe, but without your words and settings, and not open recordings; `sooth key` adds the key later.
 
 The token and recovery key are stored in `~/.config/sooth/credentials.json`, readable only by you. `sooth logout` deletes
 them.

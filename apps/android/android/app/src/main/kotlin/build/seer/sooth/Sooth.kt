@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Credentials
+import build.seer.sooth.take.LinkKey
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
@@ -68,12 +69,14 @@ class Sooth(private val context: Context) {
     private val againDir = File(context.cacheDir, "again")
 
     /** A sign-in that waits for the browser. The app may be killed meanwhile. */
+    val linkKey = LinkKey(File(context.filesDir, "link-key"), sealer)
     private val pendingSignInFile = File(context.filesDir, "pending-sign-in")
     var pendingSignIn: String?
         get() = sealer.read(pendingSignInFile)?.decodeToString()
         set(value) {
             if (value == null) {
                 pendingSignInFile.delete()
+                linkKey.clear()
             } else {
                 sealer.write(pendingSignInFile, value.encodeToByteArray())
             }
@@ -102,9 +105,12 @@ class Sooth(private val context: Context) {
         )
     }
 
-    fun signIn(email: String, token: String) {
+    /** `linked` is what the browser that allowed it handed over, if it did. */
+    fun signIn(email: String, token: String, linked: LinkedAccount?) {
         if (credentials.account?.email != email) forgetRecordings()
         credentials.signIn(email, token)
+        // Without a key that fits, the app asks for it.
+        linked?.run { linkKey.open(sealedKey)?.let { vault.unlock(userId, publicKey, it) } }
         pendingSignIn = null
         takes.retryHeld()
         diagnostics.send()
@@ -203,6 +209,8 @@ class Sooth(private val context: Context) {
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply { init(spec) }.generateKey()
     }
 }
+
+class LinkedAccount(val userId: String, val publicKey: ByteArray, val sealedKey: ByteArray)
 
 /** Something that people wait for. Asking for the next one stops the one before. On the main thread. */
 private class OneAtATime {

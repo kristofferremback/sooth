@@ -8,6 +8,7 @@ import {
   encodeFrame,
   FRAME_MS,
   type ClientMessage,
+  type DeviceAnswer,
   type DevicePoll,
   type DeviceStart,
   type Me,
@@ -291,7 +292,8 @@ export class TestServer {
     const start = (await (
       await this.request("POST", "/api/device/start", null, { name: "Laptop", kind: "cli" })
     ).json()) as DeviceStart
-    await this.request("POST", "/api/device/approve", cookie, { userCode: start.userCode, allow: true })
+    const answer: DeviceAnswer = { userCode: start.userCode, allow: true, sealedKey: null }
+    await this.request("POST", "/api/device/approve", cookie, answer)
     const poll = await this.request("POST", "/api/device/poll", null, { deviceCode: start.deviceCode })
     const { token } = (await poll.json()) as DevicePoll & { status: "approved" }
     this.tokens.push(token)

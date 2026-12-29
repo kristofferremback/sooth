@@ -48,6 +48,12 @@ export interface WrittenAgain {
   cleanup: string
 }
 
+export interface LinkedAccount {
+  userId: string
+  publicKey: string
+  sealedKey: string
+}
+
 /** The part of the app that also works when the app is closed. */
 export interface Spec extends TurboModule {
   /** `server` is the origin this build talks to. */
@@ -89,12 +95,18 @@ export interface Spec extends TurboModule {
   getToken(): Promise<string | null>
   /** The server doesn't take it any more. */
   refuseToken(token: string): void
-  /** Also forgets the pending sign-in. */
-  signIn(email: string, token: string): Promise<void>
+  /**
+   * Also forgets the pending sign-in. With `linked` it unlocks the phone, unless that was locked for another link than
+   * the one with the last `makeLinkKey`.
+   */
+  signIn(email: string, token: string, linked: LinkedAccount | null): Promise<void>
   /** Takes the account and all its takes and texts off the phone. Revoke the token with the server first. */
   signOut(): Promise<void>
   /** Kept encrypted, for a sign-in that goes on after the app was killed. Null when there is none. */
   getPendingSignIn(): Promise<string | null>
+  /** The one-time key for the link of the next pending sign-in: packages/protocol/src/link.ts tells more. */
+  makeLinkKey(): Promise<string>
+  /** Null also forgets the key of its link. */
   setPendingSignIn(value: string | null): Promise<void>
 
   setBubbleShown(shown: boolean): void

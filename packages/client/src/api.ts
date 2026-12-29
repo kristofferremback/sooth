@@ -1,18 +1,21 @@
 import type {
   ApiError,
   Device,
+  DeviceAnswer,
   DevicePoll,
-  DeviceKind,
   DeviceRequest,
   DeviceStart,
   Invite,
   Me,
+  NewPasskey,
   NewPayload,
   NewPiece,
   PersonUsage,
+  Passkey,
   Pieces,
   RecordingPage,
   RecordingSummary,
+  RequestKind,
 } from "@sooth/protocol"
 // By itself, so that the Android app doesn't have to load the schemas.
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
@@ -58,15 +61,18 @@ export class Api {
   pieces = (after = 0) => this.json<Pieces>("GET", `/api/pieces?${new URLSearchParams({ after: `${after}` })}`)
   writePiece = (id: string, next: NewPiece) => this.request("PUT", `/api/pieces/${id}`, next)
 
-  startDevice = (name: string, kind: DeviceKind) =>
+  startDevice = (name: string, kind: RequestKind) =>
     this.json<DeviceStart>("POST", "/api/device/start", { name, kind })
   pollDevice = (deviceCode: string) => this.json<DevicePoll>("POST", "/api/device/poll", { deviceCode })
   devices = () => this.json<Device[]>("GET", "/api/devices")
   revokeDevice = (id: string) => this.remove(`/api/devices/${encodeURIComponent(id)}`)
   deviceRequest = (userCode: string) =>
     this.json<DeviceRequest>("GET", `/api/device/request?${new URLSearchParams({ code: userCode })}`)
-  answerDevice = (userCode: string, allow: boolean) =>
-    this.request("POST", "/api/device/approve", { userCode, allow })
+  answerDevice = (answer: DeviceAnswer) => this.request("POST", "/api/device/approve", answer)
+
+  passkeys = () => this.json<Passkey[]>("GET", "/api/passkeys")
+  addPasskey = (passkey: NewPasskey) => this.request("POST", "/api/passkeys", passkey)
+  deletePasskey = (id: string) => this.remove(`/api/passkeys/${encodeURIComponent(id)}`)
 
   invites = () => this.json<Invite[]>("GET", "/api/invites")
   createInvite = (email: string) => this.json<Invite>("POST", "/api/invites", { email })
