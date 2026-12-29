@@ -1,8 +1,8 @@
-import { Api, ApiRequestError, type Visit } from "@sooth/client"
-import { LiveSettings } from "@sooth/client/live-settings"
-import { toBase64, type Identity } from "@sooth/crypto"
-import type { Me, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Api, ApiRequestError, openRecording, type Visit } from "@sooth/client"
+import { LiveAccount } from "@sooth/client/live-account"
+import { identityFromRecoveryKey, toBase64, type Identity } from "@sooth/crypto"
+import type { Me, RecordingSummary } from "@sooth/protocol"
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
@@ -28,17 +28,21 @@ type State =
   | { kind: "loading" }
   | { kind: "failed"; error: unknown }
   | { kind: "signedOut"; expired: boolean }
-  | { kind: "signedIn"; me: Me; privateKey: CryptoKey | null }
+  | { kind: "signedIn"; me: Me; unlocked: Key | null }
+
+export interface Key {
+  recoveryKey: string
+  identity: Identity
+}
 
 export interface Account {
   api: Api
   me: Me
-  privateKey: CryptoKey | null
-  settings: Settings
-  /** These show the change at once. They reject, with the old value back, when it can't be saved. */
-  changeSettings(patch: SettingsPatch): Promise<void>
-  changeWords(change: WordsChange): Promise<void>
-  unlock(identity: Identity): Promise<void>
+  /** Null in a browser that was never given it. */
+  key: Key | null
+  /** Null without the key, and until the server has answered. */
+  live: LiveAccount | null
+  unlock(key: Key): Promise<void>
   /** Asks the server for the account again. */
   refresh(): Promise<Me>
   signOut(): Promise<void>
@@ -56,7 +60,7 @@ export function App() {
     try {
       const me = await new Api(location.origin, null).me()
       // A browser that won't open its storage is asked for the key, like one that never had it.
-      setState({ kind: "signedIn", me, privateKey: await loadKey(me.id).catch(() => null) })
+      setState({ kind: "signedIn", me, unlocked: await storedKey(me).catch(() => null) })
     } catch (error) {
       const signedOut = error instanceof ApiRequestError && error.status === 401
       setState(signedOut ? { kind: "signedOut", expired: false } : { kind: "failed", error })
@@ -96,13 +100,13 @@ export function App() {
     return (
       <SignedIn
         key={state.me.id}
-        {...state}
-        update={(me, privateKey) => setState({ kind: "signedIn", me, privateKey })}
+        me={state.me}
+        unlocked={state.unlocked}
+        update={(me, unlocked) => setState({ kind: "signedIn", me, unlocked })}
         lost={(reason) => (reason === "signed_out" ? setState({ kind: "signedOut", expired: true }) : void load())}
         startOver={load}
-      >
-        <Page pathname={pathname} />
-      </SignedIn>
+        pathname={pathname}
+      />
     )
   }
 
@@ -132,43 +136,71 @@ export function App() {
   )
 }
 
-function Page({ pathname }: { pathname: string }) {
-  const { me, privateKey } = useAccount()
+async function storedKey(me: Me): Promise<Key | null> {
+  const recoveryKey = await loadKey(me.id)
+  if (!recoveryKey) return null
+  const identity = await identityFromRecoveryKey(recoveryKey)
+  return toBase64(identity.publicKey) === me.publicKey ? { recoveryKey, identity } : null
+}
+
+function Page({ pathname, error, retry }: { pathname: string; error: unknown; retry: () => void }) {
+  const { me, key, live } = useAccount()
   // A device waiting for an answer comes first: its code expires.
   if (pathname === "/device") return <DeviceApproval />
   if (!me.publicKey) return <MakeKey />
-  if (pathname === "/words") return <Words />
-  if (pathname === "/settings") return <SettingsScreen />
   if (pathname === "/usage") return <UsageScreen />
-  return privateKey ? <Takes privateKey={privateKey} /> : <Unlock publicKey={me.publicKey} />
+  if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
+  if (!key) return <Unlock publicKey={me.publicKey} />
+  if (live) {
+    if (pathname === "/settings") return <SettingsScreen live={live} />
+    if (pathname === "/words") return <Words settings={live.settings} />
+    return <Takes pages={live.takes} privateKey={key.identity.privateKey} />
+  }
+  if (!error) return <Loading />
+  return (
+    <main className="inset">
+      <Failure error={error} retry={retry} />
+    </main>
+  )
 }
 
 function SignedIn(props: {
   me: Me
-  privateKey: CryptoKey | null
-  update(me: Me, privateKey: CryptoKey | null): void
+  unlocked: Key | null
+  update(me: Me, key: Key | null): void
   lost: Visit["lost"]
   startOver(): Promise<void>
-  children: ReactNode
+  pathname: string
 }) {
-  const { me, privateKey, update, lost, startOver, children } = props
+  const { me, unlocked: key, update, lost, startOver, pathname } = props
   const api = useMemo(() => new Api(location.origin, null, { userId: me.id, lost }), [])
-  const live = useMemo(() => new LiveSettings(api, me.settings), [])
+  const [live, setLive] = useState<LiveAccount | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const load = async ({ identity }: Key) => {
+    setError(null)
+    const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, me.id, sealed)
+    try {
+      setLive(await LiveAccount.load(api, { pieces: identity.pieces, openTake }))
+    } catch (error) {
+      setError(error)
+    }
+  }
+  useEffect(() => void (key && load(key)), [key])
+  useEffect(() => live?.listen(), [live])
+  useReturn(() => live?.wake())
   const account: Account = {
     api,
     me,
-    privateKey,
-    settings: useSyncExternalStore(live.subscribe, live.get),
-    changeSettings: live.change,
-    changeWords: live.changeWords,
-    async unlock(identity) {
+    key,
+    live,
+    async unlock(key) {
       // A browser that won't keep the key can still use it until the page closes, and asks for it again after that.
-      await saveKey(me.id, identity.privateKey).catch(() => {})
-      update({ ...me, publicKey: toBase64(identity.publicKey) }, identity.privateKey)
+      await saveKey(me.id, key.recoveryKey).catch(() => {})
+      update({ ...me, publicKey: toBase64(key.identity.publicKey) }, key)
     },
     async refresh() {
       const latest = await api.me()
-      update(latest, privateKey)
+      update(latest, key)
       return latest
     },
     async signOut() {
@@ -181,7 +213,26 @@ function SignedIn(props: {
       await startOver()
     },
   }
-  return <AccountContext value={account}>{children}</AccountContext>
+  return (
+    <AccountContext value={account}>
+      <Page pathname={pathname} error={error} retry={() => void load(key!)} />
+    </AccountContext>
+  )
+}
+
+/** Runs when someone comes back to this window, or gets back online. */
+function useReturn(returned: () => void) {
+  useEffect(() => {
+    const visible = () => document.visibilityState === "visible" && returned()
+    window.addEventListener("focus", returned)
+    window.addEventListener("online", returned)
+    document.addEventListener("visibilitychange", visible)
+    return () => {
+      window.removeEventListener("focus", returned)
+      window.removeEventListener("online", returned)
+      document.removeEventListener("visibilitychange", visible)
+    }
+  })
 }
 
 function NoticeBar({ notice, close }: { notice: Notice | null; close: () => void }) {

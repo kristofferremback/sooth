@@ -5,8 +5,8 @@ import {
   deviceStartSchema,
   diagnosticsSchema,
   newPayloadSchema,
-  settingsPatchSchema,
-  wordsChangeSchema,
+  newPieceSchema,
+  PIECE_ID,
   type Me,
 } from "@sooth/protocol"
 import { z } from "zod"
@@ -22,10 +22,11 @@ import {
 import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Log } from "./log"
+import type { Pieces } from "./pieces"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
 import type { Usage } from "./usage"
-import { patchSettings, setPublicKey, updateWords, type User } from "./users"
+import { setPublicKey, type User } from "./users"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
 export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
@@ -43,6 +44,7 @@ const pageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 
+const afterQuery = z.object({ after: z.coerce.number().int().min(0).default(0) })
 const periodQuery = z.object({ from: z.coerce.number().int().min(0), to: z.coerce.number().int().min(0) })
 
 const noContent = () => new Response(null, { status: 204 })
@@ -60,11 +62,14 @@ export function createApiRoutes(deps: {
   db: Database
   auth: Auth
   recordings: Recordings
+  pieces: Pieces
   usage: Usage
+  /** A device that was signed out must not hear any more. */
+  signedOut(deviceId: string): void
   timing: Timing
   log: Log
 }): Routes {
-  const { baseUrl, db, auth, recordings, usage, timing, log } = deps
+  const { baseUrl, db, auth, recordings, pieces, usage, timing, log } = deps
 
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
@@ -88,7 +93,6 @@ export function createApiRoutes(deps: {
           email: user.email,
           owner: auth.isOwner(user),
           publicKey: user.publicKey && toBase64(user.publicKey),
-          settings: user.settings,
         }
         return Response.json(me)
       }),
@@ -111,22 +115,25 @@ export function createApiRoutes(deps: {
       }),
     },
     "/api/logout": { POST: (req) => auth.logout(req) },
-    "/api/settings": {
-      PATCH: signedIn(async (req, { user }) =>
-        Response.json(patchSettings(db, user.id, await readBody(req, settingsPatchSchema))),
-      ),
+    "/api/pieces": {
+      GET: signedIn((req, { user }) => Response.json(pieces.answer(user.id, readQuery(req, afterQuery).after))),
     },
-    "/api/words": {
-      POST: signedIn(async (req, { user }) =>
-        Response.json(updateWords(db, user.id, await readBody(req, wordsChangeSchema))),
-      ),
+    "/api/pieces/:id": {
+      PUT: signedIn(async (req, { user }) => {
+        const id = param(req, "id")
+        if (!PIECE_ID.test(id)) throw new HttpError(400, "bad_request", "Invalid id")
+        pieces.write(user.id, id, await readBody(req, newPieceSchema))
+        return noContent()
+      }),
     },
     "/api/devices": {
       GET: signedIn((_req, { user, deviceId }) => Response.json(listDevices(db, user.id, deviceId))),
     },
     "/api/devices/:id": {
       DELETE: signedIn((req, { user }) => {
-        if (!revokeDevice(db, user.id, param(req, "id"))) throw notFound("Device")
+        const id = param(req, "id")
+        if (!revokeDevice(db, user.id, id)) throw notFound("Device")
+        deps.signedOut(id)
         return noContent()
       }),
     },

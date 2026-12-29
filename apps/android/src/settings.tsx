@@ -1,3 +1,4 @@
+import type { LiveSettings } from "@sooth/client/live-settings"
 import { when } from "@sooth/client/time"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import {
@@ -17,15 +18,20 @@ import { explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
 import { Button, ConfirmButton, Failure, Field, Heading, Loading, Press, Screen, Title, Words } from "./ui"
+import { NeedsKey } from "./unlock"
 
 export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; signIn: SignIn; unlock: () => void }) {
   const { account, error, connect } = useConnection()
   return (
     <Screen>
       <Title>Settings</Title>
-      {account ? (
+      {account && (account.live || !state.unlocked) ? (
         <>
-          <Choices account={account} />
+          {account.live ? (
+            <Choices live={account.live.settings} />
+          ) : (
+            <NeedsKey what="Speech to text and tidy-up" unlock={unlock} />
+          )}
           <Devices account={account} />
           {account.me.owner && <Invites />}
         </>
@@ -36,7 +42,6 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
       )}
       <Heading>Account</Heading>
       <Words color="quiet">{state.email}</Words>
-      {!state.unlocked && account?.me.publicKey && <Button onPress={unlock}>Enter your recovery key</Button>}
       <SignOut unsent={state.unsentTakes} signOut={signIn.signOut} />
     </Screen>
   )
@@ -53,11 +58,11 @@ export function SignOut({ unsent, signOut }: { unsent: number; signOut: () => Pr
   )
 }
 
-function Choices({ account }: { account: Account }) {
-  const settings = useSettings(account)
+function Choices({ live }: { live: LiveSettings }) {
+  const settings = useSettings(live)
   const say = useNotice()
   const change = (patch: SettingsPatch) =>
-    account.live
+    live
       .change(patch)
       // The server may have refused a recording because of what was chosen before.
       .then(() => NativeSooth.retryHeld())

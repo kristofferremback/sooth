@@ -2,8 +2,31 @@ import { useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useConnection } from "./account"
 import NativeSooth from "./NativeSooth"
-import { explain } from "./server"
-import { Button, Failure, Field, Screen, Title, useBack, Words } from "./ui"
+import { explain, openWeb, server } from "./server"
+import { Button, Failure, Field, Problem, Screen, Title, useBack, Words } from "./ui"
+
+/** In the place of what this phone can't open yet. */
+export function NeedsKey({ what, unlock }: { what: string; unlock: () => void }) {
+  const { account } = useConnection()
+  const [problem, setProblem] = useState<string | null>(null)
+  if (!account) return null
+  return account.me.publicKey ? (
+    <>
+      <Words style={styles.why}>{what} are locked. This phone needs your recovery key to open them.</Words>
+      <Button primary onPress={unlock}>
+        Enter your recovery key
+      </Button>
+    </>
+  ) : (
+    <>
+      <Words style={styles.why}>First make your recovery key on the web. It locks what you say, and only you have it.</Words>
+      <Problem>{problem}</Problem>
+      <Button primary onPress={async () => setProblem(await openWeb(server))} accessibilityHint="Opens in your browser">
+        Make your recovery key
+      </Button>
+    </>
+  )
+}
 
 /** The key is in the person's hands only, so the phone has to be given it once. */
 export function Unlock({ close }: { close: () => void }) {
@@ -35,8 +58,8 @@ export function Unlock({ close }: { close: () => void }) {
     <Screen>
       <Title>Enter your recovery key</Title>
       <Words style={styles.why}>
-        Your takes are locked with the key you saved when you first signed in on the web. This phone asks for it once,
-        and never sends it anywhere.
+        Your takes, words and settings are locked with the key you saved when you first signed in on the web. This phone
+        asks for it once, and never sends it anywhere.
       </Words>
       {/* As a visible password no keyboard learns it, and the bubble stays away. */}
       <Field
@@ -54,7 +77,7 @@ export function Unlock({ close }: { close: () => void }) {
       {error !== null && !account && <Failure error={error} retry={connect} />}
       <View style={styles.buttons}>
         <Button primary disabled={busy || !account} onPress={() => void open()}>
-          Open my takes
+          Unlock
         </Button>
         <Button onPress={close}>Back</Button>
       </View>

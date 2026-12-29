@@ -9,13 +9,15 @@ import {
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
-  wordsChangeSchema,
+  wordSchema,
   type SettingsPatch,
 } from "@sooth/protocol"
 import { CliError, command, UsageError } from "./command"
 import {
   deleteCredentials,
   loadCredentials,
+  loadSettings,
+  requireKey,
   requireSession,
   saveCredentials,
   type Credentials,
@@ -28,8 +30,8 @@ export const login = command({
   usage: "login [--server URL] [--key-file PATH | --no-key]",
   summary:
     "Sign this device in from a browser on any device, then add your recovery key.\n" +
-    "The key is asked for, or read from --key-file or stdin. Without it (--no-key) you can still\n" +
-    "transcribe and change words and settings.",
+    "The key is asked for, or read from --key-file or stdin. Without it (--no-key) this\n" +
+    "device can only transcribe, and without your words and settings.",
   example: "sooth login --key-file ~/sooth-key.txt",
   options: { server: { type: "string" }, "key-file": { type: "string" }, "no-key": { type: "boolean" } },
   async run({ values, print }) {
@@ -124,23 +126,23 @@ export const whoami = command({
 export const words = command({
   usage: "words [add WORD... | remove WORD...]",
   summary: "Show or change your custom words: names and terms to spell your way.",
-  example: 'sooth words add Threa "Kristoffer Remback"',
+  example: 'sooth words add Kubernetes "Ada Lovelace"',
   args: [0, WORDS_MAX + 1],
   async run({ args: [action, ...given], print }) {
     if (action && action !== "add" && action !== "remove") throw new UsageError("Use `words add` or `words remove`.")
     if (action && !given.length) throw new UsageError(`Say which words to ${action}.`)
-    if (given.some((word) => !wordsChangeSchema.safeParse({ add: [word] }).success)) {
-      throw new UsageError(`A word has between 1 and ${WORD_MAX_LENGTH} characters.`)
-    }
-    const { api } = requireSession()
-    let { words } = (await api.me()).settings
+    const parsed = wordSchema.array().safeParse(given)
+    if (!parsed.success) throw new UsageError(`A word has between 1 and ${WORD_MAX_LENGTH} characters.`)
+    const settings = await loadSettings(await requireKey())
     if (action === "add") {
-      ;({ words } = await api.changeWords({ add: given }))
+      await settings.changeWords({ add: parsed.data })
     } else if (action === "remove") {
-      const missing = given.find((word) => !words.some((other) => sameWord(word, other)))
+      const known = settings.get().words.map((word) => word.toLowerCase())
+      const missing = parsed.data.find((word) => !known.includes(word.toLowerCase()))
       if (missing) throw new CliError(`"${missing}" isn't one of your words. See them with \`sooth words\`.`)
-      ;({ words } = await api.changeWords({ remove: given }))
+      await settings.changeWords({ remove: parsed.data })
     }
+    const { words } = settings.get()
     if (words.length) print(words.join("\n"))
     else progress("No words yet. Add some with `sooth words add WORD`.")
     return { json: { words } }
@@ -175,8 +177,9 @@ export const settings = command({
         : name === "instructions"
           ? parseInstructions(value!)
           : parseSetting(name as SettingName, value!)
-    const { api } = requireSession()
-    const current = patch ? await api.updateSettings(patch) : (await api.me()).settings
+    const settings = await loadSettings(await requireKey())
+    if (patch) await settings.change(patch)
+    const current = settings.get()
     const shown = {
       ...Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]])),
       instructions: current.cleanupInstructions,
@@ -186,14 +189,15 @@ export const settings = command({
   },
 })
 
-function parseInstructions(cleanupInstructions: string): SettingsPatch {
-  if (cleanupInstructions.trim().length > INSTRUCTIONS_MAX_LENGTH) {
+function parseInstructions(typed: string): SettingsPatch {
+  const cleanupInstructions = typed.trim()
+  if (cleanupInstructions.length > INSTRUCTIONS_MAX_LENGTH) {
     throw new UsageError(`Instructions have at most ${INSTRUCTIONS_MAX_LENGTH} characters.`)
   }
   return { cleanupInstructions }
 }
 
-/** Checks a setting as people type it, and gives it under the name the server uses. */
+/** Checks a setting as people type it, and gives it under the name that settings have it under. */
 export function parseSetting(name: SettingName, value: string): SettingsPatch {
   const { field, choices } = SETTINGS[name]
   if (!(choices as readonly string[]).includes(value)) {
@@ -243,8 +247,6 @@ export function pickByPrefix<T extends { id: string }>(
   if (!found[0]) throw new CliError(`No ${what} ${typed}. See their IDs with \`${listCommand}\`.`, "not_found")
   return found[0]
 }
-
-const sameWord = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 function parseServer(text: string): string {
   const url = URL.canParse(text) ? new URL(text) : null

@@ -1,5 +1,5 @@
 import * as z from "zod"
-import { cleanupLevelSchema, cleanupModelSchema, transcriptionModelSchema } from "./settings"
+import { settingsSchema } from "./settings"
 
 /**
  * One take over `GET /api/take` (WebSocket, bearer token in the Authorization header).
@@ -36,15 +36,8 @@ export const startMessageSchema = z.object({
   type: z.literal("start"),
   takeId: z.string().regex(/^take_[0-9a-z]{16,40}$/),
   context: takeContextSchema.prefault({}),
-  /** Overrides of the user's settings, for comparing models on one recording. */
-  overrides: z
-    .object({
-      transcriptionModel: transcriptionModelSchema,
-      cleanupModel: cleanupModelSchema,
-      cleanupLevel: cleanupLevelSchema,
-    })
-    .partial()
-    .prefault({}),
+  /** The server can't open the account's settings, so the device sends them along. What is left out has its default. */
+  settings: settingsSchema.partial().prefault({}),
   save: z.boolean().default(true),
 })
 export const clientMessageSchema = z.discriminatedUnion("type", [

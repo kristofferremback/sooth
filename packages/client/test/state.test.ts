@@ -1,44 +1,125 @@
 import { expect, test } from "bun:test"
-import type { RecordingSummary, Settings } from "@sooth/protocol"
-import { joinAudio, PAUSE, speak, TestServer } from "../../../apps/server/test/harness"
-import { Api, TakeClient } from "../src"
-import { LiveSettings } from "../src/live-settings"
+import type { RecordingSummary } from "@sooth/protocol"
+import { FAKE_PROVIDER, joinAudio, PAUSE, speak, TestServer } from "../../../apps/server/test/harness"
+import { Api, openRecording, TakeClient } from "../src"
+import { LiveAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
+import { Proxy } from "./proxy"
+import { settingsOn } from "./settings"
 
 async function setUp() {
   const server = new TestServer()
   const user = await server.createUser()
   const api = new Api(server.baseUrl, user.token)
   const record = async () => {
-    const take = new TakeClient(api, {}, {})
+    const take = new TakeClient(api, { settings: FAKE_PROVIDER }, {})
     take.push(joinAudio(speak(1), PAUSE))
     take.finish()
     await take.done
     return take.id
   }
-  return { server, api, record }
+  const { identity } = user
+  const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, user.id, sealed)
+  const load = (url = server.baseUrl) =>
+    LiveAccount.load(new Api(url, user.token), { pieces: identity.pieces, openTake })
+  const settings = () => settingsOn(server.baseUrl, user.token, identity.pieces)
+  return { server, api, record, load, settings }
 }
 const open = async (sealed: RecordingSummary) => ({ ...sealed, text: "", raw: "" }) as unknown as Take["opened"] & {}
 const ids = (pages: TakePages) => pages.getState().takes.map(({ id }) => id)
 
-test("should list a take that is saved while the list is already being refreshed", async () => {
+async function until(check: () => unknown): Promise<void> {
+  const deadline = Date.now() + 4_000
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${check}`)
+    await Bun.sleep(5)
+  }
+}
+
+test("should show what another device changes while it changes, and after the connection was gone", async () => {
+  const { server, api, record, load, settings } = await setUp()
+  const first = await record()
+  const proxy = new Proxy(server.baseUrl)
+  const account = await load(proxy.url)
+  await account.takes.loadMore()
+  const stop = account.listen()
+  const other = await settings()
+
+  await other.changeWords({ add: ["Anna"] })
+  await other.change({ cleanupLevel: "light", cleanupInstructions: "No full stops." })
+  await until(() => account.settings.get().cleanupLevel === "light" && account.settings.get().cleanupInstructions)
+  expect(account.settings.get().words).toEqual(["Anna"])
+  const second = await record()
+  await until(() => ids(account.takes).length === 2)
+  expect(account.takes.getState().takes[0]!.opened!.text).toBe("ZEBRA1")
+
+  proxy.refuse = true
+  proxy.cut()
+  await other.changeWords({ add: ["Bo"], remove: ["anna"] })
+  await api.deleteRecording(first)
+  proxy.refuse = false
+  await until(() => account.settings.get().words.join() === "Bo")
+  await until(() => ids(account.takes).join() === second)
+
+  stop()
+  await other.changeWords({ remove: ["Bo"] })
+  await Bun.sleep(50)
+  expect(account.settings.get().words).toEqual(["Bo"])
+  proxy.stop()
+})
+
+test("should keep both changes when two devices change the same settings at once", async () => {
+  const { settings } = await setUp()
+  const [phone, laptop] = [await settings(), await settings()]
+  await Promise.all([
+    phone.change({ cleanupLevel: "light" }),
+    laptop.change({ transcriptionModel: "soniox/stt-rt-v6" }),
+    phone.changeWords({ add: ["Anna", "kubernetes", "Kubernetes"] }),
+    laptop.changeWords({ add: ["Bo", "anna"] }),
+  ])
+  const { words, ...choices } = (await settings()).get()
+  expect(choices).toMatchObject({ cleanupLevel: "light", transcriptionModel: "soniox/stt-rt-v6" })
+  expect(words.map((word) => word.toLowerCase()).toSorted()).toEqual(["anna", "bo", "kubernetes"])
+  expect(words).toContain("Kubernetes")
+})
+
+test("should put a change back that can't be saved, and refuse more words than there is room for", async () => {
+  const { server, settings } = await setUp()
+  const live = await settings()
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `word ${i}`)
+  await live.changeWords({ add: many(100) })
+  const refused = live.changeWords({ add: ["one more"] })
+  expect(live.get().words).toContain("one more")
+  expect(await refused.catch(({ code }) => code)).toBe("too_many_words")
+  expect(live.get().words).toEqual(many(100))
+  await live.changeWords({ add: ["one more"], remove: ["WORD 0"] })
+  expect((await settings()).get().words).toEqual([...many(100).slice(1), "one more"])
+
+  await server.stop()
+  const failed = live.change({ cleanupLevel: "off" })
+  expect(live.get().cleanupLevel).toBe("off")
+  expect(await failed.catch(({ code }) => code)).toBe("unreachable")
+  expect(live.get().cleanupLevel).toBe("full")
+})
+
+test("should list a take that is saved while the list is loading, and never a deleted one again", async () => {
   const { api, record } = await setUp()
   const first = await record()
   let opened = () => {}
-  let hold: Promise<void> | null = null
+  const hold = new Promise<void>((done) => (opened = done))
   const pages = new TakePages(api, async (sealed) => {
     await hold
     return open(sealed)
   })
-  await pages.loadMore()
+  const loading = pages.loadMore()
   const second = await record()
-  hold = new Promise((done) => (opened = done))
-  const refreshing = pages.loadNew()
   const third = await record()
-  void pages.loadNew()
+  const { recordings } = await api.recordingPage(2, null)
+  const receiving = pages.receive(recordings)
+  pages.forget(second)
   opened()
-  await refreshing
-  expect(ids(pages)).toEqual([third, second, first])
+  await Promise.all([loading, receiving])
+  expect(ids(pages)).toEqual([third, first])
 })
 
 test("should take a take off the list also when another device had deleted it", async () => {
@@ -49,18 +130,4 @@ test("should take a take off the list also when another device had deleted it", 
   await api.deleteRecording(id)
   await pages.remove(id)
   expect(ids(pages)).toEqual([])
-})
-
-test("should keep a change that was made while the settings were asked for", async () => {
-  const { api } = await setUp()
-  const live = new LiveSettings(api, (await api.me()).settings)
-  let answer = (_: Settings) => {}
-  const refreshing = live.refresh(new Promise((done) => (answer = done)))
-  const old = live.get()
-  await live.change({ cleanupLevel: "light" })
-  answer(old)
-  await refreshing
-  expect(live.get().cleanupLevel).toBe("light")
-  await live.refresh(Promise.resolve({ ...old, cleanupLevel: "off" }))
-  expect(live.get().cleanupLevel).toBe("off")
 })

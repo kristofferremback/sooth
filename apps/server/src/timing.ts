@@ -2,6 +2,8 @@
 export interface Timing {
   /** How often a take socket says that it is still there. */
   aliveMs: number
+  /** The same for a socket that waits for changes, which is open much longer. */
+  liveAliveMs: number
   /** Providers end long sessions, so a take moves to a new one after this. */
   rotateMs: number
   /** How long a take waits for its client to come back. */
@@ -23,6 +25,7 @@ export interface Timing {
 
 export const DEFAULT_TIMING: Timing = {
   aliveMs: 5_000,
+  liveAliveMs: 25_000,
   rotateMs: 9 * 60 * 1000,
   resumeMs: 2 * 60 * 1000,
   openTimeoutMs: 5_000,

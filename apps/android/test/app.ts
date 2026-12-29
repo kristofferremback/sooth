@@ -60,10 +60,10 @@ async function dictateTone(): Promise<void> {
 
 async function giveRecoveryKey(): Promise<void> {
   await phone.press("Enter your recovery key")
-  await phone.see("Open my takes")
+  await phone.see("Unlock")
   await phone.paste(backend.user.recoveryKey)
   await phone.closeKeyboard()
-  await phone.press("Open my takes")
+  await phone.press("Unlock")
 }
 
 async function dictate(...words: number[]): Promise<void> {
@@ -160,6 +160,9 @@ test("should ask before signing out when that loses a recording", async () => {
 
 test("should say why a recording waits until the server takes it", async () => {
   await signIn()
+  await phone.openApp()
+  await giveRecoveryKey()
+  await phone.see("Search what you’ve said")
   await backend.useModel(false)
   try {
     await phone.hear(speak(12, 13))
@@ -270,10 +273,10 @@ test("should refuse a recovery key that isn't whole or is someone else's", async
   await signIn()
   await phone.openApp()
   await phone.press("Enter your recovery key")
-  await phone.see("Open my takes")
+  await phone.see("Unlock")
   await phone.paste("ABCD-1234")
   await phone.closeKeyboard()
-  await phone.press("Open my takes")
+  await phone.press("Unlock")
   await phone.see("That isn’t a whole recovery key. Check for missing or mistyped characters.")
 })
 
@@ -281,6 +284,8 @@ test("should change words, settings and devices from the phone", async () => {
   await signIn()
   await phone.openApp()
   await phone.press("Words")
+  await phone.see("Your words are locked. This phone needs your recovery key to open them.")
+  await giveRecoveryKey()
   await phone.press("Add words, separated by commas")
   await phone.paste("Seer,Kotlin")
   await phone.closeKeyboard()
@@ -290,6 +295,9 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press("Undo")
   await phone.see("Remove Threa")
   await phone.press("Remove Seer")
+  // Another device changes them while someone looks.
+  await (await backend.settings()).changeWords({ add: ["Anna"] })
+  await phone.see("Remove Anna")
 
   await phone.press("Settings")
   await phone.press("Claude Haiku 5.5")
@@ -309,9 +317,9 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press(/^Remove for good, /)
   await phone.seeGo(/^Remove for good, /)
   expect(await backend.devices()).toHaveLength(devices.length - 1)
-  const { words, cleanupModel, cleanupLevel, cleanupInstructions } = await backend.settings()
+  const { words, cleanupModel, cleanupLevel, cleanupInstructions } = (await backend.settings()).get()
   expect({ words: words.toSorted(), cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({
-    words: ["Kotlin", "Threa"],
+    words: ["Anna", "Kotlin", "Threa"],
     cleanupModel: "anthropic/claude-haiku-5.5",
     cleanupLevel: "light",
     cleanupInstructions: "Never end with a period.",

@@ -2,8 +2,10 @@ package build.seer.sooth.take
 
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,11 +70,13 @@ class TakeClient(
     private val file: TakeFile,
     private val context: TakeContext,
     private val scope: CoroutineScope,
+    /** Asked again for every connection, as they may be why the server refused the one before. */
+    private val settings: suspend () -> TakeSettings,
     /** An earlier process may have told the server about this take. */
     private val resumed: Boolean = false,
     private val silenceMs: Long = SILENCE_MS,
-    /** To write a recording out once more with these models. That isn't saved, so the result is the end of it. */
-    private val again: Models? = null,
+    /** When it isn't saved, the result is the end of it. */
+    private val save: Boolean = true,
     private val emit: (TakeEvent) -> Unit,
 ) {
     private var socket: WebSocket? = null
@@ -140,14 +144,18 @@ class TakeClient(
             .header("authorization", "Bearer ${server.token}")
             .build()
         expectWord()
-        socket = server.http.newWebSocket(request, Listener())
+        // While it connects, so that nobody waits for both.
+        socket = server.http.newWebSocket(request, Listener(scope.async { settings() }))
     }
 
-    private inner class Listener : WebSocketListener() {
+    private inner class Listener(private val settings: Deferred<TakeSettings>) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) {
             opened = true
+            val message = ClientMessage.Start(file.id, context, settings.await(), save)
+            // It may have ended while that was asked for.
+            if (webSocket !== socket) return@on
             started = true
-            send(ClientMessage.Start(file.id, context, again, save = again == null))
+            send(message)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {
@@ -220,7 +228,7 @@ class TakeClient(
                     hasResult = true
                     emit(TakeEvent.Result(message.text, message.raw, message.cleanup))
                 }
-                if (message.raw.isEmpty() || again != null) end(null)
+                if (message.raw.isEmpty() || !save) end(null)
             }
             // The server closes after this, and a cancelled take then deletes its recording.
             ServerMessage.Saved -> if (!cancelled) end(null)

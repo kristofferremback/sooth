@@ -35,6 +35,9 @@ const actions: Record<string, () => unknown> = {
   },
   recordings: () => backend.recordings(),
   diagnostics: () => server.logs.filter(({ event }) => event === "device_diagnostic").map(({ fields }) => fields),
+  /** The words that the last take came with. */
+  words: () => server.provider.urls.at(-1)!.searchParams.getAll("keyterm"),
+  "other-words": async () => (await backend.settings()).changeWords({ add: ["Åsa"], remove: ["Threa"] }),
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
 }
 

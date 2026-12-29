@@ -8,19 +8,20 @@ import type {
   Invite,
   Me,
   NewPayload,
+  NewPiece,
   PersonUsage,
+  Pieces,
   RecordingPage,
   RecordingSummary,
-  Settings,
-  SettingsPatch,
-  WordsChange,
 } from "@sooth/protocol"
 // By itself, so that the Android app doesn't have to load the schemas.
-import { USER_HEADER } from "@sooth/protocol/headers"
+import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
 
 const TIMEOUT_MS = 15_000
 /** An hour of audio is 14 MB. */
 const AUDIO_TIMEOUT_MS = 5 * 60_000
+
+const isReactNative = (globalThis as { navigator?: { product?: string } }).navigator?.product === "ReactNative"
 
 export class ApiRequestError extends Error {
   constructor(
@@ -52,8 +53,10 @@ export class Api {
   me = () => this.json<Me>("GET", "/api/me")
   setPublicKey = (publicKey: string) => this.request("PUT", "/api/me/public-key", { publicKey })
   logout = () => this.request("POST", "/api/logout")
-  updateSettings = (patch: SettingsPatch) => this.json<Settings>("PATCH", "/api/settings", patch)
-  changeWords = (change: WordsChange) => this.json<Settings>("POST", "/api/words", change)
+
+  /** Those that changed after that number. */
+  pieces = (after = 0) => this.json<Pieces>("GET", `/api/pieces?${new URLSearchParams({ after: `${after}` })}`)
+  writePiece = (id: string, next: NewPiece) => this.request("PUT", `/api/pieces/${id}`, next)
 
   startDevice = (name: string, kind: DeviceKind) =>
     this.json<DeviceStart>("POST", "/api/device/start", { name, kind })
@@ -93,6 +96,16 @@ export class Api {
       yield* page.recordings
       before = page.next
     } while (before)
+  }
+
+  /** `path` starts with a slash. */
+  openSocket(path: string): WebSocket {
+    const url = this.server.replace(/^http/, "ws") + path
+    if (!this.token) return new WebSocket(`${url}?${new URLSearchParams({ [USER_PARAM]: this.visit?.userId ?? "" })}`)
+    const options = { headers: { authorization: `Bearer ${this.token}` } }
+    // Only a browser has no way to send headers. Bun and Node take them second, React Native third.
+    const Socket = WebSocket as unknown as new (url: string, ...rest: unknown[]) => WebSocket
+    return isReactNative ? new Socket(url, undefined, options) : new Socket(url, options)
   }
 
   private async json<T>(method: string, path: string, body?: object): Promise<T> {

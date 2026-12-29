@@ -1,33 +1,44 @@
 import { readWords } from "@sooth/client/words"
+import type { LiveSettings } from "@sooth/client/live-settings"
 import type { WordsChange } from "@sooth/protocol"
 import { WORDS_MAX } from "@sooth/protocol/models"
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
-import { useConnection, useSettings, type Account } from "./account"
+import { useConnection, useSettings } from "./account"
 import { colors } from "./look"
+import type { SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
 import { explain } from "./server"
 import { Button, Failure, Field, Loading, Press, Screen, Title, Words } from "./ui"
+import { NeedsKey } from "./unlock"
 
 const NEAR_LIMIT = WORDS_MAX - 10
 
-export function WordsScreen() {
+export function WordsScreen({ state, unlock }: { state: SoothState; unlock: () => void }) {
   const { account, error, connect } = useConnection()
   return (
     <Screen>
       <Title>Words</Title>
-      {account ? <WordList account={account} /> : error ? <Failure error={error} retry={connect} /> : <Loading />}
+      {account?.live ? (
+        <WordList live={account.live.settings} />
+      ) : error ? (
+        <Failure error={error} retry={connect} />
+      ) : account && !state.unlocked ? (
+        <NeedsKey what="Your words" unlock={unlock} />
+      ) : (
+        <Loading />
+      )}
     </Screen>
   )
 }
 
-function WordList({ account }: { account: Account }) {
-  const { words } = useSettings(account)
+function WordList({ live }: { live: LiveSettings }) {
+  const { words } = useSettings(live)
   const say = useNotice()
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const change = (words: WordsChange) =>
-    account.live.changeWords(words).catch((error: unknown) => {
+    live.changeWords(words).catch((error: unknown) => {
       say({ text: `Your words weren’t saved. ${explain(error)}`, failed: true })
       throw error
     })

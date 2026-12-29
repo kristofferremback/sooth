@@ -41,7 +41,7 @@ suspend fun fetchAudio(server: Server, vault: Vault, id: String): ByteArray {
 }
 
 /** The status and the body. Cancelling hangs up. */
-private suspend fun Call.answer(): Pair<Int, ByteArray> = suspendCancellableCoroutine { waiting ->
+internal suspend fun Call.answer(): Pair<Int, ByteArray> = suspendCancellableCoroutine { waiting ->
     waiting.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) = waiting.resumeWithException(e)

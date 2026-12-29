@@ -73,6 +73,33 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX usage_by_time ON usage(created_at);
   `,
+  // Settings that the server could read are gone. The devices keep them in pieces, which it can't.
+  `
+  ALTER TABLE users DROP COLUMN settings;
+  ALTER TABLE users ADD COLUMN last_number INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE recordings ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
+  UPDATE recordings SET number = place FROM (
+    SELECT rowid AS row, row_number() OVER (PARTITION BY user_id ORDER BY created_at, id) AS place FROM recordings
+  ) WHERE recordings.rowid = row;
+  UPDATE users SET last_number = (SELECT count(*) FROM recordings WHERE user_id = users.id);
+  CREATE UNIQUE INDEX recordings_by_number ON recordings(user_id, number);
+  CREATE TABLE deleted_recordings (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  ) STRICT;
+  CREATE UNIQUE INDEX deleted_recordings_by_number ON deleted_recordings(user_id, number);
+  CREATE TABLE pieces (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    content BLOB,
+    PRIMARY KEY (user_id, id)
+  ) STRICT;
+  CREATE UNIQUE INDEX pieces_by_number ON pieces(user_id, number);
+  `,
 ]
 
 export function openDatabase(dataDir: string): Database {

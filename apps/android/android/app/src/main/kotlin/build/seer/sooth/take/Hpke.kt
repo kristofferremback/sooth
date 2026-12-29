@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 
 const val X25519_KEY_BYTES = 32
 private const val TAG_BYTES = 16
-private const val HASH_BYTES = 32
+const val HASH_BYTES = 32
 private const val NONCE_BYTES = 12
 private val INFO = "sooth/v1".encodeToByteArray()
 private val VERSION = "HPKE-v1".encodeToByteArray()
@@ -84,7 +84,7 @@ private fun expand(suite: ByteArray, key: ByteArray, label: String, info: ByteAr
 
 private fun ByteArray.ifEmpty(other: () -> ByteArray) = if (isEmpty()) other() else this
 
-private fun hmac(key: ByteArray, input: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run {
+internal fun hmac(key: ByteArray, input: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run {
     init(SecretKeySpec(key, "HmacSHA256"))
     doFinal(input)
 }

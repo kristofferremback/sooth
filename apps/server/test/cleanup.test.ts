@@ -30,26 +30,20 @@ test("should reuse the speculative result when nothing is said after it", async 
 test("should tidy up the way the user asked for", async () => {
   const server = new TestServer()
   const user = await server.createUser()
-  const dictate = async () => {
+  const dictate = async (cleanupInstructions = "") => {
     const audio = joinAudio(speak(1, 2), PAUSE)
-    const take = await server.openTake(user.token, { takeId: newTakeId() })
+    const take = await server.openTake(user.token, { takeId: newTakeId(), settings: { cleanupInstructions } })
     take.sendAudio(audio)
     take.send({ type: "finish", bytes: audio.length })
     await take.waitFor("result")
     return server.openRouter.requests.at(-1)!
   }
   const { system: usual } = await dictate()
-  const save = (cleanupInstructions: string) =>
-    server.request("PATCH", "/api/settings", user.cookie, { cleanupInstructions })
-  expect((await save("x".repeat(2_001))).status).toBe(400)
-  await save("  Write like a pirate.\n")
-  const { system, user: message } = await dictate()
+  const { system, user: message } = await dictate("  Write like a pirate.\n")
   expect(system).toStartWith(usual)
   expect(system).toContain("\nWrite like a pirate.\n")
   expect(message).not.toContain("pirate")
   expect(JSON.stringify(server.logs)).not.toContain("pirate")
-  await save("")
-  expect((await dictate()).system).toBe(usual)
 })
 
 test("should clean again when more is said after the speculative result", async () => {
@@ -175,8 +169,8 @@ test.each([
 test("should ask no model when cleanup is off", async () => {
   const server = new TestServer()
   const user = await server.createUser()
-  const overrides = { cleanupLevel: "off" } as const
-  const take = await server.openTake(user.token, { takeId: newTakeId(), save: false, overrides })
+  const settings = { cleanupLevel: "off" } as const
+  const take = await server.openTake(user.token, { takeId: newTakeId(), save: false, settings })
   const audio = joinAudio(speak(1, 2), PAUSE)
   take.sendAudio(audio)
   await take.waitFor("final")

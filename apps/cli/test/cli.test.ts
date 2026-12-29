@@ -130,9 +130,9 @@ class Machine {
 async function createMachine(server = new TestServer(), email = OWNER): Promise<Machine> {
   const cookie = (await server.googleLogin(email)).headers.getSetCookie()[0]!.split(";")[0]!
   const recoveryKey = await createRecoveryKey()
-  const { publicKey } = await identityFromRecoveryKey(recoveryKey)
-  await server.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(publicKey) })
-  await server.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3" })
+  const identity = await identityFromRecoveryKey(recoveryKey)
+  await server.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(identity.publicKey) })
+  await server.useFakeProvider(cookie, identity)
   return new Machine(server, cookie, recoveryKey)
 }
 
@@ -221,14 +221,9 @@ test("should not save a recovery key when it is wrong", async () => {
   machine.expectNoSecrets()
 }, 20_000)
 
-test("should transcribe, change words and settings, but not list when signed in without a key", async () => {
-  const machine = await createMachine()
-  expect(await machine.login(["--no-key"])).toMatchObject({ code: 0 })
-  const file = machine.writeWav(speak(1, 2))
-  expect(await machine.run("transcribe", file)).toMatchObject({ code: 0, stdout: `${said(1, 2).toUpperCase()}\n` })
-  expect(await machine.run("list")).toMatchObject({ code: 1, stdout: "" })
-
-  expect(await machine.json("words", "add", "Threa", "Sooth")).toEqual({ words: ["Threa", "Sooth"] })
+test("should change words and settings, also on two devices at once", async () => {
+  const machine = await signedIn()
+  expect(await machine.json("words", "add", "Threa", " Sooth ")).toEqual({ words: ["Threa", "Sooth"] })
   expect((await machine.run("words", "remove", "threa")).stdout).toBe("Sooth\n")
   expect((await machine.run("words", "remove", "nope")).code).toBe(1)
   expect(await machine.json("settings", "level", "light")).toEqual({
@@ -247,6 +242,24 @@ test("should transcribe, change words and settings, but not list when signed in 
   expect(await machine.run("words", "add", "x".repeat(51))).toMatchObject({ code: 2 })
   const tooMany = await machine.run("words", "add", ...Array.from({ length: 97 }, (_, i) => `word ${i}`))
   expect(tooMany).toMatchObject({ code: 1, stderr: "There is room for 100 words. Remove some first.\n" })
+
+  await machine.run("transcribe", machine.writeWav(speak(1)))
+  const [request] = machine.server.openRouter.requests
+  expect(request!.system).toContain(instructions)
+  expect(machine.server.provider.urls[0]!.searchParams.getAll("keyterm").toSorted()).toEqual(["Anna", "Bo", "Cy", "Sooth"])
+}, 20_000)
+
+test("should only transcribe, and say what is missing, when signed in without a key", async () => {
+  const machine = await createMachine()
+  expect(await machine.login(["--no-key"])).toMatchObject({ code: 0 })
+  const file = machine.writeWav(speak(1, 2))
+  const { code, stdout, stderr } = await machine.run("transcribe", file, "--model", "deepgram/nova-3")
+  expect({ code, stdout }).toEqual({ code: 0, stdout: `${said(1, 2).toUpperCase()}\n` })
+  expect(stderr).toContain("Without your recovery key this doesn't use your words and settings.")
+  for (const command of [["list"], ["words"], ["words", "add", "Anna"], ["settings"]]) {
+    const refused = { code: 1, stdout: "", stderr: "This needs your recovery key. Add it with `sooth key`.\n" }
+    expect(await machine.run(...command)).toEqual(refused)
+  }
 }, 20_000)
 
 test("should list, search, show, save and delete recordings", async () => {

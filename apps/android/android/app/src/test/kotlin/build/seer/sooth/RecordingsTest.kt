@@ -1,17 +1,20 @@
 package build.seer.sooth
 
+import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Downsampler
-import build.seer.sooth.take.Models
 import build.seer.sooth.take.Part
+import build.seer.sooth.take.PieceBox
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
 import build.seer.sooth.take.Server
 import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeEvent
 import build.seer.sooth.take.TakeFile
+import build.seer.sooth.take.TakeSettings
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.Vault
 import build.seer.sooth.take.fetchAudio
+import build.seer.sooth.take.readRecoveryKey
 import build.seer.sooth.take.runAgain
 import java.io.File
 import java.nio.ByteBuffer
@@ -19,6 +22,8 @@ import java.nio.ByteOrder
 import java.nio.ShortBuffer
 import java.security.GeneralSecurityException
 import java.util.Base64
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import javax.crypto.KeyGenerator
 import kotlin.math.PI
 import kotlin.math.abs
@@ -37,7 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private val DEEPGRAM = Models("deepgram/nova-3", "openai/gpt-6-luna", "full")
+private val DEEPGRAM = TakeSettings(null, "deepgram/nova-3", "openai/gpt-6-luna", "full")
 
 /** What the phone does with recordings that the server has sealed, against the real server and its encryption. */
 class RecordingsTest {
@@ -93,11 +98,11 @@ class RecordingsTest {
         assertEquals(204, server.http.newCall(request).execute().use { it.code })
     }
 
-    private fun again(models: Models = DEEPGRAM): TakeEvent.Result = runBlocking {
+    private fun again(settings: TakeSettings = DEEPGRAM): TakeEvent.Result = runBlocking {
         val file = TakeFile.create(folder.root, Sealer { key })
         File(folder.root, file.id).mkdirs()
         try {
-            runAgain(server, file, TakeContext(before = "Hello"), models) { added ->
+            runAgain(server, file, TakeContext(before = "Hello"), settings) { added ->
                 for (word in listOf(speak(3), speak(4), PAUSE)) {
                     file.append(word, word.size)
                     added()
@@ -106,6 +111,47 @@ class RecordingsTest {
         } finally {
             assertFalse(file.exists())
         }
+    }
+
+    @Serializable
+    private data class Vector(
+        val recoveryKey: String,
+        val name: String,
+        val id: String,
+        val version: Int,
+        val text: String,
+        val sealed: String,
+    )
+
+    @Test
+    fun `should seal pieces the way the other devices do`() {
+        val file = File(checkNotNull(System.getProperty("sooth.repository")), "packages/crypto/test/pieces.json")
+        val vector = Json.decodeFromString<Vector>(file.readText())
+        val pieces = PieceBox(checkNotNull(readRecoveryKey(vector.recoveryKey)))
+        assertEquals(vector.id, pieces.idOf(vector.name))
+        assertEquals(vector.text, pieces.open(vector.id, vector.version, vector.sealed))
+        val sealed = pieces.seal(vector.id, 4, vector.text)
+        assertEquals(vector.sealed.length, sealed.length)
+        assertEquals(vector.text, pieces.open(vector.id, 4, sealed))
+        assertThrows(GeneralSecurityException::class.java) { pieces.open(vector.id, 5, sealed) }
+    }
+
+    @Test
+    fun `should have the settings of the account, also when the server can't be reached`() {
+        fun settings(vault: Vault = newVault()) = AccountSettings(File(folder.root, "settings"), Sealer { key }, vault)
+        fun latest(settings: AccountSettings) = runBlocking { settings.latest(server) }
+        assertEquals(TakeSettings(), latest(settings()))
+        unlock()
+        val first = TakeSettings(listOf("Threa"), "deepgram/nova-3")
+        val settings = settings()
+        assertEquals(first, latest(settings))
+        backend.tell("other-words")
+        assertEquals(first.copy(words = listOf("Åsa")), latest(settings))
+        backend.tell("refuse")
+        assertEquals(first.copy(words = listOf("Åsa")), latest(settings()))
+
+        settings.clear()
+        assertFalse(File(folder.root, "settings").exists())
     }
 
     @Test

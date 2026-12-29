@@ -1,4 +1,4 @@
-import type { Take, TakePages } from "@sooth/client/take-pages"
+import type { Take } from "@sooth/client/take-pages"
 import type { Settings } from "@sooth/protocol"
 import { CLEANUP_MODELS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { useState } from "react"
@@ -14,7 +14,7 @@ import { Button, Words } from "./ui"
 export type Run = { state: "running" } | { state: "done"; result: WrittenAgain; settings: Settings }
 
 /** One at a time: starting another one stops the one before. */
-export function useRuns(account: Account | null, pages: TakePages | null) {
+export function useRuns(account: Account | null) {
   const say = useNotice()
   const [runs, setRuns] = useState<ReadonlyMap<string, Run>>(new Map())
   const set = (id: string, run: Run | null) =>
@@ -28,8 +28,8 @@ export function useRuns(account: Account | null, pages: TakePages | null) {
   return {
     runs,
     async start({ id, opened }: Take) {
-      if (!account || !opened) return
-      const settings = account.live.get()
+      if (!account?.live || !opened) return
+      const settings = account.live.settings.get()
       set(id, { state: "running" })
       try {
         const result = await NativeSooth.runAgain(id, JSON.stringify(opened.context), JSON.stringify(settings))
@@ -45,7 +45,7 @@ export function useRuns(account: Account | null, pages: TakePages | null) {
     /** The phone seals it, because the server can't. */
     async keep(take: Take, { result, settings }: Run & { state: "done" }) {
       const { id, opened } = take
-      if (!account || !pages || !opened) return
+      if (!account?.live || !opened) return
       const { words, transcriptionModel, cleanupModel, cleanupLevel } = settings
       const models = { transcriptionModel, cleanupModel, cleanupLevel }
       const written = { ...result, words, context: opened.context }
@@ -55,7 +55,7 @@ export function useRuns(account: Account | null, pages: TakePages | null) {
       } catch (error) {
         return say({ text: `The new text wasn’t saved. ${explain(error)}`, failed: true })
       }
-      pages.replace({ ...take, opened: { ...opened, ...models, ...written, cleanup: written.cleanup as typeof opened.cleanup } })
+      account.live.takes.replace({ ...take, opened: { ...opened, ...models, ...written, cleanup: written.cleanup as typeof opened.cleanup } })
       set(id, null)
       // Only a copy, which the next look at the list doesn't need.
       await NativeSooth.changeRecentText(id, result.text).catch(() => {})

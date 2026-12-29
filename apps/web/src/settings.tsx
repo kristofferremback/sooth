@@ -1,4 +1,6 @@
 import { ApiRequestError } from "@sooth/client"
+import type { LiveAccount } from "@sooth/client/live-account"
+import type { LiveSettings } from "@sooth/client/live-settings"
 import { when } from "@sooth/client/time"
 import {
   CLEANUP_LEVELS,
@@ -8,7 +10,7 @@ import {
   TRANSCRIPTION_MODELS,
   type SettingsPatch,
 } from "@sooth/protocol"
-import { useState, type ReactNode, type SubmitEvent } from "react"
+import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { Link } from "./router"
 import {
@@ -27,39 +29,23 @@ import {
 
 const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1)
 
-export function SettingsScreen() {
-  const { me, settings, changeSettings, signOut } = useAccount()
+/** `live` is null in a browser without the recovery key. */
+export function SettingsScreen({ live }: { live: LiveAccount | null }) {
+  const { me, signOut } = useAccount()
   const say = useNotice()
   const [busy, run] = useBusy()
-  const change = (patch: SettingsPatch) =>
-    changeSettings(patch).then(
-      () => say({ text: "Saved" }),
-      (error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }),
-    )
-
   return (
     <Screen title="Settings">
-      <Choice
-        title="Speech to text"
-        hint="Turns your voice into words."
-        options={TRANSCRIPTION_MODELS}
-        value={settings.transcriptionModel}
-        onChange={(transcriptionModel) => change({ transcriptionModel })}
-      />
-      <Choice
-        title="Tidy-up model"
-        hint="Turns those words into proper writing."
-        options={CLEANUP_MODELS}
-        value={settings.cleanupModel}
-        onChange={(cleanupModel) => change({ cleanupModel })}
-      />
-      <Choice
-        title="Tidy-up level"
-        options={CLEANUP_LEVELS}
-        value={settings.cleanupLevel}
-        onChange={(cleanupLevel) => change({ cleanupLevel })}
-      />
-      {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
+      {live ? (
+        <Choices live={live.settings} />
+      ) : (
+        <Section title="Speech and tidy-up">
+          <p>These settings are locked. This browser needs your recovery key to open them.</p>
+          <Link className="tool" href="/">
+            Enter your recovery key
+          </Link>
+        </Section>
+      )}
       <Devices />
       {me.owner && <Invites />}
       <Section title="Usage">
@@ -84,6 +70,41 @@ export function SettingsScreen() {
         </button>
       </Section>
     </Screen>
+  )
+}
+
+function Choices({ live }: { live: LiveSettings }) {
+  const settings = useSyncExternalStore(live.subscribe, live.get)
+  const say = useNotice()
+  const change = (patch: SettingsPatch) =>
+    live.change(patch).then(
+      () => say({ text: "Saved" }),
+      (error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }),
+    )
+  return (
+    <>
+      <Choice
+        title="Speech to text"
+        hint="Turns your voice into words."
+        options={TRANSCRIPTION_MODELS}
+        value={settings.transcriptionModel}
+        onChange={(transcriptionModel) => change({ transcriptionModel })}
+      />
+      <Choice
+        title="Tidy-up model"
+        hint="Turns those words into proper writing."
+        options={CLEANUP_MODELS}
+        value={settings.cleanupModel}
+        onChange={(cleanupModel) => change({ cleanupModel })}
+      />
+      <Choice
+        title="Tidy-up level"
+        options={CLEANUP_LEVELS}
+        value={settings.cleanupLevel}
+        onChange={(cleanupLevel) => change({ cleanupLevel })}
+      />
+      {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
+    </>
   )
 }
 

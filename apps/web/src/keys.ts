@@ -1,4 +1,7 @@
-/** Private keys that can't be read back out, one per account, in this browser's IndexedDB. */
+/**
+ * Recovery keys, one per account, in this browser's IndexedDB. They have to be readable: an unlocked browser hands its
+ * key on to the next device. The content security policy keeps scripts from elsewhere off the page.
+ */
 const STORE = "keys"
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -25,6 +28,10 @@ async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) 
 }
 
 export const loadKey = (userId: string) =>
-  run<CryptoKey | undefined>("readonly", (store) => store.get(userId)).then((key) => key ?? null)
-export const saveKey = (userId: string, key: CryptoKey) => run("readwrite", (store) => store.put(key, userId))
+  run<unknown>("readonly", (store) => store.get(userId)).then((key) => (typeof key === "string" ? key : null))
+export async function saveKey(userId: string, recoveryKey: string): Promise<void> {
+  await run("readwrite", (store) => store.put(recoveryKey, userId))
+  // Otherwise a browser that runs out of room, or that isn't used for a while, may throw it away.
+  void navigator.storage.persist()
+}
 export const deleteKey = (userId: string) => run("readwrite", (store) => store.delete(userId))

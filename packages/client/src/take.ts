@@ -110,9 +110,7 @@ export class TakeClient {
     this.ready = false
     this.problem = unreachable()
     let opened = false
-    // Bun and Node both take headers here, unlike the browser API these types describe.
-    const options = { headers: { authorization: `Bearer ${this.api.token}` } } as unknown as string[]
-    const socket = new WebSocket(`${this.api.server.replace(/^http/, "ws")}/api/take`, options)
+    const socket = this.api.openSocket("/api/take")
     this.socket = socket
     const closed = (code: number) => {
       if (this.socket !== socket) return

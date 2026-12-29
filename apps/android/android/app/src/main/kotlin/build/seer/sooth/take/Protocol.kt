@@ -33,8 +33,15 @@ data class TakeContext(
     val app: String = "",
 )
 
+/** The server uses its own defaults for what is null. */
 @Serializable
-data class Models(val transcriptionModel: String, val cleanupModel: String, val cleanupLevel: String)
+data class TakeSettings(
+    val words: List<String>? = null,
+    val transcriptionModel: String? = null,
+    val cleanupModel: String? = null,
+    val cleanupLevel: String? = null,
+    val cleanupInstructions: String? = null,
+)
 
 @Serializable
 sealed interface ClientMessage {
@@ -43,7 +50,7 @@ sealed interface ClientMessage {
     data class Start(
         val takeId: String,
         val context: TakeContext,
-        val overrides: Models? = null,
+        val settings: TakeSettings,
         val save: Boolean = true,
     ) : ClientMessage
 

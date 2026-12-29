@@ -32,7 +32,7 @@ export function Home({ state, recent, signIn }: { state: SoothState; recent: Rec
   const unlock = () => setUnlocking(true)
 
   return (
-    <ConnectionProvider signedIn={signedIn}>
+    <ConnectionProvider state={state}>
       <AboveBar bar={signedIn && <TabBar tab={tab} choose={choose} />}>
         <NoticeProvider screen={tab}>
           {/* It stays, so that coming back to it finds it where it was. */}
@@ -47,7 +47,7 @@ export function Home({ state, recent, signIn }: { state: SoothState; recent: Rec
             />
           </View>
           {unlocking && <Unlock close={() => setUnlocking(false)} />}
-          {!unlocking && tab === "words" && <WordsScreen />}
+          {!unlocking && tab === "words" && <WordsScreen state={state} unlock={unlock} />}
           {!unlocking && tab === "settings" && <SettingsScreen state={state} signIn={signIn} unlock={unlock} />}
         </NoticeProvider>
       </AboveBar>

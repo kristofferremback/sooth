@@ -24,7 +24,7 @@ suspend fun runAgain(
     server: Server,
     file: TakeFile,
     context: TakeContext,
-    models: Models,
+    settings: TakeSettings,
     decode: (added: () -> Unit) -> Unit,
 ): TakeEvent.Result {
     val result = CompletableDeferred<TakeEvent.Result>()
@@ -33,7 +33,7 @@ suspend fun runAgain(
         Dispatchers.Default.limitedParallelism(1) + Job() +
             CoroutineExceptionHandler { _, error -> result.completeExceptionally(error) },
     )
-    val client = TakeClient(server, file, context, clientScope, again = models) { event ->
+    val client = TakeClient(server, file, context, clientScope, { settings }, save = false) { event ->
         when (event) {
             is TakeEvent.Result -> result.complete(event)
             is TakeEvent.Interrupted ->

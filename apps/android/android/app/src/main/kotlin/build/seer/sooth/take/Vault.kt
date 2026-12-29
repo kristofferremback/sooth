@@ -15,7 +15,9 @@ enum class Part { AUDIO, PAYLOAD }
 /** The account's recovery key, for opening what the server has sealed. Only on the phone once someone has typed it. */
 class Vault(private val file: File, private val sealer: Sealer) {
     @Serializable
-    private class Key(val userId: String, val secret: ByteArray)
+    private class Key(val userId: String, val secret: ByteArray) {
+        val pieces by lazy { PieceBox(secret) }
+    }
 
     enum class Answer { OPEN, INVALID, OTHER_ACCOUNT }
 
@@ -25,6 +27,12 @@ class Vault(private val file: File, private val sealer: Sealer) {
     /** Throws when that can't be read right now, which isn't the same as not having it. */
     val isOpen: Boolean
         get() = read() != null
+
+    /** Whose key it is. Null without one, and may throw like [isOpen]. */
+    val userId: String?
+        get() = read()?.userId
+    val pieces: PieceBox?
+        get() = read()?.pieces
 
     fun unlock(userId: String, publicKey: ByteArray, recoveryKey: String): Answer {
         val secret = readRecoveryKey(recoveryKey) ?: return Answer.INVALID

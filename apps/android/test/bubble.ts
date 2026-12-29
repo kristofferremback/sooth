@@ -160,12 +160,12 @@ test("should never have a window that covers most of the screen", async () => {
 
 test("should go to the nearer edge when the round stone is let go", async () => {
   await phone.openField("text")
-  const { targets } = await phone.until(({ targets }) => !!targets.stone, "the stone")
+  const [x, y] = await phone.whereRests("stone")
   await phone.drag("stone", -700, -100)
   const left = await phone.until(({ targets }) => targets.stone![0] < 150, "it at the left edge")
   await phone.drag("stone", 700, 100)
-  await phone.until(({ targets: now }) => now.stone![0] === targets.stone![0], "it at the right edge")
-  expect(left.targets.stone![1]).toBeWithin(targets.stone![1] - 150, targets.stone![1] - 50)
+  await phone.until(({ targets }) => targets.stone![0] === x, "it at the right edge")
+  expect(left.targets.stone![1]).toBeWithin(y - 150, y - 50)
 })
 
 test("should copy the text and say so when no field has the focus any more", async () => {

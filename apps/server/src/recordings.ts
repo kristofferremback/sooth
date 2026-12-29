@@ -3,12 +3,14 @@ import { fromBase64, recordingAad, seal, toBase64 } from "@sooth/crypto"
 import {
   BYTES_PER_MS,
   SAMPLE_RATE,
+  type Change,
   type NewPayload,
   type RecordingPage,
   type RecordingPayload,
   type RecordingSummary,
 } from "@sooth/protocol"
 import type { Blobs } from "./blobs"
+import { nextNumber, type Publish } from "./changes"
 import { describeError, type Log } from "./log"
 
 export interface FinishedTake {
@@ -27,7 +29,7 @@ type SummaryRow = Omit<RecordingSummary, "payload"> & { payload: Uint8Array }
 
 const SUMMARY_COLUMNS = `id, created_at AS createdAt, duration_ms AS durationMs,
   transcription_model AS transcriptionModel, cleanup_model AS cleanupModel, cleanup_level AS cleanupLevel,
-  audio_bytes AS audioBytes, payload`
+  audio_bytes AS audioBytes, payload, number`
 
 const toSummary = (row: SummaryRow): RecordingSummary => ({ ...row, payload: toBase64(row.payload) })
 const audioKey = (userId: string, id: string) => `${userId}/${id}.opus.sealed`
@@ -37,6 +39,7 @@ export class Recordings {
     private readonly db: Database,
     private readonly blobs: Blobs,
     private readonly retryDelaysMs: readonly number[],
+    private readonly publish: Publish,
     private readonly log: Log,
   ) {}
 
@@ -51,25 +54,30 @@ export class Recordings {
     const key = audioKey(take.userId, take.id)
     await this.retry("recording_save", async () => {
       await this.blobs.put(key, sealedAudio)
-      this.db
-        .query(
-          `INSERT INTO recordings (user_id, id, created_at, duration_ms, transcription_model, cleanup_model,
-             cleanup_level, audio_key, audio_bytes, payload)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, id) DO NOTHING`,
-        )
-        .run(
-          take.userId,
-          take.id,
-          take.createdAt,
-          Math.round(take.pcm.length / BYTES_PER_MS),
-          take.models.transcriptionModel,
-          take.models.cleanupModel,
-          take.models.cleanupLevel,
-          key,
-          sealedAudio.length,
-          sealedPayload,
-        )
+      this.db.transaction(() => {
+        if (this.find(take.userId, take.id)) return
+        this.db
+          .query(
+            `INSERT INTO recordings (user_id, id, created_at, duration_ms, transcription_model, cleanup_model,
+               cleanup_level, audio_key, audio_bytes, payload, number)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            take.userId,
+            take.id,
+            take.createdAt,
+            Math.round(take.pcm.length / BYTES_PER_MS),
+            take.models.transcriptionModel,
+            take.models.cleanupModel,
+            take.models.cleanupLevel,
+            key,
+            sealedAudio.length,
+            sealedPayload,
+            nextNumber(this.db, take.userId),
+          )
+      })()
     })
+    this.publishTake(take.userId, take.id)
     const ms = Math.round(performance.now() - startedAt)
     this.log("recording_saved", { recordingId: take.id, ms, audioBytes: sealedAudio.length })
   }
@@ -98,13 +106,44 @@ export class Recordings {
 
   /** False when there is no such recording. */
   replacePayload(userId: string, id: string, next: NewPayload): boolean {
-    const { changes } = this.db
-      .query(
-        `UPDATE recordings SET payload = ?, transcription_model = ?, cleanup_model = ?, cleanup_level = ?
-         WHERE user_id = ? AND id = ?`,
+    const { payload, transcriptionModel, cleanupModel, cleanupLevel } = next
+    const found = this.db.transaction(() => {
+      if (!this.find(userId, id)) return false
+      this.db
+        .query(
+          `UPDATE recordings
+           SET payload = ?, transcription_model = ?, cleanup_model = ?, cleanup_level = ?, number = ?
+           WHERE user_id = ? AND id = ?`,
+        )
+        .run(
+          fromBase64(payload), transcriptionModel, cleanupModel, cleanupLevel, nextNumber(this.db, userId), userId, id,
+        )
+      return true
+    })()
+    if (found) this.publishTake(userId, id)
+    return found
+  }
+
+  /** In the order they changed. */
+  after(userId: string, number: number, limit: number): Change[] {
+    const takes = this.db
+      .query<SummaryRow, [string, number, number]>(
+        `SELECT ${SUMMARY_COLUMNS} FROM recordings WHERE user_id = ? AND number > ? ORDER BY number LIMIT ?`,
       )
-      .run(fromBase64(next.payload), next.transcriptionModel, next.cleanupModel, next.cleanupLevel, userId, id)
-    return changes > 0
+      .all(userId, number, limit)
+      .map((row): Change => ({ number: row.number, kind: "take", take: toSummary(row) }))
+    const deleted = this.db
+      .query<{ number: number; id: string }, [string, number, number]>(
+        "SELECT number, id FROM deleted_recordings WHERE user_id = ? AND number > ? ORDER BY number LIMIT ?",
+      )
+      .all(userId, number, limit)
+      .map((row): Change => ({ kind: "deletedTake", ...row }))
+    return [...takes, ...deleted]
+  }
+
+  private publishTake(userId: string, id: string): void {
+    const take = this.find(userId, id)
+    if (take) this.publish(userId, { number: take.number, kind: "take", take })
   }
 
   /** The sealed Ogg Opus file. */
@@ -116,13 +155,22 @@ export class Recordings {
   }
 
   async remove(userId: string, id: string): Promise<void> {
-    await this.retry("recording_remove", async () => {
+    const number = await this.retry("recording_remove", async () => {
       await this.blobs.delete(audioKey(userId, id))
-      this.db.query("DELETE FROM recordings WHERE user_id = ? AND id = ?").run(userId, id)
+      return this.db.transaction(() => {
+        const { changes } = this.db.query("DELETE FROM recordings WHERE user_id = ? AND id = ?").run(userId, id)
+        if (!changes) return null
+        const number = nextNumber(this.db, userId)
+        this.db
+          .query("INSERT OR REPLACE INTO deleted_recordings (user_id, id, number) VALUES (?, ?, ?)")
+          .run(userId, id, number)
+        return number
+      })()
     })
+    if (number !== null) this.publish(userId, { number, kind: "deletedTake", id })
   }
 
-  private async retry(name: string, attempt: () => Promise<void>): Promise<void> {
+  private async retry<T>(name: string, attempt: () => Promise<T>): Promise<T> {
     for (const delay of this.retryDelaysMs) {
       try {
         return await attempt()
@@ -131,7 +179,7 @@ export class Recordings {
         await Bun.sleep(delay)
       }
     }
-    await attempt()
+    return attempt()
   }
 }
 

@@ -1,5 +1,5 @@
 import type { DeviceKind } from "./api"
-import type { WordsChange } from "./settings"
+import type { Settings, WordsChange } from "./settings"
 
 // Without the schemas, so that the Android app can have the lists without loading them.
 
@@ -26,6 +26,14 @@ export const DEVICE_KINDS: Record<DeviceKind, string> = { cli: "terminal", andro
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50
 export const INSTRUCTIONS_MAX_LENGTH = 2_000
+
+export const DEFAULT_SETTINGS: Settings = {
+  words: [],
+  transcriptionModel: "elevenlabs/scribe-v3-live",
+  cleanupModel: "openai/gpt-6-luna",
+  cleanupLevel: "full",
+  cleanupInstructions: "",
+}
 
 /** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
 export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {

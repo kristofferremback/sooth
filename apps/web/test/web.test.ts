@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { createRecoveryKey } from "@sooth/crypto"
-import type { DeviceStart, Me, RecordingPage } from "@sooth/protocol"
+import type { LiveSettings } from "@sooth/client/live-settings"
+import { createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
+import type { DeviceStart, Me } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
 import { completion, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
+import { settingsOn } from "../../../packages/client/test/settings"
 import { buildDist, readWeb, serveWeb, type WebFiles } from "../build"
 
 const WAIT_MS = 5_000
@@ -74,7 +76,7 @@ class Visitor {
 
   async unlock(key: string): Promise<void> {
     await this.page.getByLabel("Recovery key").fill(key)
-    await this.button("Open my takes").click()
+    await this.button("Unlock").click()
   }
 
   async cookie(): Promise<string> {
@@ -84,9 +86,7 @@ class Visitor {
 
   /** A device that dictates through the take socket. Returns the take's id. */
   async dictation(): Promise<(...words: number[]) => Promise<string>> {
-    const cookie = await this.cookie()
-    await this.server.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3" })
-    const token = await this.server.pairDevice(cookie)
+    const token = await this.server.pairDevice(await this.cookie())
     return async (...words) => {
       const takeId = newTakeId()
       const take = await this.server.openTake(token, { takeId })
@@ -98,7 +98,13 @@ class Visitor {
     }
   }
 
-  storedKeys(): Promise<{ id: string; extractable: boolean }[]> {
+  /** The settings as another device of the account has them. */
+  async settings(key: string): Promise<LiveSettings> {
+    const { pieces } = await identityFromRecoveryKey(key)
+    return settingsOn(this.server.baseUrl, await this.server.pairDevice(await this.cookie()), pieces)
+  }
+
+  storedKeys(): Promise<{ id: string; key: unknown }[]> {
     return this.page.evaluate(
       () =>
         new Promise((resolve, reject) => {
@@ -111,7 +117,7 @@ class Visitor {
             const keys = store.getAll()
             keys.onsuccess = () => {
               db.close()
-              resolve(ids.result.map((id, i) => ({ id: String(id), extractable: keys.result[i].extractable })))
+              resolve(ids.result.map((id, i) => ({ id: String(id), key: keys.result[i] })))
             }
           }
         }),
@@ -156,7 +162,7 @@ test("should make a key, keep it out of reach and open the first take when someo
   await page.getByLabel(/last four characters/i).fill(key.slice(-4).toLowerCase())
   await visitor.button("Continue").click()
   await visitor.heading("Your takes will show up here")
-  expect(await visitor.storedKeys()).toEqual([{ id: (await me()).id, extractable: false }])
+  expect(await visitor.storedKeys()).toEqual([{ id: (await me()).id, key }])
 
   const bare = key.replaceAll("-", "")
   const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))
@@ -168,11 +174,8 @@ test("should make a key, keep it out of reach and open the first take when someo
   expect(stored).toBe("[{},{}]")
 
   const dictate = await visitor.dictation()
-  // New takes turn up when someone comes back to the window.
-  const comeBack = () => page.evaluate(() => void window.dispatchEvent(new Event("focus")))
   await dictate(8)
   await dictate(1, 2)
-  await comeBack()
   await visitor.see("ZEBRA1 ZEBRA2")
   // It plays on when a newer take takes its place at the top.
   await visitor.button("Play").click()
@@ -180,8 +183,6 @@ test("should make a key, keep it out of reach and open the first take when someo
   const player = await page.locator("audio").elementHandle()
   await player!.evaluate((audio: HTMLAudioElement) => (audio.loop = true))
   await dictate(3)
-  await comeBack()
-  await comeBack()
   await visitor.see("ZEBRA3")
   await page.locator(".take audio").waitFor({ state: "attached" })
   expect(await player!.evaluate((audio: HTMLAudioElement) => audio.isConnected && !audio.paused)).toBe(true)
@@ -208,13 +209,22 @@ test("should open takes in another browser with the right key only", async () =>
   await second.see("That isn’t a whole recovery key")
   expect(await second.storedKeys()).toEqual([])
 
+  await second.page.getByRole("link", { name: "Settings" }).click()
+  await second.see("These settings are locked.")
   await second.page.getByRole("link", { name: "Words" }).click()
-  await second.heading("Words")
-  await second.page.goBack()
+  await second.heading("Enter your recovery key")
   await second.unlock(key.toLowerCase())
+  await second.heading("Words")
+  await second.page.getByRole("link", { name: "Takes" }).click()
   await second.see("ZEBRA7")
   await second.page.reload()
   await second.see("ZEBRA7")
+
+  // What one page changes shows on the other.
+  for (const { page } of [first, second]) await page.getByRole("link", { name: "Words" }).click()
+  await first.page.getByLabel(/Add words/).fill("Anna")
+  await first.button("Add").click()
+  await second.button("Remove Anna").waitFor()
   await first.finish()
   await second.finish()
 }, 20_000)
@@ -337,7 +347,7 @@ test("should keep words and settings after a reload, and put back what couldn't 
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
-  await visitor.setUp()
+  const key = await visitor.setUp()
   await page.getByRole("link", { name: "Words" }).click()
   expect(await page.evaluate(() => document.activeElement!.textContent)).toBe("Words")
   await page.getByLabel(/Add words/).fill("Threa, getUserById\nKristianstad,threa")
@@ -345,8 +355,7 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await visitor.button("Remove getUserById").click()
   await visitor.button("Undo").click()
   await visitor.button("Remove Kristianstad").click()
-  const saved = async () =>
-    ((await (await server.request("GET", "/api/me", await visitor.cookie())).json()) as Me).settings
+  const saved = async () => (await visitor.settings(key)).get()
   while ((await saved()).words.join() !== "threa,getUserById") await Bun.sleep(20)
   await page.reload()
   await visitor.button("Remove getUserById").waitFor()
@@ -538,29 +547,20 @@ test("should show takes in order when an earlier one is saved later, and open a 
   const { page } = visitor
   await visitor.setUp()
   const dictate = await visitor.dictation()
-  const ids = [await dictate(1), await dictate(2), await dictate(3)]
-  let hidden = ids[1]
-  const asked: string[] = []
-  await page.route("**/api/recordings?*", async (route) => {
-    asked.push(route.request().url())
-    const response = await route.fetch()
-    const body = (await response.json()) as RecordingPage
-    body.recordings = body.recordings.filter(({ id }) => id !== hidden)
-    await route.fulfill({ response, json: body })
-  })
-  await page.reload()
-  await visitor.see("ZEBRA1")
-  expect(await page.locator("article").count()).toBe(2)
-  hidden = undefined
+  await dictate(1)
+  const early = await server.openTake(await server.pairDevice(await visitor.cookie()), { takeId: newTakeId() })
+  await early.waitFor("ready")
+  await dictate(3)
+  await visitor.see("ZEBRA3")
+  early.sendAudio(speak(2))
+  early.send({ type: "finish", bytes: speak(2).length })
+  await visitor.see("ZEBRA2")
   server.openRouter.answer = () => completion("Something else.")
   await dictate(4)
-  asked.length = 0
-  await page.evaluate(() => void window.dispatchEvent(new Event("focus")))
-  await visitor.see("ZEBRA2")
+  await visitor.see("Something else.")
   expect(await page.locator("article").allInnerTexts()).toEqual(
     ["Something else.", "ZEBRA3", "ZEBRA2", "ZEBRA1"].map((text) => expect.stringContaining(text)),
   )
-  expect(asked).toHaveLength(1)
 
   await page.getByRole("searchbox").fill("zebra4")
   await page.locator(".preview").click()
@@ -573,21 +573,23 @@ test("should say there is no room when undoing a removal with 100 words", async 
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
-  await visitor.setUp()
-  const cookie = await visitor.cookie()
-  const add = (...words: string[]) => server.request("POST", "/api/words", cookie, { add: words })
-  await add(...Array.from({ length: 100 }, (_, i) => `word ${i}`))
+  const key = await visitor.setUp()
+  await (await visitor.settings(key)).changeWords({ add: Array.from({ length: 100 }, (_, i) => `word ${i}`) })
   await page.goto("/words")
   await visitor.button("Remove word 5").click()
-  while ((await add("Kubernetes")).status !== 200) await Bun.sleep(20)
+  let other = await visitor.settings(key)
+  while (other.get().words.length === 100) other = await visitor.settings(key)
+  await other.changeWords({ add: ["Kubernetes"] })
+  await visitor.button("Remove Kubernetes").waitFor()
   await visitor.button("Undo").click()
   await visitor.see("There’s no room for more than 100 words. Remove one first.")
-  expect(await page.locator(".words li").count()).toBe(99)
-  await visitor.finish(/status of 400/)
+  expect(await page.locator(".words li").count()).toBe(100)
+  await visitor.finish()
 
   const narrow = await Visitor.open(server)
   await narrow.page.setViewportSize({ width: 320, height: 640 })
   await narrow.signIn("/words")
+  await narrow.unlock(key)
   const [field, button] = [narrow.page.getByLabel(/Add words/), narrow.button("Add")]
   expect((await field.boundingBox())!.y).toBe((await button.boundingBox())!.y)
   await narrow.finish()

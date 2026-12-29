@@ -12,7 +12,7 @@ import { parseSetting } from "./account"
 import { decodeFile, decodeRecording } from "./audio"
 import { CliError, command, UsageError } from "./command"
 import { findRecording, openAudio, openSealed } from "./recordings"
-import { requireKey, requireSession } from "./session"
+import { loadSettings, requireKey, requireSession, unlock } from "./session"
 import { bold, clearLive, formatDuration, green, progress, red, showLive } from "./terminal"
 
 /** About a minute, enough for a server to restart. */
@@ -33,13 +33,14 @@ export const transcribe = command({
     level: { type: "string" },
   },
   async run({ args: [file], values, print }) {
-    const overrides = {
+    const chosen = {
       ...(values.model !== undefined && parseSetting("model", values.model)),
       ...(values.cleanup !== undefined && parseSetting("cleanup", values.cleanup)),
       ...(values.level !== undefined && parseSetting("level", values.level)),
     }
     const save = !values["no-save"]
-    const { api } = requireSession()
+    const session = requireSession()
+    const { api } = session
     if (!(await api.me()).publicKey && save) {
       throw new CliError(
         `Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`,
@@ -48,9 +49,12 @@ export const transcribe = command({
     }
     const pcm = await decodeFile(file!)
     const durationMs = Math.round(pcm.length / BYTES_PER_MS)
+    const unlocked = await unlock(session)
+    if (!unlocked) progress("Without your recovery key this doesn't use your words and settings.")
+    const settings = { ...(unlocked && (await loadSettings(unlocked)).get()), ...chosen }
     progress(`Transcribing ${formatDuration(durationMs)} of audio...`)
 
-    const take = await runTake(api, pcm, { overrides, save }, showLive)
+    const take = await runTake(api, pcm, { settings, save }, showLive)
     const { text, raw, cleanup } = take.result
     if (raw) print(text)
     else progress("No speech found.")
@@ -100,9 +104,9 @@ export const compare = command({
       })),
     )
 
-    // The server adds today's words by itself. Words removed since then come along as terms.
-    const current = (await api.me()).settings.words
-    const removed = original.words.filter((word) => !current.includes(word))
+    const current = (await loadSettings(session)).get()
+    // Words removed since then come along as terms.
+    const removed = original.words.filter((word) => !current.words.includes(word))
     const terms = [...new Set([...removed, ...context.terms])].slice(0, CONTEXT_TERMS_MAX)
     const options = { context: { ...context, terms }, save: false }
 
@@ -114,15 +118,15 @@ export const compare = command({
     }
     const queue = runs.entries()
     const work = async () => {
-      for (const [index, overrides] of queue) {
+      for (const [index, run] of queue) {
         try {
-          const { result } = await runTake(api, pcm, { ...options, overrides })
+          const { result } = await runTake(api, pcm, { ...options, settings: { ...current, ...run } })
           outcomes[index] = { ...result, diff: diffWords(original.text, result.text) }
         } catch (error) {
           if (!(error instanceof CliError) || error.code === "cancelled") throw error
           outcomes[index] = { error: { code: error.code, message: error.message } }
         }
-        progress(`Finished ${label(overrides)}.`)
+        progress(`Finished ${label(run)}.`)
       }
     }
     await Promise.all(Array.from({ length: PARALLEL_RUNS }, work))

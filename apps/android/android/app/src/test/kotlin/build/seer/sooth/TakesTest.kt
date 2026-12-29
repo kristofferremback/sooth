@@ -1,5 +1,6 @@
 package build.seer.sooth
 
+import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Credentials
 import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.RecentTexts
@@ -10,6 +11,7 @@ import build.seer.sooth.take.TakeFront
 import build.seer.sooth.take.TakeList
 import build.seer.sooth.take.TakeStart
 import build.seer.sooth.take.Tidied
+import build.seer.sooth.take.Vault
 import build.seer.sooth.take.Words
 import java.io.File
 import java.io.IOException
@@ -57,6 +59,7 @@ class TakesTest {
         backend = Backend().also { backends += it }
         phone = Phone()
         phone.credentials.signIn(backend.email, backend.token)
+        phone.vault.unlock(backend.userId, backend.publicKey, backend.recoveryKey)
     }
 
     @After
@@ -74,8 +77,10 @@ class TakesTest {
         private val sealer = Sealer { key }
         val credentials = Credentials(File(dir, "account"), sealer)
         val recent = RecentTexts(File(dir, "recent"), sealer)
+        val vault = Vault(File(dir, "key"), sealer)
+        val settings = AccountSettings(File(dir, "settings"), sealer, vault)
         val list = TakeList(
-            File(dir, "takes"), sealer, http, backend.origin, credentials, recent, scope,
+            File(dir, "takes"), sealer, http, backend.origin, credentials, recent, settings, scope,
             giveUpMs = giveUpMs, silenceMs = SILENCE_MS,
         ) { notified += it.text }
         val lives = CopyOnWriteArrayList<Pair<String, String>>()

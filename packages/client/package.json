@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./api": "./src/api.ts",
     "./find": "./src/find.ts",
+    "./live-account": "./src/live-account.ts",
     "./live-settings": "./src/live-settings.ts",
     "./said": "./src/said.ts",
     "./take-pages": "./src/take-pages.ts",

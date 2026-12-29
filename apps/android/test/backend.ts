@@ -1,7 +1,9 @@
 import { Api, openRecording } from "@sooth/client"
-import type { Me, OpenedRecording, Settings } from "@sooth/protocol"
+import type { LiveSettings } from "@sooth/client/live-settings"
+import { DEFAULT_SETTINGS, type OpenedRecording } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
-import { completion, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
+import { settingsOn } from "../../../packages/client/test/settings"
+import { completion, FAKE_PROVIDER, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
 
 /** The app is built for this address: `-PsoothServer=http://10.0.2.2:47810`, which is this machine for an emulator. */
 export const DEVICE_PORT = 47810
@@ -18,7 +20,13 @@ export class Backend {
   static async start(port = 0): Promise<Backend> {
     // A held text must not time out while a slow emulator opens another app.
     const server = new TestServer({ timing: { aliveMs: 50, cleanupLiveMs: 60_000, cleanupFinalMs: 60_000 } })
-    return new Backend(server, new Proxy(server.baseUrl, port), await server.createUser())
+    // Also a phone without the key has to be able to dictate.
+    Object.assign(DEFAULT_SETTINGS, FAKE_PROVIDER)
+    const backend = new Backend(server, new Proxy(server.baseUrl, port), await server.createUser())
+    const settings = await backend.settings()
+    await settings.change(FAKE_PROVIDER)
+    await settings.changeWords({ add: ["Threa"] })
+    return backend
   }
 
   async recordings(): Promise<OpenedRecording[]> {
@@ -45,8 +53,7 @@ export class Backend {
   /** One that the server has the key for, or one that it hasn't. */
   async useModel(available: boolean): Promise<void> {
     const transcriptionModel = available ? "deepgram/nova-3" : "elevenlabs/scribe-v3-live"
-    const answer = await this.server.request("PATCH", "/api/settings", this.user.cookie, { transcriptionModel })
-    if (!answer.ok) throw new Error(`The server didn't take the model: ${answer.status}`)
+    await (await this.settings()).change({ transcriptionModel })
   }
 
   async revoke(token = this.user.token): Promise<void> {
@@ -54,8 +61,10 @@ export class Backend {
     await this.server.request("DELETE", `/api/devices/${own!.id}`, this.user.cookie)
   }
 
-  async settings(): Promise<Settings> {
-    return ((await (await this.server.request("GET", "/api/me", this.user.cookie)).json()) as Me).settings
+  /** As another device of the user has them now. */
+  async settings(): Promise<LiveSettings> {
+    const token = await this.server.pairDevice(this.user.cookie)
+    return settingsOn(this.server.baseUrl, token, this.user.identity.pieces)
   }
 
   /** Every device of the user, by its name. */

@@ -12,6 +12,7 @@ import {
   type DeviceStart,
   type Me,
   type ServerMessage,
+  type SettingsPatch,
   type StartMessageInput,
 } from "@sooth/protocol"
 import { parseConfig } from "../src/config"
@@ -26,6 +27,8 @@ export const SECRETS = {
   DEEPGRAM_API_KEY: "deepgram-secret",
 }
 export const OWNER = "owner@example.com"
+export const FAKE_PROVIDER: SettingsPatch = { transcriptionModel: "deepgram/nova-3" }
+const TAKE_SETTINGS = { ...FAKE_PROVIDER, words: ["Threa"] }
 const CHUNK_BYTES = FRAME_MS * BYTES_PER_MS
 
 /** Each word is 100 ms of audio whose samples are its number, so what the fake hears depends only on the audio. */
@@ -295,24 +298,32 @@ export class TestServer {
     return token
   }
 
-  /** Signed in, with a recovery key and a device, and set to use the fake provider. */
+  /** Signed in, with a recovery key and a device. */
   async createUser(email = OWNER): Promise<TestUser> {
     const callback = await this.googleLogin(email)
     const cookie = callback.headers.getSetCookie()[0]!.split(";")[0]!
     const recoveryKey = await createRecoveryKey()
     const identity = await identityFromRecoveryKey(recoveryKey)
     await this.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(identity.publicKey) })
-    await this.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3" })
-    await this.request("POST", "/api/words", cookie, { add: ["Threa"] })
     const me = (await (await this.request("GET", "/api/me", cookie)).json()) as Me
     return { id: me.id, cookie, token: await this.pairDevice(cookie), recoveryKey, identity }
   }
 
+  /** Makes it what the account transcribes with. Any other setting is up to the test. */
+  async useFakeProvider(credentials: string, { pieces }: Identity): Promise<void> {
+    const id = await pieces.idOf("choices")
+    const content = await pieces.seal(id, 1, JSON.stringify({ kind: "choices", ...FAKE_PROVIDER }))
+    await this.request("PUT", `/api/pieces/${id}`, credentials, { version: 1, content })
+  }
+
+  /** With the fake provider and one word, unless `start` has other settings. */
   async openTake(token: string, start?: Omit<StartMessageInput, "type">): Promise<TestTake> {
     const options = { headers: { authorization: `Bearer ${token}` } }
     const take = new TestTake(new WebSocket(`${this.baseUrl}/api/take`, options as never))
     await take.opened.promise
-    if (start) take.send({ type: "start", ...start } as ClientMessage)
+    if (start) {
+      take.send({ type: "start", ...start, settings: { ...TAKE_SETTINGS, ...start.settings } } as ClientMessage)
+    }
     return take
   }
 }

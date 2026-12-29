@@ -1,31 +1,13 @@
-import { describeSearch, findInRecording, openRecording } from "@sooth/client"
-import { TakePages } from "@sooth/client/take-pages"
+import { describeSearch, findInRecording } from "@sooth/client"
+import type { TakePages } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { useAccount } from "./app"
 import { TakeView } from "./take"
 import { Failure, Loading, Screen, useNotice } from "./ui"
 
-/** Runs when someone comes back to this window, perhaps from the app they were talking to. */
-function useReturn(returned: () => void) {
-  useEffect(() => {
-    const visible = () => document.visibilityState === "visible" && returned()
-    window.addEventListener("focus", returned)
-    document.addEventListener("visibilitychange", visible)
-    return () => {
-      window.removeEventListener("focus", returned)
-      document.removeEventListener("visibilitychange", visible)
-    }
-  })
-}
-
-export function Takes({ privateKey }: { privateKey: CryptoKey }) {
-  const { api, me } = useAccount()
-  const [pages] = useState(() => new TakePages(api, (sealed) => openRecording(privateKey, me.id, sealed)))
+export function Takes({ pages, privateKey }: { pages: TakePages; privateKey: CryptoKey }) {
   const { takes, status, error } = useSyncExternalStore(pages.subscribe, pages.getState)
   const { loadMore } = pages
-  // Nobody asked for this, so when it fails the list stays as it is until the next return.
-  useReturn(() => void pages.loadNew().catch(() => {}))
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
   const say = useNotice()

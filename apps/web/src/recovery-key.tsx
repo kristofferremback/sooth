@@ -41,7 +41,7 @@ export function MakeKey() {
           if ((await api.me()).publicKey !== publicKey) replacedFor = me.id
         })
         if (replacedFor === me.id) await refresh()
-        else await unlock(identity)
+        else await unlock({ recoveryKey: key!, identity })
       } catch (error) {
         setProblem(explain(error))
       }
@@ -102,7 +102,7 @@ export function MakeKey() {
     <Screen title="Save your recovery key">
       <div className="inset">
         <p>
-          This key opens your recordings. Sooth doesn’t have a copy, so if you lose it, nobody can open them again.
+          This key opens your takes, words and settings. Sooth doesn’t have a copy, so if you lose it, nobody can open them again.
         </p>
         {error ? <Failure error={error} retry={reload} /> : !key && <Loading>Making your key</Loading>}
         {key && (
@@ -153,7 +153,7 @@ export function Unlock({ publicKey }: { publicKey: string }) {
     void run(async () => {
       try {
         const identity = await identityFromRecoveryKey(typed)
-        if (toBase64(identity.publicKey) === publicKey) return await unlock(identity)
+        if (toBase64(identity.publicKey) === publicKey) return await unlock({ recoveryKey: typed, identity })
         setProblem(`That key is for another account. Look for the one you saved for ${me.email}.`)
       } catch (error) {
         const invalid = error instanceof InvalidRecoveryKeyError
@@ -170,7 +170,8 @@ export function Unlock({ publicKey }: { publicKey: string }) {
           {replacedFor === me.id
             ? "A key was already made for this account in another window or on another device. Use that one. The " +
               "key you were just shown opens nothing, so throw it away."
-            : "Your takes are locked, and this browser doesn’t have the key you saved when you first signed in."}
+            : "Your takes, words and settings are locked, and this browser doesn’t have the key you saved when you first " +
+              "signed in."}
         </p>
         <Field label="Recovery key" problem={problem}>
           {(field) => (
@@ -194,7 +195,7 @@ export function Unlock({ publicKey }: { publicKey: string }) {
           )}
         </Field>
         <button className="primary" disabled={busy}>
-          Open my takes
+          Unlock
         </button>
       </form>
     </Screen>

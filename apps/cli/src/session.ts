@@ -2,7 +2,8 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Api } from "@sooth/client"
-import { identityFromRecoveryKey } from "@sooth/crypto"
+import { LiveSettings } from "@sooth/client/live-settings"
+import { identityFromRecoveryKey, type Identity } from "@sooth/crypto"
 import { z } from "zod"
 import { CliError } from "./command"
 
@@ -59,14 +60,21 @@ export function requireSession(): Session {
 
 export interface UnlockedSession extends Session {
   userId: string
-  privateKey: CryptoKey
+  identity: Identity
 }
 
 export async function requireKey(): Promise<UnlockedSession> {
-  const session = requireSession()
+  const session = await unlock(requireSession())
+  if (!session) throw new CliError("This needs your recovery key. Add it with `sooth key`.", "no_key")
+  return session
+}
+
+/** Null on a device without the recovery key. */
+export async function unlock(session: Session): Promise<UnlockedSession | null> {
   const { recoveryKey, userId } = session.credentials
-  if (!recoveryKey) {
-    throw new CliError("Recordings need your recovery key on this device. Add it with `sooth key`.", "no_key")
-  }
-  return { ...session, userId, privateKey: (await identityFromRecoveryKey(recoveryKey)).privateKey }
+  return recoveryKey ? { ...session, userId, identity: await identityFromRecoveryKey(recoveryKey) } : null
+}
+
+export async function loadSettings({ api, identity }: UnlockedSession): Promise<LiveSettings> {
+  return (await LiveSettings.load(api, identity.pieces)).settings
 }

@@ -1,4 +1,9 @@
 import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke/core"
+import { fromBase64 } from "./base64"
+import { PieceBox } from "./pieces"
+
+export { fromBase64, toBase64 } from "./base64"
+export { PieceBox } from "./pieces"
 
 /**
  * HPKE base mode (RFC 9180) with X25519, HKDF-SHA256 and AES-256-GCM. A sealed blob is the 32-byte
@@ -37,13 +42,16 @@ const PKCS8_X25519_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
 ])
 
+/** Everything that the recovery key gives. */
 export interface Identity {
-  /** Not extractable, so a browser can keep it in IndexedDB without exposing it to scripts. */
+  /** Opens takes, which the server seals with the public one. */
   privateKey: CryptoKey
   publicKey: Bytes
+  /** For everything that the devices write themselves. */
+  pieces: PieceBox
 }
 
-async function identityFromSecret(secret: Uint8Array): Promise<Identity> {
+async function identityFromSecret(secret: Bytes): Promise<Identity> {
   const pkcs8 = new Uint8Array(PKCS8_X25519_PREFIX.length + KEY_BYTES)
   pkcs8.set(PKCS8_X25519_PREFIX, 0)
   pkcs8.set(secret, PKCS8_X25519_PREFIX.length)
@@ -51,7 +59,7 @@ async function identityFromSecret(secret: Uint8Array): Promise<Identity> {
   const jwk = await crypto.subtle.exportKey("jwk", extractable)
   const publicKey = fromBase64(jwk.x!.replaceAll("-", "+").replaceAll("_", "/"))
   const privateKey = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "X25519" }, false, ["deriveBits"])
-  return { privateKey, publicKey }
+  return { privateKey, publicKey, pieces: await PieceBox.fromSecret(secret) }
 }
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -114,21 +122,8 @@ export async function identityFromRecoveryKey(recoveryKey: string): Promise<Iden
     }
     buffer &= (1 << bits) - 1
   }
-  const secret = bytes.subarray(0, KEY_BYTES)
+  const secret = bytes.slice(0, KEY_BYTES)
   const expected = await checksum(secret)
   if (!expected.every((byte, i) => byte === bytes[KEY_BYTES + i])) throw new InvalidRecoveryKeyError()
   return identityFromSecret(secret)
-}
-
-export function toBase64(bytes: Uint8Array): string {
-  let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
-}
-
-export function fromBase64(text: string): Bytes {
-  const binary = atob(text)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
 }

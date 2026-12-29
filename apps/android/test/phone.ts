@@ -118,14 +118,24 @@ export class Phone {
     throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(last)}`)
   }
 
+  /** The bubble glides to its place, also when the keyboard opens. A tap on the way there would miss it. */
+  async whereRests(target: Target): Promise<[number, number]> {
+    let last = ""
+    const { targets } = await this.until(({ targets }) => {
+      const before = last
+      last = String(targets[target] ?? "")
+      return !!last && last === before
+    }, `a ${target} that doesn't move`)
+    return targets[target]!
+  }
+
   async tap(target: Target, times = 1): Promise<void> {
-    const { targets } = await this.until((inside) => !!inside.targets[target], `a ${target} to tap`)
-    await this.shell(Array(times).fill(`input tap ${targets[target]!.join(" ")}`).join(" & "))
+    const at = await this.whereRests(target)
+    await this.shell(Array(times).fill(`input tap ${at.join(" ")}`).join(" & "))
   }
 
   async drag(target: Target, dx: number, dy: number): Promise<void> {
-    const { targets } = await this.until((inside) => !!inside.targets[target], `a ${target} to drag`)
-    const [x, y] = targets[target]!
+    const [x, y] = await this.whereRests(target)
     await this.shell(`input swipe ${x} ${y} ${x + dx} ${y + dy} 500`)
   }
 

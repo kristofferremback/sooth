@@ -5,8 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Credentials
-import build.seer.sooth.take.Models
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
@@ -15,6 +15,7 @@ import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeEvent
 import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeList
+import build.seer.sooth.take.TakeSettings
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.Vault
 import build.seer.sooth.take.fetchAudio
@@ -48,12 +49,14 @@ class Sooth(private val context: Context) {
     private val listeners = mutableSetOf<() -> Unit>()
     val credentials = Credentials(File(context.filesDir, "account"), sealer)
     val vault = Vault(File(context.filesDir, "key"), sealer)
+    private val accountSettings = AccountSettings(File(context.filesDir, "settings"), sealer, vault)
     val recent = RecentTexts(File(context.filesDir, "recent"), sealer, ::changed)
     val settings = Settings(context, ::changed)
     private val http = OkHttpClient()
     val diagnostics = Diagnostics.of(context, http, credentials, scope)
     val takes = TakeList(
-        File(context.filesDir, "takes"), sealer, http, BuildConfig.SERVER, credentials, recent, scope,
+        File(context.filesDir, "takes"), sealer, http, BuildConfig.SERVER, credentials, recent,
+        accountSettings, scope,
         onChange = ::changed,
     ) { notifyReady(context, it) }
 
@@ -123,6 +126,7 @@ class Sooth(private val context: Context) {
         again.stop()
         player.unload()
         vault.clear()
+        accountSettings.clear()
         recent.clear()
     }
 
@@ -139,12 +143,12 @@ class Sooth(private val context: Context) {
     }
 
     /** What the server makes of a recording now. Nothing is saved. */
-    suspend fun runAgain(id: String, context: TakeContext, models: Models): TakeEvent.Result = again.run {
+    suspend fun runAgain(id: String, context: TakeContext, settings: TakeSettings): TakeEvent.Result = again.run {
         ask { server ->
             val opus = fetchAudio(server, vault, id)
             val file = TakeFile.create(againDir, sealer)
             File(againDir, file.id).mkdirs()
-            runAgain(server, file, context, models) { added ->
+            runAgain(server, file, context, settings) { added ->
                 decodeOpus(opus) { pcm ->
                     file.append(pcm, pcm.size)
                     added()

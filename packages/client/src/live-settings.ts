@@ -1,29 +1,62 @@
-import type { Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
-import { changeWords } from "@sooth/protocol/models"
-import type { Api } from "./api"
+import type { Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
+import { changeWords, DEFAULT_SETTINGS, WORDS_MAX } from "@sooth/protocol/models"
+import { ApiRequestError, type Api } from "./api"
 
-interface Change {
+/** Seals and opens what the devices of an account write for each other. `PieceBox` in @sooth/crypto is one. */
+export interface PieceKeys {
+  idOf(name: string): Promise<string>
+  seal(id: string, version: number, text: string): Promise<string>
+  open(id: string, version: number, sealed: string): Promise<string>
+}
+
+/** What is in the pieces that settings are kept in. The Android app also reads them, in AccountSettings.kt. */
+type Content =
+  /** `addedAt` has a fraction, which keeps words that were added together in order. */
+  | { kind: "word"; word: string; addedAt: number }
+  /** Only what someone chose, so that new defaults reach everyone else. */
+  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "cleanupInstructions">>)
+  | { kind: "instructions"; text: string }
+
+interface Known {
+  version: number
+  /** Null when it was deleted, or can't be opened. */
+  content: Content | null
+}
+
+/** Gives the content that it was given when there is nothing to change. */
+interface Edit {
+  name: string
+  next(now: Content | null): Content | null
+}
+
+interface PendingChange {
   apply(settings: Settings): Settings
-  send(): Promise<Settings>
+  send(): Promise<void>
 }
 
 /**
- * The account's settings. A change shows before the server has answered, and rejects, with the old value back, when it
- * can't be saved. Fits React's `useSyncExternalStore`.
+ * The account's settings, which are kept in sealed pieces. A change shows before the server has it, and rejects, with
+ * the old value back, when it can't be saved. Fits React's `useSyncExternalStore`.
  */
 export class LiveSettings {
-  private pending: Change[] = []
-  /** Goes up when a change is made and when it has been answered. */
-  private changes = 0
-  private shown: Settings
+  private readonly known = new Map<string, Known>()
+  /** Everything up to this one is known. */
+  private number = 0
+  private pending: PendingChange[] = []
+  private shown = DEFAULT_SETTINGS
   private queue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<() => void>()
 
-  constructor(
+  private constructor(
     private readonly api: Api,
-    private saved: Settings,
-  ) {
-    this.shown = saved
+    private readonly keys: PieceKeys,
+  ) {}
+
+  /** With the number that these settings go up to. */
+  static async load(api: Api, keys: PieceKeys): Promise<{ settings: LiveSettings; number: number }> {
+    const settings = new LiveSettings(api, keys)
+    await settings.pull()
+    return { settings, number: settings.number }
   }
 
   subscribe = (listener: () => void) => {
@@ -32,34 +65,96 @@ export class LiveSettings {
   }
   get = () => this.shown
 
-  change = (patch: SettingsPatch): Promise<void> =>
-    this.save({ apply: (settings) => ({ ...settings, ...patch }), send: () => this.api.updateSettings(patch) })
-
-  changeWords = (change: WordsChange): Promise<void> =>
-    this.save({
-      apply: (settings) => ({ ...settings, words: changeWords(settings.words, change) }),
-      send: () => this.api.changeWords(change),
+  change = ({ cleanupInstructions: text, ...choices }: SettingsPatch): Promise<void> => {
+    const edits: Edit[] = []
+    if (text !== undefined) edits.push({ name: "instructions", next: () => ({ kind: "instructions", text }) })
+    if (Object.keys(choices).length) {
+      edits.push({ name: "choices", next: (now) => ({ ...now, ...choices, kind: "choices" }) as Content })
+    }
+    return this.save({
+      apply: (settings) => ({ ...settings, ...choices, ...(text !== undefined && { cleanupInstructions: text }) }),
+      send: () => this.writeAll(edits),
     })
+  }
 
-  /** What the server says now, unless something changed while it was asked. */
-  async refresh(asked: Promise<Settings>): Promise<void> {
-    const { changes } = this
-    const saved = await asked
-    if (this.pending.length || changes !== this.changes) return
-    this.saved = saved
+  changeWords = (change: WordsChange): Promise<void> => {
+    const nameOf = (word: string) => `word|${word.toLowerCase()}`
+    const now = Date.now()
+    const remove = (change.remove ?? []).map((word): Edit => ({ name: nameOf(word), next: () => null }))
+    // The last spelling of a word counts.
+    const added = new Map((change.add ?? []).map((word) => [nameOf(word), word]))
+    const add = [...added].map(
+      ([name, word], i): Edit => ({
+        name,
+        next: (known) => {
+          if (known?.kind !== "word") return { kind: "word", word, addedAt: now + i / 1_000 }
+          return known.word === word ? known : { ...known, word }
+        },
+      }),
+    )
+    return this.save({
+      apply: (settings) => ({ ...settings, words: changeWords(settings.words, change) }),
+      send: async () => {
+        if (changeWords(this.saved().words, change).length > WORDS_MAX) {
+          throw new ApiRequestError(400, "too_many_words", `There is room for ${WORDS_MAX} words. Remove some first.`)
+        }
+        await this.writeAll(remove)
+        await this.writeAll(add)
+      },
+    })
+  }
+
+  /** What another device changed, or this one. */
+  async receive({ id, version, content }: Piece): Promise<void> {
+    // An older one that comes later is either late or the server making things up.
+    const isNews = () => version > (this.known.get(id)?.version ?? 0)
+    if (!isNews()) return
+    const opened = content === null ? null : await this.keys.open(id, version, content).catch(() => null)
+    if (!isNews()) return
+    this.known.set(id, { version, content: opened === null ? null : (JSON.parse(opened) as Content) })
     this.show()
   }
 
-  private save(change: Change): Promise<void> {
+  private async pull(): Promise<void> {
+    const { number, pieces }: Pieces = await this.api.pieces(this.number)
+    await Promise.all(pieces.map((piece) => this.receive(piece)))
+    this.number = Math.max(this.number, number)
+  }
+
+  private async writeAll(edits: Edit[]): Promise<void> {
+    await Promise.all(edits.map((edit) => this.write(edit)))
+  }
+
+  /** When another device was first, the same change is made to what that one wrote. */
+  private async write({ name, next }: Edit): Promise<void> {
+    const id = await this.keys.idOf(name)
+    for (;;) {
+      const known = this.known.get(id) ?? { version: 0, content: null }
+      const content = next(known.content)
+      if (content === known.content) return
+      const version = known.version + 1
+      const sealed = content && (await this.keys.seal(id, version, JSON.stringify(content)))
+      try {
+        await this.api.writePiece(id, { version, content: sealed })
+      } catch (error) {
+        if (!(error instanceof ApiRequestError && error.code === "piece_changed")) throw error
+        await this.pull()
+        if ((this.known.get(id)?.version ?? 0) < version) throw error
+        continue
+      }
+      if (version > (this.known.get(id)?.version ?? 0)) this.known.set(id, { version, content })
+      return
+    }
+  }
+
+  private save(change: PendingChange): Promise<void> {
     this.pending.push(change)
-    this.changes++
     this.show()
     const saving = this.queue.then(async () => {
       try {
-        this.saved = await change.send()
+        await change.send()
       } finally {
         this.pending = this.pending.filter((other) => other !== change)
-        this.changes++
         this.show()
       }
     })
@@ -67,8 +162,24 @@ export class LiveSettings {
     return saving
   }
 
+  private saved(): Settings {
+    const settings = { ...DEFAULT_SETTINGS }
+    const words: (Content & { kind: "word" })[] = []
+    for (const { content } of this.known.values()) {
+      if (content?.kind === "word") words.push(content)
+      else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
+      else if (content) {
+        const { kind, ...choices } = content
+        Object.assign(settings, choices)
+      }
+    }
+    words.sort((a, b) => a.addedAt - b.addedAt)
+    // Two devices that each had room for one more word may have added both.
+    return { ...settings, words: words.slice(0, WORDS_MAX).map(({ word }) => word) }
+  }
+
   private show(): void {
-    this.shown = this.pending.reduce((settings, { apply }) => apply(settings), this.saved)
+    this.shown = this.pending.reduce((settings, { apply }) => apply(settings), this.saved())
     for (const listener of this.listeners) listener()
   }
 }

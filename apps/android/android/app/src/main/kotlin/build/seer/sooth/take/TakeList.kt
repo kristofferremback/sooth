@@ -65,6 +65,7 @@ class TakeList(
     private val origin: String,
     private val credentials: Credentials,
     private val recent: RecentTexts,
+    private val settings: AccountSettings,
     private val scope: CoroutineScope,
     private val giveUpMs: Long = GIVE_UP_MS,
     private val silenceMs: Long = SILENCE_MS,
@@ -239,8 +240,9 @@ class TakeList(
                     events.trySend(TakeEvent.Ended(BROKEN))
                 },
         )
+        val server = Server(http, origin, token)
         val client = TakeClient(
-            Server(http, origin, token), take.file, take.context, clientScope, take.resumed, silenceMs,
+            server, take.file, take.context, clientScope, { settings.latest(server) }, take.resumed, silenceMs,
         ) { events.trySend(it) }
         take.client = client
         take.clientScope = clientScope

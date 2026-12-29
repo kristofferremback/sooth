@@ -1,10 +1,9 @@
 import type { Database } from "bun:sqlite"
-import type { ServerWebSocket, WebSocketHandler } from "bun"
+import type { ServerWebSocket } from "bun"
 import {
   clientMessageSchema,
   decodeFrame,
-  FRAME_HEADER_BYTES,
-  MAX_FRAME_AUDIO_BYTES,
+  DEFAULT_SETTINGS,
   type ClientMessage,
   type ServerMessage,
   type StartMessage,
@@ -22,6 +21,7 @@ import { findUser } from "./users"
 const MAX_LIVE_TAKES = 3
 
 export interface TakeSocketData {
+  kind: "take"
   userId: string
   take: Take | null
   client: TakeClient | null
@@ -45,13 +45,12 @@ export class TakeSockets {
 
   constructor(private readonly deps: TakeSocketDeps) {}
 
-  readonly handler: WebSocketHandler<TakeSocketData> = {
-    maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
-    open: (ws) => {
+  readonly handler = {
+    open: (ws: Socket) => {
       const alive = JSON.stringify({ type: "alive" } satisfies ServerMessage)
       ws.data.heartbeat = setInterval(() => ws.send(alive), this.deps.timing.aliveMs)
     },
-    message: (ws, data) => {
+    message: (ws: Socket, data: string | Buffer) => {
       try {
         this.receive(ws, data)
       } catch (error) {
@@ -59,7 +58,7 @@ export class TakeSockets {
         ws.close(1011)
       }
     },
-    close: ({ data: { take, client, heartbeat } }) => {
+    close: ({ data: { take, client, heartbeat } }: Socket) => {
       clearInterval(heartbeat)
       if (take && client) take.detach(client)
     },
@@ -121,7 +120,7 @@ export class TakeSockets {
   private create(ws: Socket, message: StartMessage, onGone: () => void): Take | null {
     const { db, recordings, findUpstream, cleanupService, usage, timing, log } = this.deps
     const user = findUser(db, ws.data.userId)!
-    const settings = { ...user.settings, ...message.overrides }
+    const settings = { ...DEFAULT_SETTINGS, ...message.settings }
     if (message.save && !user.publicKey) {
       refuse(ws, "no_public_key", "Sign in on the web once to create your recovery key")
       return null

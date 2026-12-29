@@ -394,11 +394,11 @@ test("should answer a silent take with an empty result and store nothing", async
   expect(await recordings(server, user)).toEqual([])
 })
 
-test("should honour overrides and store nothing when save is false", async () => {
+test("should use the settings that came with the take and store nothing when save is false", async () => {
   const server = new TestServer()
   const user = await server.createUser()
-  const overrides = { cleanupModel: "anthropic/claude-haiku-5.5", cleanupLevel: "light" } as const
-  const take = await server.openTake(user.token, { takeId: newTakeId(), save: false, overrides })
+  const settings = { cleanupModel: "anthropic/claude-haiku-5.5", cleanupLevel: "light" } as const
+  const take = await server.openTake(user.token, { takeId: newTakeId(), save: false, settings })
   take.sendAudio(speak(1))
   take.send({ type: "finish", bytes: 3200 })
   await take.waitFor("result")

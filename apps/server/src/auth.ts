@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { createHmac, timingSafeEqual } from "node:crypto"
-import { USER_HEADER } from "@sooth/protocol"
+import { USER_HEADER, USER_PARAM } from "@sooth/protocol"
 import type { AuthConfig, Config } from "./config"
 import { HttpError } from "./http"
 import { hashSecret, newSecret } from "./ids"
@@ -71,11 +71,13 @@ export class Auth {
     const userId = this.devUserId ?? this.readSession(req)
     const user = userId && findUser(this.db, userId)
     if (!user) throw new HttpError(401, "unauthorized", "Sign in first")
-    if (req.method !== "GET" && req.headers.get("origin") !== this.config.baseUrl) {
+    // A socket is opened with a GET, and the browser lets every page do that.
+    const reads = req.method === "GET" && !req.headers.has("upgrade")
+    if (!reads && req.headers.get("origin") !== this.config.baseUrl) {
       throw new HttpError(403, "bad_origin", "Request came from another site")
     }
     // The cookie belongs to the whole browser, so it can change under a page that was opened by another account.
-    const expected = req.headers.get(USER_HEADER)
+    const expected = req.headers.get(USER_HEADER) ?? new URL(req.url).searchParams.get(USER_PARAM)
     if (expected && expected !== user.id) {
       throw new HttpError(409, "account_changed", "Another account signed in in this browser")
     }

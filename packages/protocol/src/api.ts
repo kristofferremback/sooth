@@ -5,7 +5,6 @@ import {
   transcriptionModelSchema,
   type CleanupLevel,
   type CleanupModel,
-  type Settings,
   type TranscriptionModel,
 } from "./settings"
 import type { TakeContext, TakeResult } from "./take"
@@ -22,7 +21,6 @@ export interface Me {
   owner: boolean
   /** Base64 X25519 public key, or null before the first browser sign-in has made one. */
   publicKey: string | null
-  settings: Settings
 }
 
 export const deviceKindSchema = z.enum(["cli", "android", "mac"])
@@ -114,6 +112,8 @@ export interface RecordingSummary {
   audioBytes: number
   /** Base64 of a `seal()` result. */
   payload: string
+  /** Of its latest change. See `Change`. */
+  number: number
 }
 
 /** Its `payload` opened. */

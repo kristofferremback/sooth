@@ -1,20 +1,19 @@
+import type { LiveSettings } from "@sooth/client/live-settings"
 import { readWords } from "@sooth/client/words"
 import { WORDS_MAX, type WordsChange } from "@sooth/protocol"
-import { useRef, useState, type SubmitEvent } from "react"
-import { useAccount } from "./app"
+import { useRef, useState, useSyncExternalStore, type SubmitEvent } from "react"
 import { explain, Field, Screen, useNotice } from "./ui"
 
 const NEAR_LIMIT = WORDS_MAX - 10
 
-export function Words() {
-  const { settings, changeWords } = useAccount()
-  const { words } = settings
+export function Words({ settings }: { settings: LiveSettings }) {
+  const { words } = useSyncExternalStore(settings.subscribe, settings.get)
   const say = useNotice()
   const list = useRef<HTMLUListElement>(null)
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const change = (words: WordsChange) =>
-    changeWords(words).catch((error: unknown) => {
+    settings.changeWords(words).catch((error: unknown) => {
       say({ text: `Your words weren’t saved. ${explain(error)}`, failed: true })
       throw error
     })

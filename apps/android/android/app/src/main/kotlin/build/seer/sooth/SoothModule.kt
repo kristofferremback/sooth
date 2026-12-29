@@ -120,6 +120,20 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         }
     }
 
+    private fun pieces() = checkNotNull(sooth.vault.pieces) { "There is no key" }
+
+    override fun pieceId(name: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) { pieces().idOf(name) }
+    }
+
+    override fun openPiece(id: String, version: Double, sealed: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) { pieces().open(id, version.toInt(), sealed) }
+    }
+
+    override fun sealPiece(id: String, version: Double, text: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) { pieces().seal(id, version.toInt(), text) }
+    }
+
     private fun fromBase64(text: String) = Base64.decode(text, Base64.DEFAULT)
 
     override fun play(id: String, promise: Promise) = start(promise) {
@@ -135,8 +149,8 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         sooth.scope.launch { sooth.player.seek(positionMs.toInt()) }
     }
 
-    override fun runAgain(id: String, takeContext: String, models: String, promise: Promise) = start(promise) {
-        val result = sooth.runAgain(id, json.decodeFromString(takeContext), json.decodeFromString(models))
+    override fun runAgain(id: String, takeContext: String, settings: String, promise: Promise) = start(promise) {
+        val result = sooth.runAgain(id, json.decodeFromString(takeContext), json.decodeFromString(settings))
         Arguments.createMap().apply {
             putString("text", result.text)
             putString("raw", result.raw)

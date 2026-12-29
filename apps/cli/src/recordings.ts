@@ -110,10 +110,10 @@ export async function findRecording({ api }: Session, id: string): Promise<Recor
 }
 
 export async function openSealed(
-  { privateKey, userId }: UnlockedSession,
+  { identity, userId }: UnlockedSession,
   sealed: RecordingSummary,
 ): Promise<OpenedRecording> {
-  return openRecording(privateKey, userId, sealed).catch(() => {
+  return openRecording(identity.privateKey, userId, sealed).catch(() => {
     throw new CliError(`Recording ${sealed.id} can't be opened with your recovery key. It may be damaged.`, "cant_open")
   })
 }
@@ -129,8 +129,8 @@ async function openIfPossible(session: UnlockedSession, sealed: RecordingSummary
   }
 }
 
-export async function openAudio({ api, privateKey, userId }: UnlockedSession, id: string): Promise<Uint8Array> {
-  return fetchAudio(api, privateKey, userId, id)
+export async function openAudio({ api, identity, userId }: UnlockedSession, id: string): Promise<Uint8Array> {
+  return fetchAudio(api, identity.privateKey, userId, id)
 }
 
 function formatRow(recording: OpenedRecording | Unopened, found?: string): string {

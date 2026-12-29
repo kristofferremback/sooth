@@ -1,8 +1,7 @@
 import { describeSearch, findInRecording } from "@sooth/client/find"
-import { TakePages, type Take, type TakePagesState } from "@sooth/client/take-pages"
+import type { Take, TakePagesState } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
-import type { OpenedRecording, RecordingSummary } from "@sooth/protocol"
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { AccessibilityInfo, Animated, AppState, Easing, FlatList, StyleSheet, View } from "react-native"
 import { useConnection } from "./account"
 import type { Tab } from "./home"
@@ -42,9 +41,6 @@ const none = () => NOTHING
 const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
 const never = () => () => {}
 
-const openTake = async ({ payload, ...summary }: RecordingSummary) =>
-  ({ ...summary, ...JSON.parse(await NativeSooth.openPayload(summary.id, payload)) }) as OpenedRecording
-
 /** Newest first. A text is on the phone before the server has the take, and stays when that can't be reached. */
 function merge(takes: Take[], recent: RecentText[]): Item[] {
   const items = new Map<string, Item>(recent.map((text) => [text.id, { ...text, take: null }]))
@@ -67,14 +63,13 @@ export function Takes(props: {
 }) {
   const { state, recent, signIn, visible, choose, unlock } = props
   const { account, error: notConnected, connect } = useConnection()
-  const api = account?.api
   const say = useNotice()
-  const pages = useMemo(() => (api && state.unlocked ? new TakePages(api, openTake) : null), [api, state.unlocked])
+  const pages = account?.live?.takes
   const loaded = useSyncExternalStore(pages?.subscribe ?? never, pages?.getState ?? none)
   const { takes, error } = loaded
   const connecting = state.signedIn && state.unlocked && !pages
   const status = !connecting ? loaded.status : notConnected ? "failed" : "loading"
-  const { runs, start, keep, drop } = useRuns(account, pages)
+  const { runs, start, keep, drop } = useRuns(account)
 
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
@@ -83,15 +78,12 @@ export function Takes(props: {
   const [openId, setOpenId] = useState<string | null>(null)
   useBack(visible && openId !== null, () => setOpenId(null))
 
-  // Nobody asked for the new ones, so when that fails the list stays as it is until the next time.
-  const refresh = () => {
-    if (!pages) return
-    void (pages.getState().status === "failed" ? pages.loadMore() : pages.loadNew().catch(() => {}))
+  const tryAgain = () => {
+    if (pages?.getState().status === "failed") void pages.loadMore()
   }
   useEffect(() => void pages?.loadMore(), [pages])
-  useEffect(refresh, [recent[0]?.id, state.unsentTakes])
   useEffect(() => {
-    const returns = AppState.addEventListener("change", (state) => state === "active" && refresh())
+    const returns = AppState.addEventListener("change", (state) => state === "active" && tryAgain())
     return () => returns.remove()
   }, [pages])
   useEffect(() => {
@@ -274,7 +266,8 @@ function Locked({ unlock }: { unlock: () => void }) {
     <View style={styles.locked}>
       <Labelled>
         <Words textBreakStrategy="balanced">
-          Your older takes and their audio are locked. With your recovery key you can play, search and run them again here.
+          Your older takes, words and settings are locked. With your recovery key you can use them here, and so can the
+          bubble.
         </Words>
         <Button onPress={unlock}>Enter your recovery key</Button>
       </Labelled>

@@ -1,4 +1,5 @@
-import type { BunRequest, Server } from "bun"
+import type { BunRequest, Server, ServerWebSocket } from "bun"
+import { FRAME_HEADER_BYTES, MAX_FRAME_AUDIO_BYTES, type Change } from "@sooth/protocol"
 import { createApiRoutes, type Handler, type Routes } from "./api"
 import { Auth, GOOGLE_ENDPOINTS, type GoogleEndpoints } from "./auth"
 import { createBlobs } from "./blobs"
@@ -9,12 +10,16 @@ import { errorResponse, HttpError, notFound, securityHeaders } from "./http"
 import { consoleLog, describeError, type Log } from "./log"
 import { Recordings } from "./recordings"
 import { TakeSockets, type TakeSocketData } from "./take-socket"
+import { LiveSockets, type LiveSocketData } from "./live-socket"
+import { Pieces } from "./pieces"
 import { DEFAULT_TIMING, type Timing } from "./timing"
 import { createTranscription, type ProviderOverrides } from "./transcription"
 import { Usage } from "./usage"
 
 /** What an hour of talking became, sealed, in any script. */
 const MAX_BODY_BYTES = 5 * 1024 * 1024
+
+type SocketData = TakeSocketData | LiveSocketData
 
 /** Why signing in with Google failed, and the path it was for. */
 export interface SignInFailure {
@@ -45,7 +50,13 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const { baseUrl } = config
   const db = openDatabase(config.dataDir)
   const auth = new Auth(config, db, google, log)
-  const recordings = new Recordings(db, createBlobs(config.blobs), timing.saveRetryDelaysMs, log)
+  const changesAfter = (userId: string, number: number, limit: number): Change[] =>
+    [...pieces.after(userId, number, limit), ...recordings.after(userId, number, limit)]
+      .sort((a, b) => a.number - b.number)
+      .slice(0, limit)
+  const live = new LiveSockets(changesAfter, timing.liveAliveMs)
+  const pieces = new Pieces(db, live.publish)
+  const recordings = new Recordings(db, createBlobs(config.blobs), timing.saveRetryDelaysMs, live.publish, log)
   const usage = new Usage(db, log)
   const takes = new TakeSockets({
     db,
@@ -84,7 +95,17 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   }
 
   const routes: Routes = {
-    ...createApiRoutes({ baseUrl, db, auth, recordings, usage, timing, log }),
+    ...createApiRoutes({
+      baseUrl,
+      db,
+      auth,
+      recordings,
+      pieces,
+      usage,
+      timing,
+      log,
+      signedOut: (deviceId) => live.signedOut(deviceId),
+    }),
     "/healthz": {
       GET: () => {
         db.query("SELECT 1").get()
@@ -111,21 +132,38 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const openTake: Handler = (req) => {
     const { user } = auth.requireDevice(req)
     if (takes.closing) throw new HttpError(503, "restarting", "The server is restarting. Try again.")
-    const upgraded = server.upgrade(req, { data: { userId: user.id, take: null, client: null, heartbeat: undefined } })
-    if (!upgraded) throw new HttpError(426, "upgrade_required", "Expected a WebSocket")
+    return upgrade(req, { kind: "take", userId: user.id, take: null, client: null, heartbeat: undefined })
+  }
+  const openLive: Handler = (req) => {
+    const { user, deviceId } = auth.requireActor(req)
+    return upgrade(req, { kind: "live", userId: user.id, deviceId, caughtUp: false, heartbeat: undefined })
+  }
+  const upgrade = (req: BunRequest, data: SocketData) => {
+    if (!server.upgrade(req, { data })) throw new HttpError(426, "upgrade_required", "Expected a WebSocket")
     return new Response()
   }
+  const isTake = (ws: ServerWebSocket<SocketData>): ws is ServerWebSocket<TakeSocketData> => ws.data.kind === "take"
+  const isLive = (ws: ServerWebSocket<SocketData>): ws is ServerWebSocket<LiveSocketData> => ws.data.kind === "live"
 
-  const server: Server<TakeSocketData> = Bun.serve<TakeSocketData>({
+  const server: Server<SocketData> = Bun.serve<SocketData>({
     port: config.port,
     // Without sign-in, anyone who can reach it is the owner.
     hostname: config.auth.kind === "disabled" ? "127.0.0.1" : undefined,
     development: false,
     maxRequestBodySize: MAX_BODY_BYTES,
-    routes: { ...guardedRoutes, "/api/take": { GET: guarded("/api/take", openTake) } },
+    routes: {
+      ...guardedRoutes,
+      "/api/take": { GET: guarded("/api/take", openTake) },
+      "/api/live": { GET: guarded("/api/live", openLive) },
+    },
     fetch: guarded("fallback", fallback),
-    websocket: takes.handler,
-  } as Bun.Serve.Options<TakeSocketData>)
+    websocket: {
+      maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
+      open: (ws) => (isTake(ws) ? takes.handler.open(ws) : isLive(ws) && live.handler.open(ws)),
+      message: (ws, data) => (isTake(ws) ? takes.handler.message(ws, data) : isLive(ws) && live.handler.message(ws, data)),
+      close: (ws) => (isTake(ws) ? takes.handler.close(ws) : isLive(ws) && live.handler.close(ws)),
+    },
+  } as Bun.Serve.Options<SocketData>)
   log("listening", { port: server.port, baseUrl })
 
   return {

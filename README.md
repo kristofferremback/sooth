@@ -14,17 +14,22 @@ repository has the server, its web app and a command line client. Sign-in is by 
 ## Encryption
 
 Your account has a key pair. The public key is on the server and can only lock. The private key is your recovery key: it
-is made in your browser, never sent to the server, and is the only thing that unlocks your recordings. If you lose it,
-nobody can open them again, including whoever runs the server.
+is made in your browser, never sent to the server, and is the only thing that unlocks your recordings, words and
+settings. If you lose it, nobody can open them again, including whoever runs the server.
 
 When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
 Reading, searching and playing recordings happens on your own device.
 
+Your custom words, your instructions for the cleanup and your choice of models are locked by your devices before the
+server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the rest. A
+device without the recovery key can dictate, but without your words and settings.
+
 What the server can see:
 
-- While you dictate, and until the recording is saved: the audio, the text, and any screen text the app sends along. It
-  has to, to transcribe. They are kept in memory only, never written to disk or logs.
-- Always: your email address, custom words, settings and devices, and each recording's date, duration, size and models.
+- While you dictate, and until the recording is saved: the audio, the text, your words and settings, and any screen text
+  the app sends along. It has to, to transcribe. They are kept in memory only, never written to disk or logs.
+- Always: your email address and devices, how many custom words you have and when they changed, and each recording's date,
+  duration, size and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
   kept when a recording is deleted. You see your own under Settings, and an owner sees everyone's.
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
@@ -80,8 +85,8 @@ sooth settings instructions "Never end with a period."
 The exit code is 0 when it worked, 1 when it failed and 2 when the command was mistyped.
 
 On a machine without a browser, open the URL somewhere else. `sooth login --key-file PATH` reads the key from a file, or
-pipe it in. With `--no-key` you can transcribe and change words and settings, but not open
-recordings; `sooth key` adds the key later.
+pipe it in. With `--no-key` you can transcribe, but without your words and settings, and not open recordings; `sooth key`
+adds the key later.
 
 The token and recovery key are stored in `~/.config/sooth/credentials.json`, readable only by you. `sooth logout` deletes
 them.

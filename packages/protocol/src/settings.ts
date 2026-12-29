@@ -17,7 +17,7 @@ export type TranscriptionModel = z.infer<typeof transcriptionModelSchema>
 export type CleanupModel = z.infer<typeof cleanupModelSchema>
 export type CleanupLevel = z.infer<typeof cleanupLevelSchema>
 
-const wordSchema = z.string().trim().min(1).max(WORD_MAX_LENGTH)
+export const wordSchema = z.string().trim().min(1).max(WORD_MAX_LENGTH)
 
 export const settingsSchema = z.object({
   words: z.array(wordSchema).max(WORDS_MAX),
@@ -28,21 +28,9 @@ export const settingsSchema = z.object({
   cleanupInstructions: z.string().trim().max(INSTRUCTIONS_MAX_LENGTH),
 })
 export type Settings = z.infer<typeof settingsSchema>
-/** Words have their own request, `WordsChange`. */
-export const settingsPatchSchema = settingsSchema.omit({ words: true }).partial().strict()
-export type SettingsPatch = z.infer<typeof settingsPatchSchema>
+export type SettingsPatch = Partial<Omit<Settings, "words">>
 
-/** What `POST /api/words` takes. Answers with the settings, or `too_many_words` when there is no room. */
-export const wordsChangeSchema = z
-  .object({ add: z.array(wordSchema), remove: z.array(wordSchema) })
-  .partial()
-  .strict()
-export type WordsChange = z.infer<typeof wordsChangeSchema>
-
-export const DEFAULT_SETTINGS: Settings = {
-  words: [],
-  transcriptionModel: "elevenlabs/scribe-v3-live",
-  cleanupModel: "openai/gpt-6-luna",
-  cleanupLevel: "full",
-  cleanupInstructions: "",
+export interface WordsChange {
+  add?: string[]
+  remove?: string[]
 }

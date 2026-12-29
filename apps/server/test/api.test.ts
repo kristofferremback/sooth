@@ -1,17 +1,18 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
-import {
-  DEFAULT_SETTINGS,
-  type ApiError,
-  type Device,
-  type DeviceStart,
-  type Invite,
-  type Me,
-  type NewPayload,
-  type RecordingPage,
-  type RecordingSummary,
-  type Settings,
+import type {
+  ApiError,
+  Change,
+  Device,
+  DeviceStart,
+  Invite,
+  LiveMessage,
+  Me,
+  NewPayload,
+  Pieces,
+  RecordingPage,
+  RecordingSummary,
 } from "@sooth/protocol"
 import { newTakeId, OWNER, speak, TestServer, type TestUser } from "./harness"
 
@@ -93,7 +94,7 @@ test("should refuse a cookie request that changes something when it comes from a
   const { cookie } = await server.createUser()
   const attempts: Record<string, string>[] = [{ cookie }, { cookie, origin: "https://evil.example" }]
   for (const headers of attempts) {
-    const res = await fetch(`${server.baseUrl}/api/settings`, { method: "PATCH", headers, body: "{}" })
+    const res = await fetch(`${server.baseUrl}/api/logout`, { method: "POST", headers })
     expect(res.status).toBe(403)
   }
 })
@@ -187,7 +188,7 @@ test("should keep what a device sealed anew for a recording, and its audio", asy
   // An hour of talking in a script that needs three bytes for each letter.
   expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(4_000_000) })).status).toBe(204)
   expect((await put(NEW_PAYLOAD)).status).toBe(204)
-  expect(await get()).toEqual({ ...before, ...NEW_PAYLOAD })
+  expect(await get()).toEqual({ ...before, ...NEW_PAYLOAD, number: before.number + 2 })
   expect(server.blobs()).toHaveLength(1)
 })
 
@@ -223,38 +224,108 @@ test("should set the public key once and refuse one that can't be sealed to", as
   expect(await put(new Uint8Array(32).fill(8))).toBe(409)
 })
 
-test("should merge settings and refuse unknown ones", async () => {
+test("should keep pieces, give only what changed since, and refuse a change that missed another", async () => {
   const server = new TestServer()
-  const { cookie } = await server.createUser()
-  const patched = await server.request("PATCH", "/api/settings", cookie, { cleanupLevel: "light" })
-  expect(await patched.json()).toEqual({
-    ...DEFAULT_SETTINGS,
-    transcriptionModel: "deepgram/nova-3",
-    words: ["Threa"],
-    cleanupLevel: "light",
+  const user = await server.createUser()
+  const { pieces } = user.identity
+  const [first, second] = [await pieces.idOf("first"), await pieces.idOf("second")]
+  const write = (id: string, body: object) => server.request("PUT", `/api/pieces/${id}`, user.token, body)
+  const after = async (number: number) =>
+    (await (await server.request("GET", `/api/pieces?after=${number}`, user.cookie)).json()) as Pieces
+  const content = await pieces.seal(first, 1, "Åsa")
+  expect((await write(first, { version: 1, content })).status).toBe(204)
+  expect((await write(second, { version: 1, content: "c2VhbGVk" })).status).toBe(204)
+  const all = await after(0)
+  expect(all.pieces.map(({ id }) => id)).toEqual([first, second])
+  expect(await pieces.open(first, 1, all.pieces[0]!.content!)).toBe("Åsa")
+
+  for (const version of [1, 3]) {
+    const refused = await write(first, { version, content })
+    expect(refused.status).toBe(409)
+    expect(((await refused.json()) as ApiError).error.code).toBe("piece_changed")
+  }
+  expect((await write(first, { version: 2, content: null })).status).toBe(204)
+  expect(await after(all.number)).toEqual({ number: all.number + 1, pieces: [{ id: first, version: 2, content: null }] })
+  expect((await after(all.number + 1)).pieces).toEqual([])
+
+  expect((await write("short", { version: 1, content })).status).toBe(400)
+  expect((await write(second, { version: 2, content: "not base64!" })).status).toBe(400)
+  expect((await write(second, { version: 2, content: "A".repeat(100_000) })).status).toBe(400)
+})
+
+test("should send a device what it missed, then each change as it happens, and nothing of anyone else", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  await server.request("POST", "/api/invites", user.cookie, { email: "friend@example.com" })
+  const friend = await server.createUser("friend@example.com")
+  const id = (i: number) => String(i).padStart(22, "0")
+  const write = (user: TestUser, i: number, version = 1) =>
+    server.request("PUT", `/api/pieces/${id(i)}`, user.token, { version, content: "c2VhbGVk" })
+  // More than go in one message.
+  for (let i = 1; i <= 101; i++) await write(user, i)
+  const live = await openLive(server, user.token)
+  live.ask(0)
+  expect((await live.next()).more).toBe(true)
+  live.ask(100)
+  expect(await live.next()).toMatchObject({ changes: [{ number: 101, piece: { id: id(101) } }], more: false })
+
+  await write(friend, 1)
+  await write(user, 1, 2)
+  expect(await live.next()).toMatchObject({ changes: [{ number: 102, kind: "piece", piece: { id: id(1), version: 2 } }] })
+  const takeId = await record(server, user)
+  expect(await live.next()).toMatchObject({ changes: [{ number: 103, kind: "take", take: { id: takeId } }] })
+  await server.request("DELETE", `/api/recordings/${takeId}`, user.token)
+  const deleted = { number: 104, kind: "deletedTake", id: takeId }
+  expect(await live.next()).toMatchObject({ changes: [deleted] })
+
+  const late = await openLive(server, user.cookie)
+  late.ask(102)
+  expect((await late.next()).changes).toEqual([deleted as Change])
+})
+
+test("should cut off a live device that is signed out, and refuse a live page of another site", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const live = await openLive(server, user.token)
+  const [device] = (await (await server.request("GET", "/api/devices", user.token)).json()) as Device[]
+  await server.request("DELETE", `/api/devices/${device!.id}`, user.cookie)
+  await live.closed
+  expect(openLive(server, user.token)).rejects.toThrow()
+  expect(openLive(server, user.cookie, "https://evil.example")).rejects.toThrow()
+  await openLive(server, user.cookie)
+})
+
+/** Leaves out the messages that only say that the server is there. */
+async function openLive(server: TestServer, credentials: string, origin = server.baseUrl) {
+  const headers = credentials.startsWith("sooth_session=")
+    ? { origin, cookie: credentials }
+    : { authorization: `Bearer ${credentials}` }
+  const ws = new WebSocket(`${server.baseUrl}/api/live`, { headers } as never)
+  const received: LiveMessage[] = []
+  let arrived = Promise.withResolvers<void>()
+  ws.addEventListener("message", ({ data }) => {
+    received.push(JSON.parse(data as string))
+    arrived.resolve()
   })
-  expect((await server.request("PATCH", "/api/settings", cookie, { cleanupLevel: "zebra" })).status).toBe(400)
-})
-
-test("should keep both changes when two devices change the words at once", async () => {
-  const server = new TestServer()
-  const { cookie, token } = await server.createUser()
-  const change = (credentials: string, body: object) => server.request("POST", "/api/words", credentials, body)
-  await Promise.all([change(cookie, { add: [" Anna ", "Kubernetes"] }), change(token, { add: ["Bo"], remove: ["THREA"] })])
-  const respelled = await change(token, { add: ["kubernetes"] })
-  expect(respelled.status).toBe(200)
-  const { words } = (await respelled.json()) as Settings
-  expect(words.toSorted()).toEqual(["Anna", "Bo", "kubernetes"])
-
-  const full = await change(cookie, { add: Array.from({ length: 98 }, (_, i) => `word ${i}`) })
-  expect(full.status).toBe(400)
-  expect(((await full.json()) as ApiError).error.code).toBe("too_many_words")
-  expect((await change(cookie, { add: Array.from({ length: 97 }, (_, i) => `word ${i}`) })).status).toBe(200)
-  // Room is made before it is used.
-  expect((await change(cookie, { add: ["one more"], remove: ["Bo"] })).status).toBe(200)
-  expect((await change(cookie, { add: ["x".repeat(51)] })).status).toBe(400)
-  expect((await server.request("PATCH", "/api/settings", cookie, { words: [] })).status).toBe(400)
-})
+  const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()))
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve())
+    ws.addEventListener("error", () => reject(new Error("Refused")))
+  })
+  return {
+    closed,
+    ask: (after: number) => ws.send(JSON.stringify({ after })),
+    async next(): Promise<LiveMessage & { type: "changes" }> {
+      for (;;) {
+        const message = received.shift()
+        if (message?.type === "changes") return message
+        if (message) continue
+        arrived = Promise.withResolvers()
+        await arrived.promise
+      }
+    },
+  }
+}
 
 test("should keep what a lost device must not do to the browser session", async () => {
   const server = new TestServer()
@@ -288,7 +359,7 @@ test("should do nothing for a page of another account than the browser's", async
   const requests = [
     ["PUT", "/api/me/public-key", { publicKey: Buffer.from(new Uint8Array(32).fill(9)).toString("base64") }],
     ["POST", "/api/device/approve", { userCode: start.userCode, allow: true }],
-    ["POST", "/api/words", { add: ["zebra"] }],
+    ["PUT", `/api/pieces/${"a".repeat(22)}`, { version: 1, content: "c2VhbGVk" }],
     ["GET", "/api/recordings", undefined],
     ["POST", "/api/logout", undefined],
   ] as const
@@ -299,7 +370,8 @@ test("should do nothing for a page of another account than the browser's", async
     expect(res.headers.getSetCookie()).toEqual([])
   }
   const me = (await (await server.request("GET", "/api/me", friend)).json()) as Me
-  expect(me).toMatchObject({ publicKey: null, settings: { words: [] } })
+  expect(me).toMatchObject({ publicKey: null })
+  expect(await (await server.request("GET", "/api/pieces", friend)).json()).toEqual({ number: 0, pieces: [] })
   const poll = await server.request("POST", "/api/device/poll", null, { deviceCode: start.deviceCode })
   expect(await poll.json()).toEqual({ status: "pending" })
   // A device's token can't change under it.

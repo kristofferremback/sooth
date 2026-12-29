@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { rmSync, writeFileSync } from "node:fs"
 import type { StartMessageInput } from "@sooth/protocol"
-import { completion, joinAudio, PAUSE, range, said, speak, TestServer } from "../../../apps/server/test/harness"
+import { completion, FAKE_PROVIDER, joinAudio, PAUSE, range, said, speak, TestServer } from "../../../apps/server/test/harness"
 import { Api, TakeClient, type TakeError } from "../src"
 import { Proxy } from "./proxy"
 
@@ -19,7 +19,7 @@ async function setUp(deps?: ConstructorParameters<typeof TestServer>[0], silence
   const lives: [string, string][] = []
   const interruptions: { attempt: number; code: string }[] = []
   const start = (options: Omit<StartMessageInput, "type" | "takeId"> = {}) =>
-    new TakeClient(api, options, {
+    new TakeClient(api, { ...options, settings: { ...FAKE_PROVIDER, ...options.settings } }, {
       live: (settled, partial) => void lives.push([settled, partial]),
       interrupted: (attempt, { code }) => void interruptions.push({ attempt, code }),
     }, silenceMs)
@@ -174,7 +174,7 @@ test("should be done after the result when nothing is to be saved", async () => 
 
 test("should stop at once when trying again can't help", async () => {
   const { server, user, api, start, interruptions } = await setUp()
-  expect(await failure(start({ overrides: { transcriptionModel: "soniox/stt-rt-v6" } }).result)).toBe(
+  expect(await failure(start({ settings: { transcriptionModel: "soniox/stt-rt-v6" } }).result)).toBe(
     "transcription_unavailable",
   )
   const device = (await api.devices())[0]!
