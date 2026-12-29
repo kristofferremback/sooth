@@ -9,6 +9,8 @@ class Refusal(val text: Int, val action: Action? = null) {
             "no_public_key" -> Refusal(R.string.refused_no_key, Action(R.string.finish_set_up, "/"))
             "transcription_unavailable" ->
                 Refusal(R.string.refused_no_model, Action(R.string.open_settings, "/settings"))
+            "free_hour_used" -> Refusal(R.string.refused_free_hour)
+            "free_budget_used" -> Refusal(R.string.refused_free_budget)
             else -> Refusal(R.string.refused_broken)
         }
     }

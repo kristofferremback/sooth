@@ -3,6 +3,7 @@ import { LiveAccount } from "@sooth/client/live-account"
 import { identityFromRecoveryKey, toBase64, type Identity } from "@sooth/crypto"
 import type { Me, RecordingSummary } from "@sooth/protocol"
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { AccountDeleted, DeleteAccount } from "./delete-account"
 import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
@@ -24,13 +25,14 @@ const PAGES = [
   ["/settings", "Settings"],
 ] as const
 
-const OTHER_PAGES = ["/device", "/usage"]
+const OTHER_PAGES = ["/device", "/usage", "/delete-account"]
 
 type State =
   | { kind: "loading" }
   | { kind: "failed"; error: unknown }
   | { kind: "signedOut"; expired: boolean }
   | { kind: "signedIn"; me: Me; unlocked: Key | null }
+  | { kind: "deleted" }
 
 export interface Key {
   recoveryKey: string
@@ -48,6 +50,7 @@ export interface Account {
   /** Asks the server for the account again. */
   refresh(): Promise<Me>
   signOut(): Promise<void>
+  deleteAccount(): Promise<void>
 }
 const AccountContext = createContext<Account | null>(null)
 export const useAccount = () => useContext(AccountContext)!
@@ -100,14 +103,20 @@ export function App() {
       )
     }
     if (state.kind === "signedOut") return <Welcome expired={state.expired} />
+    if (state.kind === "deleted") return <AccountDeleted />
     return (
       <SignedIn
         key={state.me.id}
         me={state.me}
         unlocked={state.unlocked}
         update={(me, unlocked) => setState({ kind: "signedIn", me, unlocked })}
-        lost={(reason) => (reason === "signed_out" ? setState({ kind: "signedOut", expired: true }) : void load())}
+        lost={(reason) => {
+          if (reason !== "signed_out") return void load()
+          // Deleting the account ends the sign-in too.
+          setState((state) => (state.kind === "deleted" ? state : { kind: "signedOut", expired: true }))
+        }}
         startOver={load}
+        deleted={() => setState({ kind: "deleted" })}
         pathname={pathname}
       />
     )
@@ -151,6 +160,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   const { me, key, live } = useAccount()
   // A device waiting for an answer comes first: its code expires.
   if (pathname === "/device") return <DeviceApproval />
+  if (pathname === "/delete-account") return <DeleteAccount />
   if (!me.publicKey) return <MakeKey />
   if (offer) return <OfferPasskey close={offer.close} />
   if (pathname === "/usage") return <UsageScreen />
@@ -175,9 +185,10 @@ function SignedIn(props: {
   update(me: Me, key: Key | null): void
   lost: Visit["lost"]
   startOver(): Promise<void>
+  deleted(): void
   pathname: string
 }) {
-  const { me, unlocked: key, update, lost, startOver, pathname } = props
+  const { me, unlocked: key, update, lost, startOver, deleted, pathname } = props
   const api = useMemo(() => new Api(location.origin, null, { userId: me.id, lost }), [])
   const [live, setLive] = useState<LiveAccount | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -218,6 +229,11 @@ function SignedIn(props: {
       })
       await deleteKey(me.id)
       await startOver()
+    },
+    async deleteAccount() {
+      await api.deleteAccount()
+      await deleteKey(me.id).catch(() => {})
+      deleted()
     },
   }
   return (

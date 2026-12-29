@@ -220,6 +220,8 @@ function explain(error: unknown): Error {
     unreachable: "Check the connection and try again.",
     transcription_unavailable: "Try again later, or choose another model.",
     too_many_takes: "Wait for one to finish and try again.",
+    free_hour_used: "It starts over next month.",
+    free_budget_used: "It starts over next month.",
   }
   return new CliError([`${error.message.replace(/\.$/, "")}.`, next[error.code]].filter(Boolean).join(" "), error.code)
 }

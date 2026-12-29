@@ -60,7 +60,7 @@ export class Take {
   private saved = false
   private gone = false
   private work: Promise<void> = Promise.resolve()
-  private resumeTimer: Timer | undefined
+  private idleTimer: Timer | undefined
 
   constructor(
     private readonly options: TakeOptions,
@@ -85,10 +85,11 @@ export class Take {
   }
 
   attach(client: TakeClient): void {
-    clearTimeout(this.resumeTimer)
+    clearTimeout(this.idleTimer)
     this.client?.send({ type: "error", code: "superseded", message: "This take continued on another connection" })
     this.client?.close()
     this.client = client
+    if (this.phase === "recording") this.expireWhenIdle()
     this.send({ type: "ready", received: this.audio.length, settled: this.settled.join(" ") })
     if (this.limited) this.send({ type: "limit" })
     if (!this.result) {
@@ -105,7 +106,7 @@ export class Take {
   detach(client: TakeClient): void {
     if (this.client !== client) return
     this.client = null
-    this.expireUnlessResumed()
+    this.expireWhenIdle()
   }
 
   /** False when bytes before `offset` are missing. */
@@ -115,6 +116,7 @@ export class Take {
     if (offset > length) return false
     const fresh = audio.subarray(length - offset, MAX_BYTES - offset)
     if (!fresh.length) return true
+    this.expireWhenIdle()
     this.audio.append(fresh)
     this.feed.pump()
     if (this.audio.length === MAX_BYTES) {
@@ -135,7 +137,7 @@ export class Take {
 
   cancel(): void {
     const { saving } = this
-    this.drop()
+    this.abandon()
     if (!saving) return
     const { userId, id } = this.options
     void saving
@@ -144,7 +146,7 @@ export class Take {
       .catch((error) => this.deps.log("discard_failed", { takeId: id, ...describeError(error) }))
   }
 
-  /** Lets the client go to another server, which will ask for the whole take. */
+  /** A client that wants to go on asks for the whole take again, maybe from another server. */
   abandon(): void {
     const { client } = this
     this.drop()
@@ -170,6 +172,7 @@ export class Take {
 
   private async complete(): Promise<void> {
     this.phase = "finishing"
+    clearTimeout(this.idleTimer)
     const startedAt = performance.now()
     this.feed.finishAt(this.audio.length)
     await this.transcribed.promise
@@ -198,7 +201,7 @@ export class Take {
       cleanupMs: Math.round(performance.now() - transcribedAt),
       cleanup: outcome,
     })
-    if (!this.client) this.expireUnlessResumed()
+    if (!this.client) this.expireWhenIdle()
     if (this.options.publicKey) {
       await this.persist()
     } else {
@@ -242,17 +245,20 @@ export class Take {
     this.abandon()
   }
 
-  /** A finished take is delivered and saved however long that takes, so only a waiting one expires. */
-  private expireUnlessResumed(): void {
-    clearTimeout(this.resumeTimer)
-    if (this.phase !== "finishing") this.resumeTimer = setTimeout(() => this.drop(), this.deps.timing.resumeMs)
+  /**
+   * For a take that waits for audio, also from a client that is there but sends nothing, or for a client to fetch the
+   * result. A finished take is delivered and saved however long that takes.
+   */
+  private expireWhenIdle(): void {
+    clearTimeout(this.idleTimer)
+    if (this.phase !== "finishing") this.idleTimer = setTimeout(() => this.abandon(), this.deps.timing.idleMs)
   }
 
   private drop(): void {
     if (this.gone) return
     this.gone = true
     this.client = null
-    clearTimeout(this.resumeTimer)
+    clearTimeout(this.idleTimer)
     this.feed.close()
     this.deps.cleanup.cancel()
     this.deps.onGone()

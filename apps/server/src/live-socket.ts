@@ -57,6 +57,11 @@ export class LiveSockets {
       if (ws.data.userId === userId && ws.data.deviceId === deviceId) ws.close(1008)
     }
   }
+
+  /** The account is gone. */
+  deleted(userId: string): void {
+    for (const ws of this.open) if (ws.data.userId === userId) ws.close(1008)
+  }
 }
 
 const send = (ws: Socket, message: LiveMessage) => void ws.send(JSON.stringify(message))

@@ -11,6 +11,7 @@ import {
 } from "@sooth/protocol"
 import type { Blobs } from "./blobs"
 import { nextNumber, type Publish } from "./changes"
+import { HttpError } from "./http"
 import { describeError, type Log } from "./log"
 
 export interface FinishedTake {
@@ -23,6 +24,9 @@ export interface FinishedTake {
   payload: RecordingPayload
 }
 
+/** Room for the words, the screen text and what was said, in any script. */
+const PAYLOAD_BYTES = 100_000
+const PAYLOAD_BYTES_PER_MINUTE = 20_000
 const ENCODE_CHUNK_BYTES = 256 * 1024
 
 type SummaryRow = Omit<RecordingSummary, "payload"> & { payload: Uint8Array }
@@ -106,18 +110,21 @@ export class Recordings {
 
   /** False when there is no such recording. */
   replacePayload(userId: string, id: string, next: NewPayload): boolean {
-    const { payload, transcriptionModel, cleanupModel, cleanupLevel } = next
+    const { transcriptionModel, cleanupModel, cleanupLevel } = next
+    const payload = fromBase64(next.payload)
     const found = this.db.transaction(() => {
-      if (!this.find(userId, id)) return false
+      const take = this.find(userId, id)
+      if (!take) return false
+      if (payload.length > PAYLOAD_BYTES + (take.durationMs / 60_000) * PAYLOAD_BYTES_PER_MINUTE) {
+        throw new HttpError(413, "payload_too_large", "That is more text than the recording can have")
+      }
       this.db
         .query(
           `UPDATE recordings
            SET payload = ?, transcription_model = ?, cleanup_model = ?, cleanup_level = ?, number = ?
            WHERE user_id = ? AND id = ?`,
         )
-        .run(
-          fromBase64(payload), transcriptionModel, cleanupModel, cleanupLevel, nextNumber(this.db, userId), userId, id,
-        )
+        .run(payload, transcriptionModel, cleanupModel, cleanupLevel, nextNumber(this.db, userId), userId, id)
       return true
     })()
     if (found) this.publishTake(userId, id)
@@ -168,6 +175,19 @@ export class Recordings {
       })()
     })
     if (number !== null) this.publish(userId, { number, kind: "deletedTake", id })
+  }
+
+  /** Removes the audio of deleted accounts. What fails is tried again the next time. */
+  async sweep(): Promise<void> {
+    const keys = this.db.query<{ key: string }, []>("SELECT key FROM abandoned_blobs").all()
+    for (const { key } of keys) {
+      try {
+        await this.blobs.delete(key)
+        this.db.query("DELETE FROM abandoned_blobs WHERE key = ?").run(key)
+      } catch (error) {
+        this.log("sweep_failed", describeError(error))
+      }
+    }
   }
 
   private async retry<T>(name: string, attempt: () => Promise<T>): Promise<T> {

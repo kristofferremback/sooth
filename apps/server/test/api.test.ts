@@ -229,8 +229,9 @@ test("should keep what a device sealed anew for a recording, and its audio", asy
   expect((await put({ ...NEW_PAYLOAD, cleanupModel: "nobody/nothing" })).status).toBe(400)
   expect((await put({ ...NEW_PAYLOAD, payload: "not base64!" })).status).toBe(400)
   expect(await get()).toEqual(before)
-  // An hour of talking in a script that needs three bytes for each letter.
-  expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(4_000_000) })).status).toBe(204)
+  // Every word and screen term there can be, but not more than was said in a tenth of a second.
+  expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(100_000) })).status).toBe(204)
+  expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(200_000) })).status).toBe(413)
   expect((await put(NEW_PAYLOAD)).status).toBe(204)
   expect(await get()).toEqual({ ...before, ...NEW_PAYLOAD, number: before.number + 2 })
   expect(server.blobs()).toHaveLength(1)

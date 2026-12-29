@@ -17,7 +17,7 @@ beforeAll(async () => {
 }, 20_000)
 afterAll(() => browser.close())
 
-const startServer = () => new TestServer({ web: serveWeb(() => files) })
+const startServer = (env: Record<string, string> = {}) => new TestServer({ web: serveWeb(() => files) }, env)
 
 /** One browser profile, noting everything a page complains about and every request body it sends. */
 class Visitor {
@@ -707,6 +707,34 @@ test("should cache hashed files for good, never the page, and answer unknown pat
   await visitor.heading("There’s nothing here")
   await visitor.finish(/status of 404.* \/nowhere$/)
 })
+
+test("should let anyone sign up for a free hour a month, and delete the account again", async () => {
+  const server = startServer({ FREE_MONTHLY_USD: "20" })
+  const owner = await Visitor.open(server)
+  await owner.setUp()
+  server.google.account = "stranger@example.com"
+  const stranger = await Visitor.open(server)
+  const { page } = stranger
+  await stranger.setUp()
+  await (await stranger.dictation())(...range(1, 600))
+  await page.goto("/settings")
+  await stranger.see("You’ve used 1 of your 60 free minutes this month.")
+
+  await page.getByRole("link", { name: "Delete account" }).click()
+  await stranger.see("You’re signed in as stranger@example.com.")
+  await stranger.button("Delete my account").click()
+  await stranger.button("Delete it all for good").click()
+  await stranger.heading("Your account is deleted")
+  expect(await stranger.storedKeys()).toEqual([])
+  expect(server.blobs()).toEqual([])
+  await page.reload()
+  await stranger.see("Sign in to the account first. Then you can delete it here.")
+  await stranger.finish()
+
+  await owner.page.goto("/usage")
+  await owner.see("Deleted accounts")
+  await owner.finish()
+}, 20_000)
 
 test("should show an owner what everyone used, and anyone else their own", async () => {
   const server = startServer()

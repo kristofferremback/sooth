@@ -33,7 +33,7 @@ const val UNREACHABLE = "unreachable"
 /** The server answered, but not with a take or with a reason why not. */
 const val FAILED = "failed"
 const val UNAUTHORIZED = "unauthorized"
-private val FATAL = setOf("bad_message", "no_public_key", "superseded")
+private val FATAL = setOf("bad_message", "no_public_key", "superseded", "free_hour_used", "free_budget_used")
 
 /** Everything heard so far: `settled` won't change any more, `partial` still can. */
 data class Words(val settled: String = "", val partial: String = "", val tidied: Tidied? = null)

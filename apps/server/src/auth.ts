@@ -28,7 +28,8 @@ export interface Actor {
 }
 
 export class Auth {
-  private readonly devUserId: string | null
+  /** Whose every browser is when sign-in is off. */
+  private readonly devEmail: string | null
 
   constructor(
     private readonly config: Config,
@@ -36,12 +37,11 @@ export class Auth {
     private readonly google: GoogleEndpoints,
     private readonly log: Log,
   ) {
-    this.devUserId =
-      config.auth.kind === "disabled" ? ensureUser(db, config.ownerEmails[0] ?? "dev@localhost") : null
+    this.devEmail = config.auth.kind === "disabled" ? (config.ownerEmails[0] ?? "dev@localhost") : null
   }
 
   isOwner(user: User): boolean {
-    return user.id === this.devUserId || this.config.ownerEmails.includes(user.email)
+    return user.email === this.devEmail || this.config.ownerEmails.includes(user.email)
   }
 
   /** A device by its bearer token, or else the signed-in browser. */
@@ -68,7 +68,7 @@ export class Auth {
   }
 
   requireBrowser(req: Request): User {
-    const userId = this.devUserId ?? this.readSession(req)
+    const userId = this.devEmail ? ensureUser(this.db, this.devEmail, true) : this.readSession(req)
     const user = userId && findUser(this.db, userId)
     if (!user) throw new HttpError(401, "unauthorized", "Sign in first")
     // A socket is opened with a GET, and the browser lets every page do that.
@@ -130,8 +130,8 @@ export class Auth {
     return this.safeNextPath(decodeURIComponent(encodedPath || "/"))
   }
 
-  logout(req: Request): Response {
-    this.requireBrowser(req)
+  /** Also for a browser whose account was just deleted. */
+  signedOut(): Response {
     return new Response(null, { status: 204, headers: { "set-cookie": this.cookie(SESSION_COOKIE, "", 0) } })
   }
 
@@ -162,14 +162,15 @@ export class Auth {
     return claims.email.toLowerCase()
   }
 
-  /** The user id for an owner, an existing user or someone with an unexpired invite; null for anyone else. */
+  /** The user id, or null when this server only lets invited people in and this isn't one. */
   private admit(email: string): string | null {
     return this.db.transaction(() => {
       const known = this.db.query("SELECT 1 FROM users WHERE email = ?").get(email)
       const invited = this.db
         .query("UPDATE invites SET accepted_at = ?1 WHERE email = ?2 AND accepted_at IS NULL AND expires_at > ?1")
         .run(Date.now(), email).changes
-      return known || invited || this.config.ownerEmails.includes(email) ? ensureUser(this.db, email) : null
+      const unlimited = invited > 0 || this.config.ownerEmails.includes(email)
+      return known || unlimited || this.config.freeMonthlyUsd > 0 ? ensureUser(this.db, email, unlimited) : null
     })()
   }
 

@@ -12,6 +12,14 @@ import { ApiRequestError, type Api } from "./api"
 const RECONNECT_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000]
 /** The server says something every 5 seconds, so this long without a word means that the connection is dead. */
 const SILENCE_MS = 15_000
+/** Trying again would only get the same answer. */
+const FATAL = new Set<TakeErrorCode>([
+  "bad_message",
+  "no_public_key",
+  "superseded",
+  "free_hour_used",
+  "free_budget_used",
+])
 
 export class TakeError extends Error {
   constructor(
@@ -186,7 +194,7 @@ export class TakeClient {
   private isFatal(code: TakeErrorCode): boolean {
     // Refused before `ready`, it means the server has no key for the model rather than an outage.
     if (code === "transcription_unavailable") return !this.ready
-    return code === "bad_message" || code === "no_public_key" || code === "superseded"
+    return FATAL.has(code)
   }
 
   private async disconnected(opened: boolean, code: number): Promise<void> {

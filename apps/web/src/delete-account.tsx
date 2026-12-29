@@ -1,0 +1,50 @@
+import { useAccount } from "./app"
+import { Link } from "./router"
+import { ConfirmButton, explain, Screen, useNotice } from "./ui"
+
+/** Also for whoever isn't signed in: Google Play links here. */
+export function WhatDeletingDoes() {
+  return (
+    <div className="inset deleting">
+      <p>This can’t be undone. These go at once:</p>
+      <ul className="points">
+        <li>Your recordings: the sound, what you said and what was written.</li>
+        <li>Your words, your instructions and your settings.</li>
+        <li>Your email address, your devices and your passkeys.</li>
+      </ul>
+      <p>
+        Sooth keeps how much you used and what it cost, without your email address. A backup of the database can have the
+        rest for up to three days, with your recordings still locked.
+      </p>
+    </div>
+  )
+}
+
+export function DeleteAccount() {
+  const { me, deleteAccount } = useAccount()
+  const say = useNotice()
+  return (
+    <Screen title="Delete your Sooth account">
+      <p className="inset">You’re signed in as {me.email}.</p>
+      <WhatDeletingDoes />
+      <div className="inset tools">
+        <ConfirmButton
+          label="Delete my account"
+          question="Delete it all for good"
+          action={() => deleteAccount().catch((error: unknown) => say({ text: explain(error), failed: true }))}
+        />
+        <Link className="tool" href="/settings">
+          Keep it
+        </Link>
+      </div>
+    </Screen>
+  )
+}
+
+export function AccountDeleted() {
+  return (
+    <Screen title="Your account is deleted">
+      <p className="inset">Your devices are signed out. You can uninstall Sooth from them.</p>
+    </Screen>
+  )
+}

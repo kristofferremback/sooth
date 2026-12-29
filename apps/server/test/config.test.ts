@@ -31,6 +31,7 @@ test.each([
   ["blobs go to a directory on https", { ...PRODUCTION, S3_BUCKET: "", BLOB_DIR: "/x" }, "BLOB_DIR"],
   ["an S3 setting is missing", { ...PRODUCTION, S3_REGION: "" }, "S3_REGION"],
   ["no provider has a key", { ...LOCAL, DEEPGRAM_API_KEY: "" }, "DEEPGRAM_API_KEY"],
+  ["what may be given away isn't an amount", { ...PRODUCTION, FREE_MONTHLY_USD: "lots" }, "FREE_MONTHLY_USD"],
   ["the session secret is short", { ...PRODUCTION, SESSION_SECRET: "hunter2" }, "SESSION_SECRET"],
 ])("should refuse to start when %s", (_name, env, named) => {
   expect(() => parseConfig(env)).toThrow(named)

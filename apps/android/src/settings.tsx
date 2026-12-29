@@ -1,3 +1,4 @@
+import { describeAllowance } from "@sooth/client/allowance"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { when } from "@sooth/client/time"
 import type { Device, SettingsPatch } from "@sooth/protocol"
@@ -44,7 +45,9 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
       <About />
       <Heading>Account</Heading>
       <Words color="quiet">{state.email}</Words>
+      {account?.me.free && <Words color="quiet">{describeAllowance(account.me.free)}</Words>}
       <SignOut unsent={state.unsentTakes} signOut={signIn.signOut} />
+      <WebLink url={`${server}/delete-account`}>Delete your account</WebLink>
     </Screen>
   )
 }

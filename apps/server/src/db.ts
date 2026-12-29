@@ -111,6 +111,31 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX passkeys_by_user ON passkeys(user_id);
   `,
+  // Everyone so far was invited. What someone used stays when they delete their account, without them.
+  `
+  ALTER TABLE users ADD COLUMN unlimited INTEGER NOT NULL DEFAULT 0;
+  UPDATE users SET unlimited = 1;
+  CREATE TABLE anonymous_usage (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    free INTEGER NOT NULL,
+    take_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    audio_ms INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL
+  ) STRICT;
+  INSERT INTO anonymous_usage
+    SELECT id, user_id, 0, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd FROM usage;
+  DROP TABLE usage;
+  ALTER TABLE anonymous_usage RENAME TO usage;
+  CREATE INDEX usage_by_time ON usage(created_at);
+  CREATE INDEX usage_by_user ON usage(user_id, created_at);
+  CREATE TABLE abandoned_blobs (key TEXT PRIMARY KEY) STRICT;
+  `,
 ]
 
 export function openDatabase(dataDir: string): Database {

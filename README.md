@@ -1,7 +1,8 @@
 # Sooth
 
 Sooth is a dictation app. You talk, it types: live words while you speak, and cleaned-up text when you stop. This
-repository has the server, its web app and a command line client. Sign-in is by invitation, with a Google account.
+repository has the server, its web app and a command line client. People sign in with a Google account: those an owner
+invited, or anyone when the server gives away an hour a month (`FREE_MONTHLY_USD`).
 
 - `apps/server`: the server
 - `apps/web`: the web app: recordings, words, settings, usage, devices and invites
@@ -41,7 +42,8 @@ What the server can see:
 - Always: your email address, your devices and when each was last used, your passkeys (never their secrets), how many
   custom words you have and when they changed, and each recording's date, duration, size and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
-  kept when a recording is deleted. You see your own under Settings, and an owner sees everyone's.
+  kept when a recording is deleted, and without your email address when you delete your account. You see your own under
+  Settings, and an owner sees everyone's.
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
   and the phone's model and version. Never anything you said. The server writes these to its logs.
 

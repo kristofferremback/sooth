@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./allowance": "./src/allowance.ts",
     "./api": "./src/api.ts",
     "./find": "./src/find.ts",
     "./live-account": "./src/live-account.ts",

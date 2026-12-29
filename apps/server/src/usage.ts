@@ -1,6 +1,14 @@
 import type { Database } from "bun:sqlite"
-import type { PersonUsage, UsageLine } from "@sooth/protocol"
+import {
+  FREE_MONTHLY_MS,
+  MAX_TAKE_MS,
+  type FreeAllowance,
+  type PersonUsage,
+  type TakeErrorCode,
+  type UsageLine,
+} from "@sooth/protocol"
 import { describeError, type Log } from "./log"
+import type { User } from "./users"
 
 /** One request to a provider, or one connection to it. */
 export type Use =
@@ -8,10 +16,14 @@ export type Use =
   | { kind: "tidyUp"; model: UsageLine["model"]; inputTokens: number; outputTokens: number; costUsd: number }
 export type Meter = (use: Use) => void
 
-/** What everyone costs. It has no content, and stays when a recording is deleted or was never saved. */
+/** Tidying up a free hour costs far less, unless someone tries to make it expensive. */
+const FREE_PERSON_USD = 2
+
+/** What everyone costs. It has no content, and stays when a recording or an account is deleted. */
 export class Usage {
   constructor(
     private readonly db: Database,
+    private readonly freeMonthlyUsd: number,
     private readonly log: Log,
   ) {}
 
@@ -21,11 +33,13 @@ export class Usage {
       try {
         this.db
           .query(
-            `INSERT INTO usage (user_id, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            // The account may have been deleted since.
+            `INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens,
+               cost_usd)
+             SELECT users.id, coalesce(NOT unlimited, 1), ?, ?, ?, ?, ?, ?, ?, ?
+             FROM (SELECT ? AS id) AS wanted LEFT JOIN users ON users.id = wanted.id`,
           )
           .run(
-            userId,
             takeId,
             Date.now(),
             use.kind,
@@ -34,6 +48,7 @@ export class Usage {
             inputTokens,
             outputTokens,
             use.costUsd,
+            userId,
           )
       } catch (error) {
         // Nobody should lose what they said because it couldn't be counted.
@@ -42,13 +57,70 @@ export class Usage {
     }
   }
 
+  /** Null for someone without a limit. Months are in UTC, so that travelling doesn't start a new one. */
+  allowance({ id, unlimited }: User): FreeAllowance | null {
+    if (unlimited) return null
+    const { from, to } = thisMonth()
+    const { usedMs } = this.db
+      .query<{ usedMs: number }, [string, number]>(
+        "SELECT coalesce(sum(audio_ms), 0) AS usedMs FROM usage WHERE user_id = ? AND created_at >= ?",
+      )
+      .get(id, from)!
+    return { usedMs, limitMs: FREE_MONTHLY_MS, renewsAt: to }
+  }
+
+  /** Why this account can't start this take, if it can't. */
+  refusal(user: User, takeId: string): Extract<TakeErrorCode, `free_${string}`> | null {
+    const allowance = this.allowance(user)
+    if (!allowance || this.isGoingOn(user, takeId)) return null
+    if (allowance.usedMs >= allowance.limitMs) return "free_hour_used"
+    return this.freeIsUsedUp() ? "free_budget_used" : null
+  }
+
+  mayTidyUp({ id, unlimited }: User): boolean {
+    if (unlimited) return true
+    const { costUsd } = this.db
+      .query<{ costUsd: number }, [string, number]>(
+        "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE user_id = ? AND created_at >= ?",
+      )
+      .get(id, thisMonth().from)!
+    return costUsd < FREE_PERSON_USD && !this.freeIsUsedUp()
+  }
+
+  /** This take was allowed to start, and comes back after the server restarted or gave up waiting for it. */
+  private isGoingOn({ id }: User, takeId: string): boolean {
+    const last = this.db
+      .query<{ takeId: string }, [string]>(
+        "SELECT take_id AS takeId FROM usage WHERE user_id = ? AND kind = 'speech' ORDER BY id DESC LIMIT 1",
+      )
+      .get(id)
+    if (last?.takeId !== takeId) return false
+    const { heardMs } = this.db
+      .query<{ heardMs: number }, [string, string]>(
+        "SELECT sum(audio_ms) AS heardMs FROM usage WHERE user_id = ? AND take_id = ?",
+      )
+      .get(id, takeId)!
+    // Or one take could go on forever.
+    return heardMs < MAX_TAKE_MS
+  }
+
+  /** Everyone without an invite has together cost what this server gives away in a month. */
+  private freeIsUsedUp(): boolean {
+    const { costUsd } = this.db
+      .query<{ costUsd: number }, [number]>(
+        "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE free AND created_at >= ?",
+      )
+      .get(thisMonth().from)!
+    return costUsd >= this.freeMonthlyUsd
+  }
+
   /** From `from` until just before `to`, for one user or for everyone who used something. Those who cost most first. */
   between(from: number, to: number, userId: string | null): PersonUsage[] {
     const rows = this.db
-      .query<UsageLine & { email: string }, { from: number; to: number; userId: string | null }>(
+      .query<UsageLine & { email: string | null }, { from: number; to: number; userId: string | null }>(
         `SELECT email, kind, model, COUNT(DISTINCT take_id) AS takes, SUM(audio_ms) AS audioMs,
            SUM(input_tokens) AS inputTokens, SUM(output_tokens) AS outputTokens, SUM(cost_usd) AS costUsd
-         FROM usage JOIN users ON users.id = user_id
+         FROM usage LEFT JOIN users ON users.id = user_id
          WHERE usage.created_at >= $from AND usage.created_at < $to AND ($userId IS NULL OR user_id = $userId)
          GROUP BY user_id, kind, model ORDER BY kind, costUsd DESC`,
       )
@@ -59,4 +131,10 @@ export class Usage {
       .map(([email, own]) => ({ email, lines: own.map(({ email: _, ...line }) => line) }))
       .sort((a, b) => cost(b) - cost(a))
   }
+}
+
+function thisMonth(): { from: number; to: number } {
+  const now = new Date()
+  const start = (month: number) => Date.UTC(now.getUTCFullYear(), month)
+  return { from: start(now.getUTCMonth()), to: start(now.getUTCMonth() + 1) }
 }

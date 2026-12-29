@@ -12,6 +12,7 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: text.optional(),
   GOOGLE_CLIENT_SECRET: text.optional(),
   OWNER_EMAILS: z.string().default(""),
+  FREE_MONTHLY_USD: z.coerce.number().min(0).default(0),
   OPENROUTER_API_KEY: text,
   ELEVENLABS_API_KEY: text.optional(),
   DEEPGRAM_API_KEY: text.optional(),
@@ -40,6 +41,8 @@ export interface Config {
   dataDir: string
   auth: AuthConfig
   ownerEmails: string[]
+  /** What everyone who wasn't invited may cost in a month, together. With 0 only invited people can sign in. */
+  freeMonthlyUsd: number
   openRouterKey: string
   providerKeys: ProviderKeys
   blobs: BlobConfig
@@ -80,6 +83,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     dataDir: env.DATA_DIR,
     auth: parseAuth(env, local, ownerEmails),
     ownerEmails,
+    freeMonthlyUsd: env.FREE_MONTHLY_USD,
     openRouterKey: env.OPENROUTER_API_KEY,
     providerKeys,
     blobs: parseBlobs(env, local),

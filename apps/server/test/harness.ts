@@ -6,8 +6,8 @@ export * from "./test-server"
 
 /** Goes with the test that made it, which also fails when the logs have words or secrets in them. */
 export class TestServer extends Server {
-  constructor(deps: ServerDeps = {}) {
-    super(deps)
+  constructor(deps: ServerDeps = {}, env: Record<string, string> = {}) {
+    super(deps, env)
     onTestFinished(async () => {
       await this.close()
       const logs = JSON.stringify(this.logs)

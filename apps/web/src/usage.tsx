@@ -54,7 +54,7 @@ function Month({ from, to }: { from: number; to: number }) {
     <>
       {people.length > 1 && <p className="inset">{money(total)} in all.</p>}
       {people.map((person) => (
-        <Person key={person.email} {...person} />
+        <Person key={person.email ?? ""} {...person} />
       ))}
       <p className="inset quiet">
         Speech is counted at the provider’s list price, so it costs less on a plan with hours included.
@@ -64,6 +64,7 @@ function Month({ from, to }: { from: number; to: number }) {
 }
 
 function Person({ email, lines }: PersonUsage) {
+  const name = email ?? "Deleted accounts"
   const speech = lines.filter(({ kind }) => kind === "speech")
   const takes = count(
     sum(speech, ({ takes }) => takes),
@@ -71,8 +72,8 @@ function Person({ email, lines }: PersonUsage) {
   )
   const said = duration(sum(speech, ({ audioMs }) => audioMs))
   return (
-    <section className="usage inset" aria-label={email}>
-      <h2>{email}</h2>
+    <section className="usage inset" aria-label={name}>
+      <h2>{name}</h2>
       <p>
         {takes}, {said}, {money(sum(lines, ({ costUsd }) => costUsd))}
       </p>

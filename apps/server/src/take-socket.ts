@@ -19,6 +19,10 @@ import type { Usage } from "./usage"
 import { findUser } from "./users"
 
 const MAX_LIVE_TAKES = 3
+const REFUSALS = {
+  free_hour_used: "You’ve used this month’s free hour",
+  free_budget_used: "This server has given away all it can this month",
+}
 
 export interface TakeSocketData {
   kind: "take"
@@ -33,7 +37,7 @@ export interface TakeSocketDeps {
   db: Database
   recordings: Recordings
   findUpstream: FindUpstream
-  cleanupService: Omit<CleanupService, "meter">
+  cleanupService: Omit<CleanupService, "meter" | "allowed">
   usage: Usage
   timing: Timing
   log: Log
@@ -70,6 +74,11 @@ export class TakeSockets {
     const takes = [...this.users.values()].flatMap((byId) => [...byId.values()])
     for (const take of takes) if (take.phase === "recording") take.abandon()
     await Promise.race([Promise.all(takes.map((take) => take.idle)), Bun.sleep(this.deps.timing.shutdownMs)])
+  }
+
+  /** The account is gone, and with it whatever of these gets saved in the meantime. */
+  deleted(userId: string): void {
+    for (const take of this.users.get(userId)?.values() ?? []) take.cancel()
   }
 
   private receive(ws: Socket, data: string | Buffer): void {
@@ -125,6 +134,11 @@ export class TakeSockets {
       refuse(ws, "no_public_key", "Sign in on the web once to create your recovery key")
       return null
     }
+    const refusal = usage.refusal(user, message.takeId)
+    if (refusal) {
+      refuse(ws, refusal, REFUSALS[refusal])
+      return null
+    }
     const { context } = message
     const meter = usage.meter(user.id, message.takeId)
     const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms], meter)
@@ -138,7 +152,12 @@ export class TakeSockets {
       { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
       {
         upstream,
-        cleanup: new TakeCleanup({ ...cleanupService, meter }, cleanupOptions, { words, context }, timing),
+        cleanup: new TakeCleanup(
+          { ...cleanupService, meter, allowed: () => usage.mayTidyUp(user) },
+          cleanupOptions,
+          { words, context },
+          timing,
+        ),
         save: (finished) => recordings.save(finished),
         discard: (userId, id) => recordings.remove(userId, id),
         onGone,

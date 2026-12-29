@@ -71,6 +71,9 @@ export type TakeErrorCode =
   | "transcription_unavailable"
   | "save_failed"
   | "too_many_takes"
+  /** This account's own, and what the server gives everyone together. Both until the next month. */
+  | "free_hour_used"
+  | "free_budget_used"
   | "superseded"
 
 export type ServerMessage =

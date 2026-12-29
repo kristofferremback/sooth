@@ -218,7 +218,10 @@ export class TestServer {
   readonly baseUrl = `http://localhost:${this.port}`
   private server: SoothServer
 
-  constructor(private readonly deps: ServerDeps = {}) {
+  constructor(
+    private readonly deps: ServerDeps = {},
+    private readonly env: Record<string, string> = {},
+  ) {
     this.server = this.boot()
   }
 
@@ -240,6 +243,7 @@ export class TestServer {
       BLOB_DIR: this.blobDir,
       GOOGLE_CLIENT_ID: "google-client",
       OWNER_EMAILS: OWNER,
+      ...this.env,
     })
     return createServer(config, {
       log: (event, fields) => this.logs.push({ event, fields }),

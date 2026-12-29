@@ -16,6 +16,8 @@ export interface CleanupService {
   url: string
   apiKey: string
   meter: Meter
+  /** Asked before each request. */
+  allowed(): boolean
   log: Log
 }
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -49,6 +51,10 @@ export async function cleanTranscript(
   const report = (outcome: string, fields = {}) => {
     const ms = Math.round(performance.now() - startedAt)
     service.log("cleanup_attempt", { outcome, model, level, ms, inputLength: input.transcript.length, ...fields })
+  }
+  if (!service.allowed()) {
+    report("not_allowed")
+    return null
   }
   try {
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout

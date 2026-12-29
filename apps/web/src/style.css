@@ -804,6 +804,18 @@ p + .add {
   margin-top: 6px;
 }
 
+.deleting {
+  margin-block: 28px 20px;
+}
+
+.deleting > * + * {
+  margin-top: 12px;
+}
+
+.deleting + .tools {
+  margin-left: calc(var(--label-column) + var(--gap) - var(--tool-inset));
+}
+
 .option {
   display: flex;
   gap: 14px;

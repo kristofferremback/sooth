@@ -57,7 +57,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const live = new LiveSockets(changesAfter, timing.liveAliveMs)
   const pieces = new Pieces(db, live.publish)
   const recordings = new Recordings(db, createBlobs(config.blobs), timing.saveRetryDelaysMs, live.publish, log)
-  const usage = new Usage(db, log)
+  const usage = new Usage(db, config.freeMonthlyUsd, log)
   const takes = new TakeSockets({
     db,
     recordings,
@@ -105,6 +105,11 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
       timing,
       log,
       signedOut: (userId, deviceId) => live.signedOut(userId, deviceId),
+      deleted: (userId) => {
+        takes.deleted(userId)
+        live.deleted(userId)
+        void recordings.sweep()
+      },
     }),
     "/healthz": {
       GET: () => {
@@ -164,6 +169,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
       close: (ws) => (isTake(ws) ? takes.handler.close(ws) : isLive(ws) && live.handler.close(ws)),
     },
   } as Bun.Serve.Options<SocketData>)
+  void recordings.sweep()
   log("listening", { port: server.port, baseUrl })
 
   return {

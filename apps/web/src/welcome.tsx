@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { WhatDeletingDoes } from "./delete-account"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
 import { SaidOrWritten } from "./said-or-written"
@@ -24,6 +25,15 @@ export function Welcome({ expired }: { expired: boolean }) {
   const next = pathname + search
   // Before the sign-in loses it.
   useEffect(() => void linkKeyFor(searchParams.get("code")), [])
+  if (pathname === "/delete-account") {
+    return (
+      <Screen title="Delete your Sooth account">
+        <p className="inset">Sign in to the account first. Then you can delete it here.</p>
+        <SignIn next={next} />
+        <WhatDeletingDoes />
+      </Screen>
+    )
+  }
   if (expired) {
     return (
       <Screen title="Your sign-in ended">

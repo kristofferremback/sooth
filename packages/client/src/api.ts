@@ -55,6 +55,8 @@ export class Api {
 
   me = () => this.json<Me>("GET", "/api/me")
   setPublicKey = (publicKey: string) => this.request("PUT", "/api/me/public-key", { publicKey })
+  /** The account with everything in it, for good. */
+  deleteAccount = () => this.request("DELETE", "/api/me")
   logout = () => this.request("POST", "/api/logout")
 
   /** Those that changed after that number. */

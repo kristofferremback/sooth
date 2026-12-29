@@ -6,8 +6,8 @@ export interface Timing {
   liveAliveMs: number
   /** Providers end long sessions, so a take moves to a new one after this. */
   rotateMs: number
-  /** How long a take waits for its client to come back. */
-  resumeMs: number
+  /** How long a take waits for more audio, or for its client to come back. */
+  idleMs: number
   openTimeoutMs: number
   /** How long to wait for the last words once the provider has all audio. */
   flushWaitMs: number
@@ -27,7 +27,7 @@ export const DEFAULT_TIMING: Timing = {
   aliveMs: 5_000,
   liveAliveMs: 25_000,
   rotateMs: 9 * 60 * 1000,
-  resumeMs: 2 * 60 * 1000,
+  idleMs: 2 * 60 * 1000,
   openTimeoutMs: 5_000,
   flushWaitMs: 3_000,
   reopenDelaysMs: [250, 500, 1_000],

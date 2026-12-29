@@ -14,6 +14,14 @@ export interface ApiError {
   error: { code: string; message: string }
 }
 
+/** Of speech, for someone who wasn't invited. A recording that starts before it is used up can be finished. */
+export const FREE_MONTHLY_MS = 60 * 60_000
+export interface FreeAllowance {
+  usedMs: number
+  limitMs: number
+  renewsAt: number
+}
+
 export interface Me {
   id: string
   email: string
@@ -23,6 +31,8 @@ export interface Me {
   publicKey: string | null
   /** A passkey has a copy of the recovery key, which `GET /api/passkeys` gives. */
   hasPasskey: boolean
+  /** Null for someone without a limit. */
+  free: FreeAllowance | null
 }
 
 export const deviceKindSchema = z.enum(["cli", "android", "mac"])
@@ -128,7 +138,8 @@ export interface UsageLine {
   costUsd: number
 }
 export interface PersonUsage {
-  email: string
+  /** Null for everyone who deleted their account, together. */
+  email: string | null
   lines: UsageLine[]
 }
 
@@ -157,7 +168,7 @@ export type OpenedRecording = Omit<RecordingSummary, "payload"> & RecordingPaylo
 
 /** What a recording became when it was run again. A device seals it, as the server can't open what is there. */
 export const newPayloadSchema = z.object({
-  payload: z.base64().max(4_000_000),
+  payload: z.base64().max(2_000_000),
   transcriptionModel: transcriptionModelSchema,
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,

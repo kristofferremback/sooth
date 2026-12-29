@@ -42,6 +42,8 @@
     <string name="notice_no_browser">This phone has no browser. Open %s somewhere else.</string>
     <string name="refused_no_key">Your account isn’t finished yet. Finish it on the web. Your recording is sent when you come back to Sooth.</string>
     <string name="refused_no_model">The server can’t use the model you chose under Speech to text. Choose another. Your recording is sent when you come back to Sooth.</string>
+    <string name="refused_free_hour">You’ve used this month’s free hour. Your recording is kept, and sent when you open Sooth next month.</string>
+    <string name="refused_free_budget">Sooth has given away all the free time it can this month. Your recording is kept, and sent when you open Sooth next month.</string>
     <string name="refused_broken">Something went wrong with a recording. It’s kept, and Sooth tries again whenever you open the app.</string>
     <string name="open_app">Open Sooth</string>
     <string name="sign_in">Sign in</string>

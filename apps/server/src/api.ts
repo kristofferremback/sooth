@@ -29,7 +29,7 @@ import type { Pieces } from "./pieces"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
 import type { Usage } from "./usage"
-import { setPublicKey, type User } from "./users"
+import { deleteUser, setPublicKey, type User } from "./users"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
 export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
@@ -68,6 +68,8 @@ export function createApiRoutes(deps: {
   usage: Usage
   /** A device that was signed out must not hear any more. It is null for a browser. */
   signedOut(userId: string, deviceId: string | null): void
+  /** Nothing of a deleted account may go on. */
+  deleted(userId: string): void
   timing: Timing
   log: Log
 }): Routes {
@@ -96,8 +98,15 @@ export function createApiRoutes(deps: {
           owner: auth.isOwner(user),
           publicKey: user.publicKey && toBase64(user.publicKey),
           hasPasskey: listPasskeys(db, user.id).length > 0,
+          free: usage.allowance(user),
         }
         return Response.json(me)
+      }),
+      DELETE: browser((_req, user) => {
+        deleteUser(db, user)
+        deps.deleted(user.id)
+        log("account_deleted")
+        return auth.signedOut()
       }),
     },
     "/api/me/public-key": {
@@ -118,10 +127,9 @@ export function createApiRoutes(deps: {
       }),
     },
     "/api/logout": {
-      POST: browser((req, user) => {
-        const response = auth.logout(req)
+      POST: browser((_req, user) => {
         deps.signedOut(user.id, null)
-        return response
+        return auth.signedOut()
       }),
     },
     "/api/pieces": {

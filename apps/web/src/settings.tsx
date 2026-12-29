@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@sooth/client"
+import { describeAllowance } from "@sooth/client/allowance"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { when } from "@sooth/client/time"
@@ -55,6 +56,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         <p className="quiet">
           {me.owner ? "What everyone has used, and what it cost." : "What you’ve used, and what it cost."}
         </p>
+        {me.free && <p>{describeAllowance(me.free)}</p>}
         <Link className="tool" href="/usage">
           See usage
         </Link>
@@ -71,15 +73,20 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
           Signing out removes your recovery key from this browser. Coming back takes the key, a passkey or another
           unlocked browser.
         </p>
-        <button
-          className="tool"
-          disabled={busy}
-          onClick={() =>
-            run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
-          }
-        >
-          Sign out
-        </button>
+        <div className="tools">
+          <button
+            className="tool"
+            disabled={busy}
+            onClick={() =>
+              run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
+            }
+          >
+            Sign out
+          </button>
+          <Link className="tool" href="/delete-account">
+            Delete account
+          </Link>
+        </div>
       </Section>
     </Screen>
   )
@@ -297,7 +304,9 @@ function Invites() {
   }
   return (
     <Section title="Invites">
-      <p className="quiet">Sooth doesn’t send the invite. Copy its link and send it yourself.</p>
+      <p className="quiet">
+        Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
+      </p>
       <form className="add" onSubmit={invite} noValidate>
         <Field label="Their Google email" problem={problem}>
           {(field) => (

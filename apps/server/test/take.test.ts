@@ -165,8 +165,21 @@ test("should finish and save a take when the client drops after finish", async (
   expect(await recordings(server, user)).toHaveLength(1)
 })
 
+test("should end a take that is open but gets no more audio", async () => {
+  const server = new TestServer({ timing: { idleMs: 100 } })
+  const user = await server.createUser()
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  for (const word of range(1, 5)) {
+    take.sendAudio(speak(word), (word - 1) * speak(word).length)
+    await Bun.sleep(40)
+  }
+  expect(server.provider.live.size).toBe(1)
+  await take.waitForClose()
+  await take.until(() => server.provider.live.size === 0)
+})
+
 test("should forget a take when nobody resumes it in time", async () => {
-  const server = new TestServer({ timing: { resumeMs: 30 } })
+  const server = new TestServer({ timing: { idleMs: 30 } })
   const user = await server.createUser()
   const takeId = newTakeId()
   const first = await server.openTake(user.token, { takeId })

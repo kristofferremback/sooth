@@ -7,7 +7,7 @@ const SOURCE = join(import.meta.dir, "src")
 const PUBLIC = join(SOURCE, "public")
 const HTML = "/index.html"
 /** The pages the app knows. Anything else is a 404, which the app shows too. */
-const PATHS = ["/", "/words", "/settings", "/device", "/usage", "/transparency"]
+const PATHS = ["/", "/words", "/settings", "/device", "/usage", "/transparency", "/delete-account"]
 
 /** Every file of the built app by its URL path. */
 export type WebFiles = Map<string, Blob>

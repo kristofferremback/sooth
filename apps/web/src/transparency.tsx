@@ -43,7 +43,10 @@ export function Transparency() {
           <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
           <li>How many words you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
-          <li>How much you’ve used and what it cost, also for recordings that you’ve deleted.</li>
+          <li>
+            How much you’ve used and what it cost, also for recordings that you’ve deleted. That stays when you delete
+            your account, without your email address.
+          </li>
           <li>When something breaks: what kind of error it was, and on which phone. Never what you said.</li>
         </ul>
         <p>
@@ -57,7 +60,10 @@ export function Transparency() {
         </p>
         <p>
           A device that you remove gets nothing new, but it still has your key and what it had already. A recording that
-          you delete can stay in the server’s backup for a while, locked.
+          you delete can stay in the server’s backup for up to three days, locked.
+        </p>
+        <p>
+          You can <Link href="/delete-account">delete your account</Link> with everything in it.
         </p>
       </Section>
       <Section title="Check it yourself">
