@@ -287,6 +287,16 @@ export class Phone {
     return this.typed()
   }
 
+  /** How much of the screen each window of the bubble takes, as Android has placed it. */
+  async windows(): Promise<number[]> {
+    const [, width, height] = (await this.shell("wm size")).match(/(\d+)x(\d+)/)!.map(Number)
+    const windows = (await this.shell("dumpsys window windows")).split(/^ {2}Window #/m)
+    return windows.filter((one) => /^\d+ Window\{\S+ \S+ Sooth/.test(one)).map((one) => {
+      const [, left, top, right, bottom] = one.match(/ frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/)!.map(Number)
+      return ((right! - left!) * (bottom! - top!)) / (width! * height!)
+    })
+  }
+
   network(on: boolean): Promise<string> {
     return this.shell(`cmd connectivity airplane-mode ${on ? "disable" : "enable"}`)
   }

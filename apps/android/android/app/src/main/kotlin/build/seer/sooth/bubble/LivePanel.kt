@@ -45,8 +45,8 @@ private const val EAT_MS = 470L
 private val SWALLOW = PathInterpolator(0.5f, 0f, 0.8f, 0.6f)
 
 /**
- * The take being spoken: the long stone, and the card with the words that comes out of it. Fills the screen, so that
- * nothing has to wait for a window to change its size, but only takes the touches on what it shows.
+ * The take being spoken: the long stone, and the card with the words that comes out of it. Its window has room for the
+ * largest card, so that nothing has to wait for it to change its size, but only takes the touches on what it shows.
  */
 @SuppressLint("ViewConstructor")
 class LivePanel(
@@ -78,8 +78,7 @@ class LivePanel(
         var note = 0f
         var noteSpace = 0f
         var pane = 0f
-        var shiftX = 0f
-        var shiftY = 0f
+        var shift = 0f
 
         /** A card that is drawn in gets low before it gets narrow. */
         val height: Float
@@ -95,8 +94,7 @@ class LivePanel(
             note = mix(from.note, to.note, part)
             noteSpace = mix(from.noteSpace, to.noteSpace, part)
             pane = mix(from.pane, to.pane, part)
-            shiftX = mix(from.shiftX, to.shiftX, part)
-            shiftY = mix(from.shiftY, to.shiftY, part)
+            shift = mix(from.shift, to.shift, part)
         }
     }
 
@@ -201,7 +199,7 @@ class LivePanel(
     init {
         isForceDarkAllowed = false
         clipChildren = false
-        // It is as large as the screen. What is on it speaks for itself.
+        // It is larger than what it shows, and that speaks for itself.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         // Whatever is touched beside the stone is the card.
         setOnClickListener { actions.nextSize() }
@@ -221,15 +219,15 @@ class LivePanel(
         }
     }
 
-    /** [x] and [y] are where the round stone is, from which the long one grows away from its edge. */
+    /**
+     * [x] and [y] are where the round stone is, from which the long one grows away from its edge. All of it is in this
+     * view, where [y] is always the same.
+     */
     fun place(free: Rect, right: Boolean, x: Int, y: Int) {
         if (motion.onRight != right) now.spread = 0f
         motion.onRight = right
         val left = longLeft(x)
-        if (laidOut) {
-            now.shiftX += stoneAt.left - left
-            now.shiftY += stoneAt.top - y
-        }
+        if (laidOut) now.shift += stoneAt.left - left
         carried = false
         this.free.set(free)
         stoneAt.set(left, y, left + look.dp(LONG_VIEW_DP), y + look.dp(STONE_VIEW_DP))
@@ -241,16 +239,13 @@ class LivePanel(
     /** Of the long stone, when the round one's place is [x]. */
     fun middle(x: Int) = longLeft(x) + stoneAt.width() / 2
 
-    /** Follows a finger until it is placed again. */
-    fun carry(x: Int, y: Int) {
+    /** Follows a finger until it is placed again. Up and down it goes with its window. */
+    fun carry(x: Int) {
         if (!carried) {
             carried = true
             aim()
         }
-        for (shape in listOf(now, from, to)) {
-            shape.shiftX = (longLeft(x) - stoneAt.left).toFloat()
-            shape.shiftY = (y - stoneAt.top).toFloat()
-        }
+        for (shape in listOf(now, from, to)) shape.shift = (longLeft(x) - stoneAt.left).toFloat()
         invalidate()
     }
 
@@ -337,10 +332,7 @@ class LivePanel(
         to.stretch = if (closing) 0f else 1f
         to.spread = if (open) 1f else 0f
         to.rise = if (open) cardRise.toFloat() else 0f
-        if (!carried) {
-            to.shiftX = 0f
-            to.shiftY = 0f
-        }
+        if (!carried) to.shift = 0f
         moving.cancel()
         // Made anew while it was open, as when the phone is turned.
         val wasOpen = !laidOut && motion.stretch == 1f
@@ -387,7 +379,7 @@ class LivePanel(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        canvas.translate(now.shiftX, now.shiftY)
+        canvas.translate(now.shift, 0f)
         if (now.spread > 0) {
             shapeCard()
             canvas.drawPath(card, rim)

@@ -146,6 +146,28 @@ test("should go to the other side with the finger and leave the rest of the scre
   expect(await phone.typed()).toBe(written(41))
 })
 
+// OxygenOS switches the service off two seconds after it has a window over nearly the whole screen.
+test("should never have a window that covers most of the screen", async () => {
+  await phone.openField("text")
+  await phone.tell("size", { size: "FULL" })
+  await record(42)
+  const windows = await phone.windows()
+  await phone.tell("size", { size: "SMALL" })
+  await phone.tap("cross")
+  expect(windows).toHaveLength(2)
+  expect(Math.max(...windows)).toBeLessThan(0.6)
+})
+
+test("should go to the nearer edge when the round stone is let go", async () => {
+  await phone.openField("text")
+  const { targets } = await phone.until(({ targets }) => !!targets.stone, "the stone")
+  await phone.drag("stone", -700, -100)
+  const left = await phone.until(({ targets }) => targets.stone![0] < 150, "it at the left edge")
+  await phone.drag("stone", 700, 100)
+  await phone.until(({ targets: now }) => now.stone![0] === targets.stone![0], "it at the right edge")
+  expect(left.targets.stone![1]).toBeWithin(targets.stone![1] - 150, targets.stone![1] - 50)
+})
+
 test("should copy the text and say so when no field has the focus any more", async () => {
   await phone.openField("text")
   await record(4, 5)

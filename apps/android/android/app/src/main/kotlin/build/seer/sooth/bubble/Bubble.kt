@@ -38,6 +38,12 @@ private const val ROOM_DP = 112f
 /** For the text above the long stone. */
 private const val ROOM_ABOVE_DP = 96f
 
+/**
+ * OxygenOS and ColorOS take a window over nearly the whole screen for a fraud, and switch the service off two seconds
+ * later.
+ */
+private const val LIVE_PART_OF_SCREEN = 0.5f
+
 /** The second tap of a double tap does nothing, or it would end the take it started. */
 private const val DOUBLE_TAP_MS = 350L
 
@@ -409,23 +415,23 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             val whole = (windows.currentWindowMetrics.bounds.height() - stoneSize) * spot.height
             whole.roundToInt().coerceIn(minOf(top, lowest), lowest)
         }
-        when {
-            !added -> addStone(x, y)
-            // The live panel does the moving.
-            live != null -> moveStone(x, y)
-            else -> slideTo(x, y)
-        }
+        if (added) slideTo(x, y) else addStone(x, y)
         stay()
         placeLive(free, spot.right, x, y)
         placePanel(free, spot.right, x, y)
     }
 
+    /** Its window goes up and down with the round stone's, which is at its bottom. */
     private fun placeLive(free: Rect, right: Boolean, x: Int, y: Int) {
         val live = live ?: return
-        live.place(free, right, x, y)
-        if (live.parent != null) return
         val bounds = windows.currentWindowMetrics.bounds
-        val at = layoutParams("Sooth panel", bounds.width(), bounds.height())
+        val height = (bounds.height() * LIVE_PART_OF_SCREEN).roundToInt()
+        val inWindow = Rect(free).apply { offset(0, height - stoneSize - y) }
+        inWindow.top = maxOf(0, inWindow.top)
+        live.place(inWindow, right, x, height - stoneSize)
+        if (live.parent != null) return
+        val at = layoutParams("Sooth panel", bounds.width(), height)
+        at.y = liveTop(height)
         at.fitInsetsTypes = 0
         windows.addView(live, at)
         live.onceDrawn {
@@ -434,6 +440,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             if (!live.closing) stone.alpha = 0f
         }
     }
+
+    private fun liveTop(height: Int) = stoneAt.y + stoneSize - height
 
     private fun addStone(x: Int, y: Int) {
         stoneAt.set(x, y)
@@ -506,9 +514,12 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun moveStone(x: Int, y: Int) {
         if (!added) return
-        sliding?.cancel()
         stoneAt.set(x, y)
         windows.updateViewLayout(stoneWindow, stoneWindow.place())
+        val live = live?.takeIf { it.parent != null } ?: return
+        val at = live.layoutParams as LayoutParams
+        at.y = liveTop(at.height)
+        windows.updateViewLayout(live, at)
     }
 
     private fun layoutParams(name: String, width: Int, height: Int) = LayoutParams(
@@ -549,8 +560,9 @@ class Bubble(private val context: Context, private val settings: Settings, priva
                     if (dragging) {
                         val x = fromX + (event.rawX - downX).roundToInt()
                         val y = fromY + (event.rawY - downY).roundToInt()
+                        sliding?.cancel()
                         moveStone(x, y)
-                        live?.carry(x, y)
+                        live?.carry(x)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
