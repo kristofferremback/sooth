@@ -12,7 +12,8 @@ import { TakeSockets, type TakeSocketData } from "./take-socket"
 import { DEFAULT_TIMING, type Timing } from "./timing"
 import { createTranscription, type ProviderOverrides } from "./transcription"
 
-const MAX_BODY_BYTES = 256 * 1024
+/** What an hour of talking became, sealed, in any script. */
+const MAX_BODY_BYTES = 5 * 1024 * 1024
 
 /** Why signing in with Google failed, and the path it was for. */
 export interface SignInFailure {

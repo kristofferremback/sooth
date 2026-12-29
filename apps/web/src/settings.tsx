@@ -1,6 +1,6 @@
 import { ApiRequestError } from "@sooth/client"
 import { when } from "@sooth/client/time"
-import { CLEANUP_MODELS, TRANSCRIPTION_MODELS, type Device, type SettingsPatch } from "@sooth/protocol"
+import { CLEANUP_LEVELS, CLEANUP_MODELS, DEVICE_KINDS, TRANSCRIPTION_MODELS, type SettingsPatch } from "@sooth/protocol"
 import { useState, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import {
@@ -17,13 +17,6 @@ import {
   useNotice,
 } from "./ui"
 
-const LEVELS = [
-  { id: "full", name: "Full", description: "Leaves out filler words and follows you when you correct yourself." },
-  { id: "light", name: "Light", description: "Adds punctuation and capitals, and keeps every word." },
-  { id: "off", name: "Off", description: "Gives you the words exactly as they were heard." },
-] as const
-
-export const DEVICE_KINDS: Record<Device["kind"], string> = { cli: "terminal", android: "phone", mac: "Mac" }
 const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1)
 
 export function SettingsScreen() {
@@ -54,7 +47,7 @@ export function SettingsScreen() {
       />
       <Choice
         title="Tidy-up level"
-        options={LEVELS}
+        options={CLEANUP_LEVELS}
         value={settings.cleanupLevel}
         onChange={(cleanupLevel) => change({ cleanupLevel })}
       />

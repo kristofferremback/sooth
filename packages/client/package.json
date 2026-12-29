@@ -2,6 +2,15 @@
   "name": "@sooth/client",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./api": "./src/api.ts", "./time": "./src/time.ts" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./find": "./src/find.ts",
+    "./live-settings": "./src/live-settings.ts",
+    "./said": "./src/said.ts",
+    "./take-pages": "./src/take-pages.ts",
+    "./time": "./src/time.ts",
+    "./words": "./src/words.ts"
+  },
   "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*" }
 }

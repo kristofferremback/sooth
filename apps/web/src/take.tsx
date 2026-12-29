@@ -1,9 +1,9 @@
-import { fetchAudio, findInRecording } from "@sooth/client"
+import { excerpt, fetchAudio, findInRecording } from "@sooth/client"
+import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration } from "@sooth/client/time"
 import { useEffect, useId, useRef, useState } from "react"
 import { useAccount } from "./app"
 import { SaidOrWritten } from "./said-or-written"
-import type { Take } from "./takes"
 import { ConfirmButton, CopyButton, explain, useNotice } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */
@@ -108,15 +108,12 @@ export function TakeView(props: {
 function Preview({ take, query }: { take: NonNullable<Take["opened"]>; query: string }) {
   const match = query && findInRecording(take, query)
   if (!match) return <span className="lines">{take.text.slice(0, PREVIEW_LENGTH)}</span>
-  const { voice, text, at } = match
-  const start = at > 60 ? text.lastIndexOf(" ", at - 30) + 1 : 0
-  const end = at + query.length
+  const part = excerpt(match, query, PREVIEW_LENGTH)
   return (
-    <span className={`lines ${voice === "said" ? "said" : ""}`}>
-      {start > 0 && "… "}
-      {text.slice(start, at)}
-      <mark>{text.slice(at, end)}</mark>
-      {text.slice(end, end + PREVIEW_LENGTH)}
+    <span className={`lines ${match.voice === "said" ? "said" : ""}`}>
+      {part.before}
+      <mark>{part.match}</mark>
+      {part.after}
     </span>
   )
 }

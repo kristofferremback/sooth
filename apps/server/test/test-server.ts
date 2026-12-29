@@ -50,6 +50,11 @@ interface FakeConnection {
   settled: number
 }
 
+function isLoud(audio: Buffer): boolean {
+  for (let at = 0; at < audio.length - 1; at += 2) if (Math.abs(audio.readInt16LE(at)) > 1_000) return true
+  return false
+}
+
 /** Speaks Deepgram's protocol. */
 export class FakeProvider {
   readonly urls: URL[] = []
@@ -60,6 +65,8 @@ export class FakeProvider {
   /** How far behind the audio its answers are. */
   lagMs = 0
   timestamps = true
+  /** Opus changes the samples. For audio that has been through it, any sound is this word. */
+  hears: number | null = null
   chunks = 0
   private readonly server = Bun.serve<FakeConnection>({
     port: 0,
@@ -82,7 +89,7 @@ export class FakeProvider {
         }
         this.chunks++
         ws.data.heard++
-        const word = data.readInt16LE(0)
+        const word = this.hears === null ? data.readInt16LE(0) : isLoud(data) ? this.hears : 0
         if (word) {
           ws.data.silence = 0
           ws.data.words.push(word)
@@ -183,6 +190,7 @@ export interface TestUser {
   id: string
   cookie: string
   token: string
+  recoveryKey: string
   identity: Identity
 }
 
@@ -291,12 +299,13 @@ export class TestServer {
   async createUser(email = OWNER): Promise<TestUser> {
     const callback = await this.googleLogin(email)
     const cookie = callback.headers.getSetCookie()[0]!.split(";")[0]!
-    const identity = await identityFromRecoveryKey(await createRecoveryKey())
+    const recoveryKey = await createRecoveryKey()
+    const identity = await identityFromRecoveryKey(recoveryKey)
     await this.request("PUT", "/api/me/public-key", cookie, { publicKey: toBase64(identity.publicKey) })
     await this.request("PATCH", "/api/settings", cookie, { transcriptionModel: "deepgram/nova-3" })
     await this.request("POST", "/api/words", cookie, { add: ["Threa"] })
     const me = (await (await this.request("GET", "/api/me", cookie)).json()) as Me
-    return { id: me.id, cookie, token: await this.pairDevice(cookie), identity }
+    return { id: me.id, cookie, token: await this.pairDevice(cookie), recoveryKey, identity }
   }
 
   async openTake(token: string, start?: Omit<StartMessageInput, "type">): Promise<TestTake> {

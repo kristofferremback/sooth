@@ -8,10 +8,19 @@ import {
   type DeviceStart,
   type Invite,
   type Me,
+  type NewPayload,
   type RecordingPage,
+  type RecordingSummary,
   type Settings,
 } from "@sooth/protocol"
 import { newTakeId, OWNER, speak, TestServer, type TestUser } from "./harness"
+
+const NEW_PAYLOAD: NewPayload = {
+  payload: "c2VhbGVk",
+  transcriptionModel: "soniox/stt-rt-v6",
+  cleanupModel: "anthropic/claude-haiku-5.5",
+  cleanupLevel: "light",
+}
 
 async function record(server: TestServer, user: TestUser): Promise<string> {
   const takeId = newTakeId()
@@ -148,19 +157,38 @@ test("should keep one user's recordings and devices from another", async () => {
 
   const list = (await (await server.request("GET", "/api/recordings", friend.token)).json()) as RecordingPage
   expect(list.recordings).toEqual([])
-  for (const [method, path] of [
+  for (const [method, path, body] of [
     ["GET", `/api/recordings/${id}`],
     ["GET", `/api/recordings/${id}/audio`],
+    ["PUT", `/api/recordings/${id}/payload`, NEW_PAYLOAD],
     ["DELETE", `/api/recordings/${id}`],
     ["DELETE", `/api/devices/${device!.id}`],
   ] as const) {
-    expect((await server.request(method, path, friend.token)).status).toBe(404)
+    expect((await server.request(method, path, friend.token, body)).status).toBe(404)
   }
   expect((await server.request("GET", `/api/recordings/${id}/audio`, owner.token)).status).toBe(200)
 
   expect((await server.request("DELETE", `/api/recordings/${id}`, owner.token)).status).toBe(204)
   expect((await server.request("GET", `/api/recordings/${id}`, owner.token)).status).toBe(404)
   expect(server.blobs()).toEqual([])
+})
+
+test("should keep what a device sealed anew for a recording, and its audio", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const id = await record(server, user)
+  const get = async () =>
+    (await (await server.request("GET", `/api/recordings/${id}`, user.token)).json()) as RecordingSummary
+  const before = await get()
+  const put = (body: object) => server.request("PUT", `/api/recordings/${id}/payload`, user.token, body)
+  expect((await put({ ...NEW_PAYLOAD, cleanupModel: "nobody/nothing" })).status).toBe(400)
+  expect((await put({ ...NEW_PAYLOAD, payload: "not base64!" })).status).toBe(400)
+  expect(await get()).toEqual(before)
+  // An hour of talking in a script that needs three bytes for each letter.
+  expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(4_000_000) })).status).toBe(204)
+  expect((await put(NEW_PAYLOAD)).status).toBe(204)
+  expect(await get()).toEqual({ ...before, ...NEW_PAYLOAD })
+  expect(server.blobs()).toHaveLength(1)
 })
 
 test("should page through recordings, newest first", async () => {

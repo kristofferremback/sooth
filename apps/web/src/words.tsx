@@ -1,11 +1,10 @@
-import { WORD_MAX_LENGTH, WORDS_MAX, type WordsChange } from "@sooth/protocol"
+import { readWords } from "@sooth/client/words"
+import { WORDS_MAX, type WordsChange } from "@sooth/protocol"
 import { useRef, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { explain, Field, Screen, useNotice } from "./ui"
 
 const NEAR_LIMIT = WORDS_MAX - 10
-
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 export function Words() {
   const { settings, changeWords } = useAccount()
@@ -22,23 +21,12 @@ export function Words() {
 
   const add = (event: SubmitEvent) => {
     event.preventDefault()
-    const added = typed
-      .split(/[\n,]/)
-      .map((word) => word.trim())
-      .filter(Boolean)
-    if (!added.length) return
-    const tooLong = added.find((word) => word.length > WORD_MAX_LENGTH)
-    if (tooLong) {
-      return setProblem(`“${tooLong.slice(0, 20)}…” is longer than ${WORD_MAX_LENGTH} characters. Shorten it.`)
-    }
-    const isNew = added.filter(
-      (word, i) => !words.some((other) => same(word, other)) && added.findIndex((other) => same(word, other)) === i,
-    )
-    const excess = words.length + isNew.length - WORDS_MAX
-    if (excess > 0) return setProblem(`There’s room for ${WORDS_MAX} words, and this is ${excess} too many.`)
+    const read = readWords(typed, words)
+    if ("problem" in read) return setProblem(read.problem)
+    if (!read.add.length) return
     setProblem(null)
     setTyped("")
-    change({ add: added }).catch(() => setTyped(typed))
+    change(read).catch(() => setTyped(typed))
   }
 
   const remove = (word: string) => {

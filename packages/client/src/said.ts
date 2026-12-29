@@ -1,4 +1,4 @@
-import { matchWords } from "@sooth/client"
+import { matchWords } from "./diff"
 
 /** A stretch that is in both, or only in what was said (`written` is empty), or only in what was written. */
 export interface Segment {

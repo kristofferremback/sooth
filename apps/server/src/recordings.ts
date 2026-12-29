@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite"
-import { recordingAad, seal, toBase64 } from "@sooth/crypto"
+import { fromBase64, recordingAad, seal, toBase64 } from "@sooth/crypto"
 import {
   BYTES_PER_MS,
   SAMPLE_RATE,
+  type NewPayload,
   type RecordingPage,
   type RecordingPayload,
   type RecordingSummary,
@@ -93,6 +94,17 @@ export class Recordings {
       .query<SummaryRow, [string, string]>(`SELECT ${SUMMARY_COLUMNS} FROM recordings WHERE user_id = ? AND id = ?`)
       .get(userId, id)
     return row && toSummary(row)
+  }
+
+  /** False when there is no such recording. */
+  replacePayload(userId: string, id: string, next: NewPayload): boolean {
+    const { changes } = this.db
+      .query(
+        `UPDATE recordings SET payload = ?, transcription_model = ?, cleanup_model = ?, cleanup_level = ?
+         WHERE user_id = ? AND id = ?`,
+      )
+      .run(fromBase64(next.payload), next.transcriptionModel, next.cleanupModel, next.cleanupLevel, userId, id)
+    return changes > 0
   }
 
   /** The sealed Ogg Opus file. */

@@ -1,5 +1,5 @@
-import { fetchAudio, findInRecording, openRecording, type OpenedRecording } from "@sooth/client"
-import type { RecordingSummary } from "@sooth/protocol"
+import { fetchAudio, findInRecording, openRecording } from "@sooth/client"
+import type { OpenedRecording, RecordingSummary } from "@sooth/protocol"
 import { pickByPrefix } from "./account"
 import { CliError, command, UsageError } from "./command"
 import { requireKey, requireSession, type Session, type UnlockedSession } from "./session"

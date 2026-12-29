@@ -1,7 +1,14 @@
 import type { Database } from "bun:sqlite"
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
-import { deviceStartSchema, diagnosticsSchema, settingsPatchSchema, wordsChangeSchema, type Me } from "@sooth/protocol"
+import {
+  deviceStartSchema,
+  diagnosticsSchema,
+  newPayloadSchema,
+  settingsPatchSchema,
+  wordsChangeSchema,
+  type Me,
+} from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
 import {
@@ -177,6 +184,13 @@ export function createApiRoutes(deps: {
         const id = param(req, "id")
         if (!recordings.find(user.id, id)) throw notFound("Recording")
         await recordings.remove(user.id, id)
+        return noContent()
+      }),
+    },
+    "/api/recordings/:id/payload": {
+      PUT: signedIn(async (req, { user }) => {
+        const next = await readBody(req, newPayloadSchema)
+        if (!recordings.replacePayload(user.id, param(req, "id"), next)) throw notFound("Recording")
         return noContent()
       }),
     },

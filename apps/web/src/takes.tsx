@@ -1,15 +1,10 @@
-import { findInRecording, openRecording, type OpenedRecording } from "@sooth/client"
+import { describeSearch, findInRecording, openRecording } from "@sooth/client"
+import { TakePages } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
-import type { RecordingSummary } from "@sooth/protocol"
-import { useDeferredValue, useEffect, useRef, useState } from "react"
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useAccount } from "./app"
 import { TakeView } from "./take"
 import { Failure, Loading, Screen, useNotice } from "./ui"
-
-const PAGE_SIZE = 50
-
-/** `opened` is null when the key doesn't open it. */
-export type Take = Pick<RecordingSummary, "id" | "createdAt" | "durationMs"> & { opened: OpenedRecording | null }
 
 /** Runs when someone comes back to this window, perhaps from the app they were talking to. */
 function useReturn(returned: () => void) {
@@ -24,68 +19,13 @@ function useReturn(returned: () => void) {
   })
 }
 
-/** Newest first, like the server's pages. A take can be saved after a later one, so new ones go anywhere. */
-function merge(takes: Take[], added: Take[]): Take[] {
-  const byId = new Map([...takes, ...added].map((take) => [take.id, take]))
-  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
-}
-
-function useTakes(privateKey: CryptoKey) {
-  const { api, me } = useAccount()
-  const [takes, setTakes] = useState<Take[]>([])
-  const [next, setNext] = useState<string | null>(null)
-  const [status, setStatus] = useState<"more" | "loading" | "all" | "failed">("more")
-  const [error, setError] = useState<unknown>()
-
-  const openTake = async (sealed: RecordingSummary): Promise<Take> => {
-    const { id, createdAt, durationMs } = sealed
-    const opened = await openRecording(privateKey, me.id, sealed).catch(() => null)
-    return { id, createdAt, durationMs, opened }
-  }
-  const loadNew = async () => {
-    const known = new Set(takes.map(({ id }) => id))
-    let before: string | null = null
-    let added: RecordingSummary[]
-    do {
-      const page = await api.recordingPage(PAGE_SIZE, before)
-      added = page.recordings.filter(({ id }) => !known.has(id))
-      const opened = await Promise.all(added.map(openTake))
-      setTakes((takes) => merge(takes, opened))
-      // A page with nothing known on it means that there may be more new ones after it.
-      before = added.length === page.recordings.length ? page.next : null
-    } while (before)
-  }
-  useReturn(() => {
-    // Nobody asked for this, so when it fails the list stays as it is until the next return.
-    if (status === "all" || (status === "more" && takes.length)) loadNew().catch(() => {})
-  })
-
-  return {
-    takes,
-    status,
-    error,
-    async loadMore() {
-      setStatus("loading")
-      try {
-        const page = await api.recordingPage(PAGE_SIZE, next)
-        const opened = await Promise.all(page.recordings.map(openTake))
-        setTakes((takes) => merge(takes, opened))
-        setNext(page.next)
-        setStatus(page.next ? "more" : "all")
-      } catch (error) {
-        setError(error)
-        setStatus("failed")
-      }
-    },
-    async remove(id: string) {
-      await api.deleteRecording(id)
-      setTakes((takes) => takes.filter((take) => take.id !== id))
-    },
-  }
-}
-
 export function Takes({ privateKey }: { privateKey: CryptoKey }) {
-  const { takes, status, error, loadMore, remove } = useTakes(privateKey)
+  const { api, me } = useAccount()
+  const [pages] = useState(() => new TakePages(api, (sealed) => openRecording(privateKey, me.id, sealed)))
+  const { takes, status, error } = useSyncExternalStore(pages.subscribe, pages.getState)
+  const { loadMore } = pages
+  // Nobody asked for this, so when it fails the list stays as it is until the next return.
+  useReturn(() => void pages.loadNew().catch(() => {}))
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
   const say = useNotice()
@@ -115,7 +55,7 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
       />
       {query && (
         <p className="inset quiet" role="status">
-          {summarize(found.length, takes.length, status)}
+          {describeSearch(found.length, takes.length, status)}
         </p>
       )}
       {/* One flat list, so that a take plays on when a newer one takes its place at the top. */}
@@ -136,7 +76,7 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
             query={query}
             newest={take === newest}
             remove={async () => {
-              await remove(take.id)
+              await pages.remove(take.id)
               say({ text: "Deleted" })
               search.current?.focus({ preventScroll: true })
             }}
@@ -152,13 +92,6 @@ export function Takes({ privateKey }: { privateKey: CryptoKey }) {
       {status === "more" && !query && <End onNear={loadMore} />}
     </Screen>
   )
-}
-
-function summarize(found: number, searched: number, status: ReturnType<typeof useTakes>["status"]): string {
-  const takes = (n: number) => `${n} ${n === 1 ? "take" : "takes"}`
-  if (status === "failed") return `${takes(found)} found in the ${searched} searched so far.`
-  if (status !== "all") return `${takes(found)} found. Still searching, ${searched} so far.`
-  return found ? `${takes(found)} found` : "Nothing found. Try fewer or other words."
 }
 
 function End({ onNear }: { onNear: () => void }) {

@@ -1,0 +1,35 @@
+import type { DeviceKind } from "./api"
+import type { WordsChange } from "./settings"
+
+// Without the schemas, so that the Android app can have the lists without loading them.
+
+export const TRANSCRIPTION_MODELS = [
+  { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3" },
+  { id: "deepgram/nova-3", name: "Deepgram Nova-3" },
+  { id: "assemblyai/stt-3.7-realtime", name: "AssemblyAI 3.7" },
+  { id: "soniox/stt-rt-v6", name: "Soniox v6" },
+] as const
+export const CLEANUP_MODELS = [
+  { id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
+  { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
+] as const
+/** `full` removes filler and applies self-corrections, `light` only punctuates, `off` keeps the transcript as heard. */
+export const CLEANUP_LEVELS = [
+  { id: "full", name: "Full", description: "Leaves out filler words and follows you when you correct yourself." },
+  { id: "light", name: "Light", description: "Adds punctuation and capitals, and keeps every word." },
+  { id: "off", name: "Off", description: "Gives you the words exactly as they were heard." },
+] as const
+
+/** For the middle of a sentence. */
+export const DEVICE_KINDS: Record<DeviceKind, string> = { cli: "terminal", android: "phone", mac: "Mac" }
+
+export const WORDS_MAX = 100
+export const WORD_MAX_LENGTH = 50
+
+/** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
+export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {
+  const byKey = new Map(words.map((word) => [word.toLowerCase(), word]))
+  for (const word of remove) byKey.delete(word.toLowerCase())
+  for (const word of add) byKey.set(word.toLowerCase(), word)
+  return [...byKey.values()]
+}

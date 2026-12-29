@@ -1,7 +1,8 @@
-import { Api, ApiRequestError, type BrowserPage } from "@sooth/client"
+import { Api, ApiRequestError, type Visit } from "@sooth/client"
+import { LiveSettings } from "@sooth/client/live-settings"
 import { toBase64, type Identity } from "@sooth/crypto"
-import { changeWords, type Me, type Settings, type SettingsPatch, type WordsChange } from "@sooth/protocol"
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import type { Me, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
 import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
@@ -24,12 +25,6 @@ type State =
   | { kind: "failed"; error: unknown }
   | { kind: "signedOut"; expired: boolean }
   | { kind: "signedIn"; me: Me; privateKey: CryptoKey | null }
-
-/** `apply` shows a change before the server has answered `send`. */
-interface Change {
-  apply(settings: Settings): Settings
-  send(): Promise<Settings>
-}
 
 export interface Account {
   api: Api
@@ -147,17 +142,20 @@ function SignedIn(props: {
   me: Me
   privateKey: CryptoKey | null
   update(me: Me, privateKey: CryptoKey | null): void
-  lost: BrowserPage["lost"]
+  lost: Visit["lost"]
   startOver(): Promise<void>
   children: ReactNode
 }) {
   const { me, privateKey, update, lost, startOver, children } = props
   const api = useMemo(() => new Api(location.origin, null, { userId: me.id, lost }), [])
+  const live = useMemo(() => new LiveSettings(api, me.settings), [])
   const account: Account = {
     api,
     me,
     privateKey,
-    ...useSettings(api, me.settings),
+    settings: useSyncExternalStore(live.subscribe, live.get),
+    changeSettings: live.change,
+    changeWords: live.changeWords,
     async unlock(identity) {
       // A browser that won't keep the key can still use it until the page closes, and asks for it again after that.
       await saveKey(me.id, identity.privateKey).catch(() => {})
@@ -179,34 +177,6 @@ function SignedIn(props: {
     },
   }
   return <AccountContext value={account}>{children}</AccountContext>
-}
-
-function useSettings(api: Api, initial: Settings): Pick<Account, "settings" | "changeSettings" | "changeWords"> {
-  const [saved, setSaved] = useState(initial)
-  const [pending, setPending] = useState<Change[]>([])
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const save = (change: Change) => {
-    setPending((changes) => [...changes, change])
-    const saving = queue.current.then(async () => {
-      try {
-        setSaved(await change.send())
-      } finally {
-        setPending((changes) => changes.filter((other) => other !== change))
-      }
-    })
-    queue.current = saving.catch(() => {})
-    return saving
-  }
-  return {
-    settings: pending.reduce((settings, { apply }) => apply(settings), saved),
-    changeSettings: (patch) =>
-      save({ apply: (settings) => ({ ...settings, ...patch }), send: () => api.updateSettings(patch) }),
-    changeWords: (change) =>
-      save({
-        apply: (settings) => ({ ...settings, words: changeWords(settings.words, change) }),
-        send: () => api.changeWords(change),
-      }),
-  }
 }
 
 function NoticeBar({ notice, close }: { notice: Notice | null; close: () => void }) {

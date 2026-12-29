@@ -219,7 +219,7 @@ export class TakeClient {
   private deleteRecording(): Promise<boolean> {
     return this.api.deleteRecording(this.id).then(
       () => true,
-      (error: unknown) => error instanceof ApiRequestError && error.status === 404,
+      () => false,
     )
   }
 

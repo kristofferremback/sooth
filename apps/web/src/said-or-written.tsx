@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { lineUp } from "./said"
+import { lineUp } from "@sooth/client/said"
 
 /** One take in either voice. Words that are in only one of them fold in and out. */
 export function SaidOrWritten({ raw, text, said }: { raw: string; text: string; said: boolean }) {

@@ -7,6 +7,7 @@ import type {
   DeviceStart,
   Invite,
   Me,
+  NewPayload,
   RecordingPage,
   RecordingSummary,
   Settings,
@@ -31,9 +32,10 @@ export class ApiRequestError extends Error {
   }
 }
 
-export interface BrowserPage {
-  userId: string
-  /** Called when any request finds that the browser is signed out, or signed in to another account. */
+export interface Visit {
+  /** The account that a page in a browser shows, once it knows. */
+  userId?: string
+  /** Called when any request finds that this device is signed out, or a browser signed in to another account. */
   lost(reason: "signed_out" | "account_changed"): void
 }
 
@@ -43,8 +45,7 @@ export class Api {
     readonly server: string,
     /** Null in a browser, which has a cookie instead. */
     readonly token: string | null,
-    /** The account that a page in a browser shows, once it knows. */
-    private readonly page?: BrowserPage,
+    private readonly visit?: Visit,
   ) {}
 
   me = () => this.json<Me>("GET", "/api/me")
@@ -57,7 +58,7 @@ export class Api {
     this.json<DeviceStart>("POST", "/api/device/start", { name, kind })
   pollDevice = (deviceCode: string) => this.json<DevicePoll>("POST", "/api/device/poll", { deviceCode })
   devices = () => this.json<Device[]>("GET", "/api/devices")
-  revokeDevice = (id: string) => this.request("DELETE", `/api/devices/${encodeURIComponent(id)}`)
+  revokeDevice = (id: string) => this.remove(`/api/devices/${encodeURIComponent(id)}`)
   deviceRequest = (userCode: string) =>
     this.json<DeviceRequest>("GET", `/api/device/request?${new URLSearchParams({ code: userCode })}`)
   answerDevice = (userCode: string, allow: boolean) =>
@@ -68,7 +69,9 @@ export class Api {
   deleteInvite = (token: string) => this.request("DELETE", `/api/invites/${encodeURIComponent(token)}`)
 
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
-  deleteRecording = (id: string) => this.request("DELETE", `/api/recordings/${encodeURIComponent(id)}`)
+  deleteRecording = (id: string) => this.remove(`/api/recordings/${encodeURIComponent(id)}`)
+  replacePayload = (id: string, next: NewPayload) =>
+    this.request("PUT", `/api/recordings/${encodeURIComponent(id)}/payload`, next)
   sealedAudio = (id: string) =>
     this.fetch("GET", `/api/recordings/${encodeURIComponent(id)}/audio`, undefined, AUDIO_TIMEOUT_MS)
 
@@ -95,10 +98,19 @@ export class Api {
     await this.fetch(method, path, body)
   }
 
+  /** Also done when it was gone already: someone may have done the same on another device. */
+  private async remove(path: string): Promise<void> {
+    try {
+      await this.request("DELETE", path)
+    } catch (error) {
+      if (!(error instanceof ApiRequestError && error.code === "not_found")) throw error
+    }
+  }
+
   private async fetch(method: string, path: string, body?: object, timeoutMs = TIMEOUT_MS): Promise<Uint8Array> {
     const headers: Record<string, string> = {}
     if (this.token) headers.authorization = `Bearer ${this.token}`
-    if (this.page) headers[USER_HEADER] = this.page.userId
+    if (this.visit?.userId) headers[USER_HEADER] = this.visit.userId
     if (body) headers["content-type"] = "application/json"
     const signal = AbortSignal.timeout(timeoutMs)
     let response: Response
@@ -111,8 +123,8 @@ export class Api {
     }
     if (response.ok) return bytes
     const error = readError(bytes)
-    if (response.status === 401) this.page?.lost("signed_out")
-    if (error?.code === "account_changed") this.page?.lost("account_changed")
+    if (response.status === 401) this.visit?.lost("signed_out")
+    if (error?.code === "account_changed") this.visit?.lost("account_changed")
     const message = error?.message ?? `${this.server} answered ${response.status}`
     throw new ApiRequestError(response.status, error?.code ?? "bad_response", message)
   }

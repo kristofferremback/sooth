@@ -1,5 +1,13 @@
 import * as z from "zod"
-import type { CleanupLevel, CleanupModel, Settings, TranscriptionModel } from "./settings"
+import {
+  cleanupLevelSchema,
+  cleanupModelSchema,
+  transcriptionModelSchema,
+  type CleanupLevel,
+  type CleanupModel,
+  type Settings,
+  type TranscriptionModel,
+} from "./settings"
 import type { TakeContext, TakeResult } from "./take"
 
 /** JSON over HTTP. Errors are `{ error: { code, message } }` with a 4xx or 5xx status. */
@@ -90,6 +98,19 @@ export interface RecordingSummary {
   /** Base64 of a `seal()` result. */
   payload: string
 }
+
+/** Its `payload` opened. */
+export type OpenedRecording = Omit<RecordingSummary, "payload"> & RecordingPayload
+
+/** What a recording became when it was run again. A device seals it, as the server can't open what is there. */
+export const newPayloadSchema = z.object({
+  payload: z.base64().max(4_000_000),
+  transcriptionModel: transcriptionModelSchema,
+  cleanupModel: cleanupModelSchema,
+  cleanupLevel: cleanupLevelSchema,
+})
+export type NewPayload = z.infer<typeof newPayloadSchema>
+
 export interface RecordingPage {
   recordings: RecordingSummary[]
   /** Pass as `before` for the next page. */

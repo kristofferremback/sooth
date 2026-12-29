@@ -1,10 +1,9 @@
 import { ApiRequestError } from "@sooth/client"
-import type { DeviceRequest } from "@sooth/protocol"
+import { DEVICE_KINDS, type DeviceRequest } from "@sooth/protocol"
 import { useEffect, useState, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { Mark } from "./mark"
 import { Link, navigate, useLocation } from "./router"
-import { DEVICE_KINDS } from "./settings"
 import { explain, Failure, Field, Loading, Screen, useBusy, useLoad } from "./ui"
 
 export function DeviceApproval() {
