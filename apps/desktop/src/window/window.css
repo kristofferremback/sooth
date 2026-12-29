@@ -1,0 +1,40 @@
+.keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.keys kbd {
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--edge);
+  font: inherit;
+  font-weight: 600;
+}
+
+.setup {
+  margin-bottom: 36px;
+}
+
+.setup h2 {
+  margin: 0;
+}
+
+.setup p {
+  margin: 2px 0 10px;
+}
+
+.setup li + li {
+  margin-top: 20px;
+}
+
+.setup ul {
+  padding: 0;
+  list-style: none;
+}
+
+.code {
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
