@@ -23,6 +23,13 @@ const FAILURES = new Set([
   "unaccepted_terms",
 ])
 
+interface Word {
+  text: string
+  /** In seconds, like `end`. */
+  start: number
+  end: number
+}
+
 export const elevenlabs: Provider = {
   label: "ElevenLabs",
   url: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
@@ -46,38 +53,48 @@ export const elevenlabs: Provider = {
         sample_rate: SAMPLE_RATE,
       })
     const commitSilence = audioChunk(new Uint8Array(COMMITTABLE_SILENCE_MS * BYTES_PER_MS), true)
+    let heardMs = 0
+    /** Since the last audio. */
     let emptyCommits = 0
     return {
       url: `${url}?${params}`,
       headers: { "xi-api-key": apiKey },
       flushMessages: Array.from({ length: EMPTY_COMMITS_AT_STREAM_END + 1 }, () => commitSilence),
-      encodeAudio: (audio) => audioChunk(audio, false),
+      encodeAudio(audio) {
+        heardMs += audio.length / BYTES_PER_MS
+        emptyCommits = 0
+        return audioChunk(audio, false)
+      },
       handleMessage(raw, events) {
         const {
           message_type: type = "",
           text,
           words,
-        } = raw as { message_type?: string; text?: string; words?: { end: number }[] | null }
+        } = raw as { message_type?: string; text?: string; words?: Word[] | null }
         if (FAILURES.has(type)) return events.failed(type)
+        const countEmptyCommit = () => {
+          if (++emptyCommits < EMPTY_COMMITS_AT_STREAM_END) return
+          // All the audio has been committed, so what is still a partial was made up in the silence too.
+          events.partial("")
+          events.streamEnded()
+        }
         switch (type) {
           case "partial_transcript":
-            if (!text) return
-            emptyCommits = 0
-            events.partial(text)
+            if (text) events.partial(text)
             return
           case "committed_transcript":
-            if (text) {
-              emptyCommits = 0
-              // It comes again with timestamps, and becomes final then.
-              events.partial(text)
-            } else if (++emptyCommits >= EMPTY_COMMITS_AT_STREAM_END) {
-              events.streamEnded()
-            }
+            // Text comes again with timestamps, and becomes final then.
+            if (text) events.partial(text)
+            else countEmptyCommit()
             return
           case "committed_transcript_with_timestamps": {
-            const end = words?.at(-1)?.end
-            // In seconds.
-            if (text) events.final(text, end === undefined ? undefined : end * 1000)
+            if (!text) return
+            if (!words?.length) return events.final(text)
+            // The model sometimes makes up a word in the silence that flushes it, like "Ja." or "Där.".
+            const spoken = words.filter(({ start }) => start * 1000 < heardMs)
+            const end = spoken.at(-1)?.end
+            events.final(spoken.map((word) => word.text).join("").trim(), end === undefined ? heardMs : end * 1000)
+            if (!spoken.length) countEmptyCommit()
             return
           }
           case "commit_throttled":
