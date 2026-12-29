@@ -19,6 +19,8 @@
     "@react-native/gradle-plugin": "0.89.1",
     "@react-native/metro-config": "0.89.1",
     "@sooth/client": "workspace:*",
+    "@sooth/crypto": "workspace:*",
+    "@sooth/protocol": "workspace:*",
     "@types/react": "^19.2.0"
   },
   "codegenConfig": {

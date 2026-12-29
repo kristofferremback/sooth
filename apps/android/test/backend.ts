@@ -3,7 +3,7 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import { DEFAULT_SETTINGS, type OpenedRecording } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
 import { settingsOn } from "../../../packages/client/test/settings"
-import { sealForLink } from "../../../packages/crypto/src"
+import { sealForLink } from "@sooth/crypto"
 import { completion, FAKE_PROVIDER, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
 
 /** The app is built for this address: `-PsoothServer=http://10.0.2.2:47810`, which is this machine for an emulator. */

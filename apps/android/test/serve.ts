@@ -2,7 +2,7 @@
  * A backend for one Kotlin test, which says over HTTP what should go wrong and asks what the server has. Prints where
  * it is as one line of JSON, and stops when its stdin ends.
  */
-import { toBase64 } from "../../../packages/crypto/src"
+import { toBase64 } from "@sooth/crypto"
 import { newTakeId, speak } from "../../server/test/test-server"
 import { Backend } from "./backend"
 
