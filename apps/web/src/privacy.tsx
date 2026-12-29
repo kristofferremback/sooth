@@ -12,14 +12,15 @@ export function Privacy() {
           Sooth turns what you say into text. It’s made and run by Kristoffer Remback in Sweden, who is responsible for
           your data. Questions or requests: <Email />.
         </p>
-        <p>This covers the Sooth app for Android, the command line program and sooth.seer.build.</p>
+        <p>This covers the Sooth apps for Android, Mac and Linux, the command line program and sooth.seer.build.</p>
       </div>
       <Section title="What Sooth uses while you dictate">
         <ul className="points">
           <li>The sound from your microphone, from when you start until you stop.</li>
           <li>
             The app you’re in, the text around your cursor and names on the screen, so that names are spelled right and
-            the text fits in. Sooth reads this through Android’s accessibility service.
+            the text fits in. On Android, Sooth reads this through the accessibility service, and on a Mac through the
+            Accessibility permission. On Linux it only gets the name of the app.
           </li>
           <li>Your own words, your instructions and your choice of models.</li>
         </ul>
