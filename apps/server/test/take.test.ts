@@ -285,7 +285,10 @@ test("should rather repeat words than lose them when a final doesn't say what it
   for (const word of range(1, 80)) expect(raw.split(" ")).toContain(`zebra${word}`)
   // It didn't start from the beginning either.
   expect(server.provider.chunks - heard).toBeLessThan(audio.length / 3200)
-})
+  // Nor did it wait for an answer from the provider that had gone.
+  expect(JSON.stringify(server.logs)).not.toContain("flush_timeout")
+  // It goes no faster than the provider, and that takes three of the usual five seconds.
+}, 15_000)
 
 test("should ask again when the provider never confirms the last words", async () => {
   const server = new TestServer({ timing: { flushWaitMs: 30 } })
