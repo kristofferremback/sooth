@@ -25,6 +25,7 @@ export const DEVICE_KINDS: Record<DeviceKind, string> = { cli: "terminal", andro
 
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50
+export const INSTRUCTIONS_MAX_LENGTH = 2_000
 
 /** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
 export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {

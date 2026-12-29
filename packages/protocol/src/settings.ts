@@ -1,5 +1,12 @@
 import * as z from "zod"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, TRANSCRIPTION_MODELS, WORD_MAX_LENGTH, WORDS_MAX } from "./models"
+import {
+  CLEANUP_LEVELS,
+  CLEANUP_MODELS,
+  INSTRUCTIONS_MAX_LENGTH,
+  TRANSCRIPTION_MODELS,
+  WORD_MAX_LENGTH,
+  WORDS_MAX,
+} from "./models"
 
 const ids = <T extends { id: string }>(models: readonly T[]) => models.map((m) => m.id) as [T["id"], ...T["id"][]]
 export const transcriptionModelSchema = z.enum(ids(TRANSCRIPTION_MODELS))
@@ -17,6 +24,8 @@ export const settingsSchema = z.object({
   transcriptionModel: transcriptionModelSchema,
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,
+  /** What the user wants from the tidy-up, in their own words. It wins over the level's rules. */
+  cleanupInstructions: z.string().trim().max(INSTRUCTIONS_MAX_LENGTH),
 })
 export type Settings = z.infer<typeof settingsSchema>
 /** Words have their own request, `WordsChange`. */
@@ -35,4 +44,5 @@ export const DEFAULT_SETTINGS: Settings = {
   transcriptionModel: "elevenlabs/scribe-v3-live",
   cleanupModel: "openai/gpt-6-luna",
   cleanupLevel: "full",
+  cleanupInstructions: "",
 }

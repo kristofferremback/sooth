@@ -358,6 +358,14 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await page.reload()
   expect(await page.getByRole("radio", { name: /^Light/ }).isChecked()).toBe(true)
 
+  const instructions = page.getByLabel("How should your text turn out?")
+  await instructions.fill("Never end with a period.\nWrite lists as bullets.")
+  await visitor.button("Save instructions").click()
+  while (!(await saved()).cleanupInstructions) await Bun.sleep(20)
+  await page.reload()
+  expect(await instructions.inputValue()).toBe("Never end with a period.\nWrite lists as bullets.")
+  expect(await visitor.button("Save instructions").isDisabled()).toBe(true)
+
   await visitor.context.setOffline(true)
   await page.getByRole("radio", { name: /^Off/ }).click()
   await visitor.see("That wasn’t saved. Can’t reach Sooth.")

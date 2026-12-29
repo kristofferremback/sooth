@@ -235,7 +235,11 @@ test("should transcribe, change words and settings, but not list when signed in 
     model: "deepgram/nova-3",
     cleanup: "openai/gpt-6-luna",
     level: "light",
+    instructions: "",
   })
+  const instructions = "Never end with a period."
+  expect(await machine.json("settings", "instructions", instructions)).toMatchObject({ level: "light", instructions })
+  expect(await machine.run("settings", "instructions", "x".repeat(2_001))).toMatchObject({ code: 2, stdout: "" })
   expect(await machine.run("settings", "level", "loud")).toMatchObject({ code: 2, stdout: "" })
 
   await Promise.all(["Anna", "Bo", "Cy"].map((word) => machine.run("words", "add", word)))

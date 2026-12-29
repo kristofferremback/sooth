@@ -1,5 +1,5 @@
 import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
-import { CLEANUP_PROMPTS } from "./cleanup-prompts"
+import { cleanupPrompt, INSTRUCTIONS_REMINDER } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
 
@@ -28,8 +28,8 @@ export interface CleanupInput {
 export interface CleanupOptions {
   model: CleanupModel
   level: Exclude<CleanupLevel, "off">
-  /** Replaces the level's system prompt. */
-  prompt?: string
+  /** What the user wants beyond the level, or instead of it. */
+  instructions: string
   temperature?: number
 }
 
@@ -37,7 +37,7 @@ export interface CleanupOptions {
 export async function cleanTranscript(
   { url, apiKey, log }: CleanupService,
   input: CleanupInput,
-  { model, level, prompt = CLEANUP_PROMPTS[level], temperature = TEMPERATURE }: CleanupOptions,
+  { model, level, instructions, temperature = TEMPERATURE }: CleanupOptions,
   timeoutMs: number,
   cancel?: AbortSignal,
 ): Promise<string | null> {
@@ -54,8 +54,8 @@ export async function cleanTranscript(
       body: JSON.stringify({
         model,
         messages: [
-          { role: "system", content: prompt },
-          { role: "user", content: userMessage(input) },
+          { role: "system", content: cleanupPrompt(level, instructions) },
+          { role: "user", content: userMessage(input) + (instructions && INSTRUCTIONS_REMINDER) },
         ],
         max_tokens: MAX_TOKENS,
         temperature,

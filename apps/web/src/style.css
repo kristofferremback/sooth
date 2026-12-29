@@ -787,6 +787,17 @@ p + .add {
   margin-right: 0;
 }
 
+.instructions {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-top: 16px;
+}
+
+.instructions .field {
+  width: 100%;
+}
+
 .setting .add {
   margin: 20px 0 12px;
 }

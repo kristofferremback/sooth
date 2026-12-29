@@ -27,6 +27,31 @@ test("should reuse the speculative result when nothing is said after it", async 
   expect(request.user).toContain("<text_before>\nDear zebra,\n</text_before>")
 })
 
+test("should tidy up the way the user asked for", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const dictate = async () => {
+    const audio = joinAudio(speak(1, 2), PAUSE)
+    const take = await server.openTake(user.token, { takeId: newTakeId() })
+    take.sendAudio(audio)
+    take.send({ type: "finish", bytes: audio.length })
+    await take.waitFor("result")
+    return server.openRouter.requests.at(-1)!
+  }
+  const { system: usual } = await dictate()
+  const save = (cleanupInstructions: string) =>
+    server.request("PATCH", "/api/settings", user.cookie, { cleanupInstructions })
+  expect((await save("x".repeat(2_001))).status).toBe(400)
+  await save("  Write like a pirate.\n")
+  const { system, user: message } = await dictate()
+  expect(system).toStartWith(usual)
+  expect(system).toContain("\nWrite like a pirate.\n")
+  expect(message).not.toContain("pirate")
+  expect(JSON.stringify(server.logs)).not.toContain("pirate")
+  await save("")
+  expect((await dictate()).system).toBe(usual)
+})
+
 test("should clean again when more is said after the speculative result", async () => {
   const server = new TestServer()
   const user = await server.createUser()

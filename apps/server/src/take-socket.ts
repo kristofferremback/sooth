@@ -130,8 +130,8 @@ export class TakeSockets {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
     }
-    const { cleanupLevel: level, cleanupModel: model, words } = settings
-    const cleanupOptions = level === "off" ? null : { model, level }
+    const { cleanupLevel: level, cleanupModel: model, cleanupInstructions: instructions, words } = settings
+    const cleanupOptions = level === "off" ? null : { model, level, instructions }
     return new Take(
       { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
       {

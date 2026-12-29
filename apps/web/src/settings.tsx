@@ -1,6 +1,13 @@
 import { ApiRequestError } from "@sooth/client"
 import { when } from "@sooth/client/time"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, DEVICE_KINDS, TRANSCRIPTION_MODELS, type SettingsPatch } from "@sooth/protocol"
+import {
+  CLEANUP_LEVELS,
+  CLEANUP_MODELS,
+  DEVICE_KINDS,
+  INSTRUCTIONS_MAX_LENGTH,
+  TRANSCRIPTION_MODELS,
+  type SettingsPatch,
+} from "@sooth/protocol"
 import { useState, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import {
@@ -51,6 +58,7 @@ export function SettingsScreen() {
         value={settings.cleanupLevel}
         onChange={(cleanupLevel) => change({ cleanupLevel })}
       />
+      {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
       <Devices />
       {me.owner && <Invites />}
       <Section title="Account">
@@ -101,6 +109,42 @@ function Choice<T extends string>(props: {
           </label>
         ))}
       </div>
+    </Section>
+  )
+}
+
+function Instructions({ saved, change }: { saved: string; change: (patch: SettingsPatch) => Promise<void> }) {
+  const [typed, setTyped] = useState(saved)
+  const [busy, run] = useBusy()
+  const cleanupInstructions = typed.trim()
+  return (
+    <Section title="Your own instructions">
+      <p className="quiet">
+        These win over the tidy-up level. Name an app to only change how you sound there, like “In WhatsApp, write in
+        lowercase”.
+      </p>
+      <form
+        className="instructions"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void run(() => change({ cleanupInstructions }))
+        }}
+      >
+        <Field label="How should your text turn out?" problem={null}>
+          {(field) => (
+            <textarea
+              {...field}
+              rows={3}
+              maxLength={INSTRUCTIONS_MAX_LENGTH}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          )}
+        </Field>
+        <button className="primary" disabled={busy || cleanupInstructions === saved}>
+          Save instructions
+        </button>
+      </form>
     </Section>
   )
 }

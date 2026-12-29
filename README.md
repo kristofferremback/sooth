@@ -71,6 +71,7 @@ sooth show 3f9a2c10
 sooth compare 3f9a2c10             # the same recording through other models
 sooth words add Threa getUserById
 sooth settings level light
+sooth settings instructions "Never end with a period."
 ```
 
 `sooth --help` lists every command, and each one has its own `--help`. With `--json` a command prints one JSON document.

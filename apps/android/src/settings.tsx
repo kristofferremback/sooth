@@ -1,6 +1,12 @@
 import { when } from "@sooth/client/time"
 import type { Device, SettingsPatch } from "@sooth/protocol"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, DEVICE_KINDS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
+import {
+  CLEANUP_LEVELS,
+  CLEANUP_MODELS,
+  DEVICE_KINDS,
+  INSTRUCTIONS_MAX_LENGTH,
+  TRANSCRIPTION_MODELS,
+} from "@sooth/protocol/models"
 import { useEffect, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useConnection, useSettings, type Account } from "./account"
@@ -10,7 +16,7 @@ import { useNotice } from "./notice"
 import { explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { Button, ConfirmButton, Failure, Heading, Loading, Press, Screen, Title, Words } from "./ui"
+import { Button, ConfirmButton, Failure, Field, Heading, Loading, Press, Screen, Title, Words } from "./ui"
 
 export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; signIn: SignIn; unlock: () => void }) {
   const { account, error, connect } = useConnection()
@@ -51,7 +57,7 @@ function Choices({ account }: { account: Account }) {
   const settings = useSettings(account)
   const say = useNotice()
   const change = (patch: SettingsPatch) =>
-    void account.live
+    account.live
       .change(patch)
       // The server may have refused a recording because of what was chosen before.
       .then(() => NativeSooth.retryHeld())
@@ -63,21 +69,54 @@ function Choices({ account }: { account: Account }) {
         hint="Turns your voice into words."
         options={TRANSCRIPTION_MODELS}
         value={settings.transcriptionModel}
-        onChange={(transcriptionModel) => change({ transcriptionModel })}
+        onChange={(transcriptionModel) => void change({ transcriptionModel })}
       />
       <Choice
         title="Tidy-up model"
         hint="Turns those words into proper writing."
         options={CLEANUP_MODELS}
         value={settings.cleanupModel}
-        onChange={(cleanupModel) => change({ cleanupModel })}
+        onChange={(cleanupModel) => void change({ cleanupModel })}
       />
       <Choice
         title="Tidy-up level"
         options={CLEANUP_LEVELS}
         value={settings.cleanupLevel}
-        onChange={(cleanupLevel) => change({ cleanupLevel })}
+        onChange={(cleanupLevel) => void change({ cleanupLevel })}
       />
+      {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
+    </>
+  )
+}
+
+function Instructions({ saved, change }: { saved: string; change: (patch: SettingsPatch) => Promise<void> }) {
+  const [typed, setTyped] = useState(saved)
+  const cleanupInstructions = typed.trim()
+  return (
+    <>
+      <Heading>Your own instructions</Heading>
+      <Words color="quiet" style={styles.why}>
+        These win over the tidy-up level. Name an app to only change how you sound there, like “In WhatsApp, write in
+        lowercase”.
+      </Words>
+      <Field
+        label="How should your text turn out?"
+        problem={null}
+        multiline
+        maxLength={INSTRUCTIONS_MAX_LENGTH}
+        value={typed}
+        onChangeText={setTyped}
+        autoCapitalize="sentences"
+        style={styles.instructions}
+      />
+      <Button
+        primary
+        style={styles.save}
+        disabled={cleanupInstructions === saved}
+        onPress={() => void change({ cleanupInstructions })}
+      >
+        Save instructions
+      </Button>
     </>
   )
 }
@@ -192,6 +231,9 @@ function Invites() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   options: { marginTop: 4 },
+  why: { marginBottom: 16 },
+  instructions: { minHeight: 96, textAlignVertical: "top" },
+  save: { marginTop: 12 },
   option: { flexDirection: "row", gap: 16, minHeight: 48, paddingVertical: 12 },
   ring: {
     width: 22,

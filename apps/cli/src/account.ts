@@ -5,6 +5,7 @@ import { identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@soo
 import {
   CLEANUP_MODELS,
   cleanupLevelSchema,
+  INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
@@ -151,30 +152,46 @@ const SETTINGS = {
   cleanup: { field: "cleanupModel", choices: CLEANUP_MODELS.map(({ id }) => id) },
   level: { field: "cleanupLevel", choices: cleanupLevelSchema.options },
 } as const
-export type SettingName = keyof typeof SETTINGS
+type SettingName = keyof typeof SETTINGS
 
 export const settings = command({
-  usage: "settings [model | cleanup | level VALUE]",
+  usage: "settings [model | cleanup | level | instructions VALUE]",
   summary:
     "Show or change your settings.\n" +
     Object.entries(SETTINGS)
-      .map(([name, { choices }]) => `  ${name.padEnd(8)}${choices.join(", ")}`)
-      .join("\n"),
-  example: "sooth settings level light",
+      .map(([name, { choices }]) => `  ${name.padEnd(14)}${choices.join(", ")}`)
+      .join("\n") +
+    "\n  instructions  how the tidy-up should write, in your own words. \"\" takes them away",
+  example: 'sooth settings instructions "Never end with a period."',
   args: [0, 2],
   async run({ args: [name, value], print }) {
-    if (name !== undefined && !Object.hasOwn(SETTINGS, name)) {
-      throw new UsageError(`Settings are ${Object.keys(SETTINGS).join(", ")}.`)
+    if (name !== undefined && name !== "instructions" && !Object.hasOwn(SETTINGS, name)) {
+      throw new UsageError(`Settings are ${Object.keys(SETTINGS).join(", ")}, instructions.`)
     }
     if (name !== undefined && value === undefined) throw new UsageError(`Give a value for ${name}.`)
-    const patch = name === undefined ? null : parseSetting(name as SettingName, value!)
+    const patch =
+      name === undefined
+        ? null
+        : name === "instructions"
+          ? parseInstructions(value!)
+          : parseSetting(name as SettingName, value!)
     const { api } = requireSession()
     const current = patch ? await api.updateSettings(patch) : (await api.me()).settings
-    const shown = Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]]))
-    for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(8)}${value}`)
+    const shown = {
+      ...Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]])),
+      instructions: current.cleanupInstructions,
+    }
+    for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(14)}${value || "none"}`)
     return { json: shown }
   },
 })
+
+function parseInstructions(cleanupInstructions: string): SettingsPatch {
+  if (cleanupInstructions.trim().length > INSTRUCTIONS_MAX_LENGTH) {
+    throw new UsageError(`Instructions have at most ${INSTRUCTIONS_MAX_LENGTH} characters.`)
+  }
+  return { cleanupInstructions }
+}
 
 /** Checks a setting as people type it, and gives it under the name the server uses. */
 export function parseSetting(name: SettingName, value: string): SettingsPatch {

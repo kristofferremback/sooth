@@ -295,6 +295,12 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press("Claude Haiku 5.5")
   await phone.scrollTo(/^Light/)
   await phone.press(/^Light/)
+  await phone.scrollTo("How should your text turn out?")
+  await phone.press("How should your text turn out?")
+  await phone.paste("Never end with a period.")
+  await phone.closeKeyboard()
+  await phone.scrollTo("Save instructions")
+  await phone.press("Save instructions")
   await phone.scrollTo(/^Remove, /)
   await phone.press(/^Remove, /)
   await phone.see(/^Remove for good, /)
@@ -303,10 +309,11 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press(/^Remove for good, /)
   await phone.seeGo(/^Remove for good, /)
   expect(await backend.devices()).toHaveLength(devices.length - 1)
-  const { words, cleanupModel, cleanupLevel } = await backend.settings()
-  expect({ words: words.toSorted(), cleanupModel, cleanupLevel }).toEqual({
+  const { words, cleanupModel, cleanupLevel, cleanupInstructions } = await backend.settings()
+  expect({ words: words.toSorted(), cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({
     words: ["Kotlin", "Threa"],
     cleanupModel: "anthropic/claude-haiku-5.5",
     cleanupLevel: "light",
+    cleanupInstructions: "Never end with a period.",
   })
 })
