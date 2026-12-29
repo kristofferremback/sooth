@@ -90,7 +90,7 @@ test("should speak ElevenLabs' protocol", async () => {
   provider.say({ message_type: "partial_transcript", text: "hel" }, empty, empty)
   // The real one sends every commit twice when it is asked for timestamps.
   provider.say({ message_type: "committed_transcript", text: "hello you" })
-  // They start before the 100 ms of audio end. What starts later is made up.
+  // They are mostly within the 100 ms of audio. What isn't is made up.
   const words = [
     { text: "hello", start: 0.01, end: 0.05 },
     { text: " ", start: 0.05, end: 0.06 },
@@ -116,6 +116,8 @@ test("should speak ElevenLabs' protocol", async () => {
 
 test("should leave out what ElevenLabs makes up in the silence after the audio, and still end on time", async () => {
   const { provider, session, events } = await connect("elevenlabs", "elevenlabs/scribe-v3-live")
+  // 200 ms.
+  session.push(AUDIO)
   session.push(AUDIO)
   session.flush()
   const commit = (text: string, words: object[]) => [
@@ -125,21 +127,24 @@ test("should leave out what ElevenLabs makes up in the silence after the audio, 
   const heard = [
     { text: "bra", start: 0.02, end: 0.04 },
     { text: " ", start: 0.04, end: 0.05 },
-    { text: "ju.", start: 0.05, end: 0.09 },
+    { text: "ju.", start: 0.05, end: 0.15 },
   ]
-  const madeUp = { text: "Där.", start: 0.3, end: 0.34 }
+  const madeUp = { text: "Där.", start: 0.19, end: 0.5 }
+  const tooShort = { text: "Nej.", start: 0.05, end: 0.07 }
   // Audio that was sent all at once can have pauses in it.
   provider.say(...commit("", []), ...commit("", []))
-  provider.say(...commit("bra ju. Där.", [...heard, { text: " ", start: 0.1, end: 0.3 }, madeUp]))
-  provider.say(...commit("", []), ...commit("Där.", [madeUp]))
+  provider.say(...commit("bra ju. Där.", [...heard, { text: " ", start: 0.15, end: 0.19 }, madeUp]))
+  provider.say(...commit("Nej.", [tooShort]), ...commit("Okej.", []))
   provider.say({ message_type: "partial_transcript", text: "Ja." }, ...commit("", []))
   await until(() => events.includes("ended"))
   expect(events).toEqual([
     "opened",
     ["partial", "bra ju. Där."],
-    ["final", "bra ju.", 90],
-    ["partial", "Där."],
-    ["final", "", 100],
+    ["final", "bra ju.", 190],
+    ["partial", "Nej."],
+    ["partial", ""],
+    ["partial", "Okej."],
+    ["partial", ""],
     ["partial", "Ja."],
     ["partial", ""],
     "ended",

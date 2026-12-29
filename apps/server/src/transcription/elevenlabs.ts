@@ -8,6 +8,8 @@ const COMMITTABLE_SILENCE_MS = 400
  */
 const PAUSE_SECS = 0.8
 const EMPTY_COMMITS_AT_STREAM_END = 3
+/** A lone "Ja." takes about 200 ms to say. The ones the model makes up last 1 to 80 ms. */
+const SHORTEST_SPOKEN_COMMIT_MS = 100
 const FAILURES = new Set([
   "error",
   "auth_error",
@@ -89,13 +91,19 @@ export const elevenlabs: Provider = {
             return
           case "committed_transcript_with_timestamps": {
             if (!text) return
-            if (!words?.length) return events.final(text)
-            // The model sometimes makes up a word in the silence that flushes it, like "Ja." or "Där.".
-            const spoken = words.filter(({ start }) => start * 1000 < heardMs)
-            const end = spoken.at(-1)?.end
-            events.final(spoken.map((word) => word.text).join("").trim(), end === undefined ? heardMs : end * 1000)
-            if (spoken.length) emptyCommits = 0
-            else countEmptyCommit()
+            if (!words) return events.final(text)
+            // The model sometimes makes up a word in silence, like "Ja." or "Där.", mostly in what flushes it. It is
+            // mostly after the audio, too short to have been said, or has no timing at all. A real word that is cut off at
+            // the end of the audio ends at most 60 ms after it.
+            const heard = words.filter(({ start, end }) => ((start + end) / 2) * 1000 < heardMs)
+            const startMs = (heard[0]?.start ?? 0) * 1000
+            const endMs = (heard.at(-1)?.end ?? 0) * 1000
+            if (endMs - startMs < SHORTEST_SPOKEN_COMMIT_MS) {
+              events.partial("")
+              return countEmptyCommit()
+            }
+            events.final(heard.map((word) => word.text).join("").trim(), endMs)
+            emptyCommits = 0
             return
           }
           case "commit_throttled":
