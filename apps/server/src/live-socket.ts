@@ -51,8 +51,11 @@ export class LiveSockets {
     }
   }
 
-  signedOut(deviceId: string): void {
-    for (const ws of this.open) if (ws.data.deviceId === deviceId) ws.close(1008)
+  /** One device, or every browser of the account, as they can't be told apart. Those still signed in come back. */
+  signedOut(userId: string, deviceId: string | null): void {
+    for (const ws of this.open) {
+      if (ws.data.userId === userId && ws.data.deviceId === deviceId) ws.close(1008)
+    }
   }
 }
 

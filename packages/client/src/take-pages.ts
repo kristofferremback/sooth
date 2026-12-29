@@ -26,6 +26,8 @@ export class TakePages {
   private next: string | null = null
   /** A page that was asked for before may still have them. */
   private readonly deleted = new Set<string>()
+  /** What changed while a page was on its way. It may be on that page as it was before. */
+  private changed: Take[] = []
   private readonly listeners = new Set<() => void>()
 
   constructor(
@@ -48,6 +50,8 @@ export class TakePages {
       const takes = opened.filter(({ id }) => !this.deleted.has(id))
       this.next = page.next
       this.set({ takes: merge(this.state.takes, takes), status: page.next ? "more" : "all" })
+      this.add(this.changed)
+      this.changed = []
     } catch (error) {
       this.set({ status: "failed", error })
     }
@@ -65,9 +69,14 @@ export class TakePages {
   /** New ones, and those that have another text now. */
   async receive(sealed: RecordingSummary[]): Promise<void> {
     const opened = await this.openAll(sealed)
+    if (this.state.status === "loading") this.changed.push(...opened)
+    this.add(opened)
+  }
+
+  private add(changed: Take[]): void {
     // An older one would stand out before those between it and the others are there. Its page brings it.
     const last = this.next && this.state.takes.at(-1)
-    const takes = opened.filter(({ id, createdAt }) => !this.deleted.has(id) && !(last && createdAt < last.createdAt))
+    const takes = changed.filter(({ id, createdAt }) => !this.deleted.has(id) && !(last && createdAt < last.createdAt))
     if (takes.length) this.set({ takes: merge(this.state.takes, takes) })
   }
 

@@ -38,8 +38,8 @@ What the server can see:
 
 - While you dictate, and until the recording is saved: the audio, the text, your words and settings, and any screen text
   the app sends along. It has to, to transcribe. They are kept in memory only, never written to disk or logs.
-- Always: your email address, devices and passkeys (never their secrets), how many custom words you have and when they
-  changed, and each recording's date, duration, size and models.
+- Always: your email address, your devices and when each was last used, your passkeys (never their secrets), how many
+  custom words you have and when they changed, and each recording's date, duration, size and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
   kept when a recording is deleted. You see your own under Settings, and an owner sees everyone's.
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,

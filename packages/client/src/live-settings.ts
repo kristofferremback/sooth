@@ -122,7 +122,10 @@ export class LiveSettings {
   }
 
   private async writeAll(edits: Edit[]): Promise<void> {
-    await Promise.all(edits.map((edit) => this.write(edit)))
+    // Each of them can fail, and `known` has to have all the others when the change is taken back.
+    const results = await Promise.allSettled(edits.map((edit) => this.write(edit)))
+    const failed = results.find((result) => result.status === "rejected")
+    if (failed) throw failed.reason
   }
 
   /** When another device was first, the same change is made to what that one wrote. */

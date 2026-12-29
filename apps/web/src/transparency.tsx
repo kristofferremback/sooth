@@ -37,7 +37,7 @@ export function Transparency() {
       </Section>
       <Section title="Whoever runs this server">
         <ul className="points">
-          <li>Your email address, and the names of your devices and passkeys.</li>
+          <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
           <li>How many words you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
           <li>How much you’ve used and what it cost, also for recordings that you’ve deleted.</li>

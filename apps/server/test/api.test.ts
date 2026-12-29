@@ -339,6 +339,17 @@ test("should cut off a live device that is signed out, and refuse a live page of
   await openLive(server, user.cookie)
 })
 
+test("should cut off every page of a browser that signs out, and no device", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const page = await openLive(server, user.cookie)
+  const device = await openLive(server, user.token)
+  await server.request("POST", "/api/logout", user.cookie)
+  await page.closed
+  device.ask(0)
+  expect((await device.next()).type).toBe("changes")
+})
+
 /** Leaves out the messages that only say that the server is there. */
 async function openLive(server: TestServer, credentials: string, origin = server.baseUrl) {
   const headers = credentials.startsWith("sooth_session=")

@@ -66,8 +66,8 @@ export function createApiRoutes(deps: {
   recordings: Recordings
   pieces: Pieces
   usage: Usage
-  /** A device that was signed out must not hear any more. */
-  signedOut(deviceId: string): void
+  /** A device that was signed out must not hear any more. It is null for a browser. */
+  signedOut(userId: string, deviceId: string | null): void
   timing: Timing
   log: Log
 }): Routes {
@@ -117,7 +117,13 @@ export function createApiRoutes(deps: {
         return noContent()
       }),
     },
-    "/api/logout": { POST: (req) => auth.logout(req) },
+    "/api/logout": {
+      POST: browser((req, user) => {
+        const response = auth.logout(req)
+        deps.signedOut(user.id, null)
+        return response
+      }),
+    },
     "/api/pieces": {
       GET: signedIn((req, { user }) => Response.json(pieces.answer(user.id, readQuery(req, afterQuery).after))),
     },
@@ -136,7 +142,7 @@ export function createApiRoutes(deps: {
       DELETE: signedIn((req, { user }) => {
         const id = param(req, "id")
         if (!revokeDevice(db, user.id, id)) throw notFound("Device")
-        deps.signedOut(id)
+        deps.signedOut(user.id, id)
         return noContent()
       }),
     },

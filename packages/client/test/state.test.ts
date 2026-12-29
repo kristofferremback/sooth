@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { RecordingSummary } from "@sooth/protocol"
 import { FAKE_PROVIDER, joinAudio, PAUSE, speak, TestServer } from "../../../apps/server/test/harness"
-import { Api, openRecording, TakeClient } from "../src"
+import { Api, ApiRequestError, openRecording, TakeClient } from "../src"
 import { LiveAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
 import { Proxy } from "./proxy"
@@ -20,10 +20,10 @@ async function setUp() {
   }
   const { identity } = user
   const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, user.id, sealed)
-  const load = (url = server.baseUrl) =>
-    LiveAccount.load(new Api(url, user.token), { pieces: identity.pieces, openTake })
+  const load = (through: Api) => LiveAccount.load(through, { pieces: identity.pieces, openTake })
+  const loadFrom = (url: string) => load(new Api(url, user.token))
   const settings = () => settingsOn(server.baseUrl, user.token, identity.pieces)
-  return { server, api, record, load, settings }
+  return { server, api, record, load, loadFrom, settings }
 }
 const open = async (sealed: RecordingSummary) => ({ ...sealed, text: "", raw: "" }) as unknown as Take["opened"] & {}
 const ids = (pages: TakePages) => pages.getState().takes.map(({ id }) => id)
@@ -37,10 +37,10 @@ async function until(check: () => unknown): Promise<void> {
 }
 
 test("should show what another device changes while it changes, and after the connection was gone", async () => {
-  const { server, api, record, load, settings } = await setUp()
+  const { server, api, record, loadFrom, settings } = await setUp()
   const first = await record()
   const proxy = new Proxy(server.baseUrl)
-  const account = await load(proxy.url)
+  const account = await loadFrom(proxy.url)
   await account.takes.loadMore()
   const stop = account.listen()
   const other = await settings()
@@ -120,6 +120,38 @@ test("should list a take that is saved while the list is loading, and never a de
   opened()
   await Promise.all([loading, receiving])
   expect(ids(pages)).toEqual([third, first])
+})
+
+test("should list an older take as it is now when it changes while its page is loading", async () => {
+  const { api, record } = await setUp()
+  const old = await record()
+  for (let i = 0; i < 50; i++) await record()
+  const pages = new TakePages(api, open)
+  await pages.loadMore()
+  expect(ids(pages)).not.toContain(old)
+
+  const { recordings } = await api.recordingPage(100, null)
+  const before = recordings.find(({ id }) => id === old)!
+  const now = { ...before, number: before.number + 100 }
+  const loading = pages.loadMore()
+  await pages.receive([now])
+  await loading
+  expect(pages.getState().takes.at(-1)).toMatchObject({ id: old, number: now.number })
+})
+
+test("should keep the words that were saved when another one of the same change wasn't", async () => {
+  const { api, load } = await setUp()
+  const { writePiece } = api
+  let writes = 0
+  api.writePiece = async (...args) => {
+    if (++writes === 1) throw new ApiRequestError(null, "unreachable", "Gone")
+    await Bun.sleep(20)
+    return writePiece.apply(api, args)
+  }
+  const { settings } = await load(api)
+  const saving = settings.changeWords({ add: ["Anna", "Bo"] })
+  expect(await saving.catch(({ code }) => code)).toBe("unreachable")
+  expect(settings.get().words).toHaveLength(1)
 })
 
 test("should take a take off the list also when another device had deleted it", async () => {

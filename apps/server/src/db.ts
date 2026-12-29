@@ -120,6 +120,8 @@ export function openDatabase(dataDir: string): Database {
   db.run("PRAGMA journal_mode = WAL")
   db.run("PRAGMA synchronous = NORMAL")
   db.run("PRAGMA foreign_keys = ON")
+  // Or what was deleted, such as settings from before they were sealed, stays readable in the file and its backups.
+  db.run("PRAGMA secure_delete = ON")
   const { user_version: version } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!
   if (version > MIGRATIONS.length) throw new Error(`Database is at version ${version}, newer than this server`)
   for (let i = version; i < MIGRATIONS.length; i++) {

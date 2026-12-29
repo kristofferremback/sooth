@@ -104,7 +104,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
       usage,
       timing,
       log,
-      signedOut: (deviceId) => live.signedOut(deviceId),
+      signedOut: (userId, deviceId) => live.signedOut(userId, deviceId),
     }),
     "/healthz": {
       GET: () => {
