@@ -439,6 +439,21 @@ test("should do nothing for a page of another account than the browser's", async
   expect(device.status).toBe(200)
 })
 
+test("should tell anyone the newest version, and ask for it once for everyone", async () => {
+  const latest = async (server: TestServer) => (await server.request("GET", "/api/latest-version", null)).json()
+  const server = new TestServer()
+  server.releases.latest = "0.10.2"
+  expect(await Promise.all([latest(server), latest(server)])).toEqual([{ version: "0.10.2" }, { version: "0.10.2" }])
+  expect(server.releases.asked).toBe(1)
+
+  const unreleased = new TestServer()
+  expect(await latest(unreleased)).toEqual({ version: null })
+  unreleased.releases.stop()
+  await unreleased.restart()
+  expect(await latest(unreleased)).toEqual({ version: null })
+  expect(unreleased.logs.map(({ event }) => event)).toContain("latest_version_failed")
+})
+
 test("should refuse device names that span lines", async () => {
   const server = new TestServer()
   const start = async (name: string) =>

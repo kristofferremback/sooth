@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { AccountContext, SessionContext, useAccount, type Account, type Key } from "./account"
 import { AccountDeleted, DeleteAccount } from "./delete-account"
 import { DeviceApproval } from "./device"
+import { Download } from "./download"
 import { Frame, PAGES } from "./frame"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { canUsePasskeys } from "./passkey"
@@ -58,6 +59,7 @@ export function App() {
     }
     if (pathname === "/transparency") return <Transparency />
     if (pathname === "/privacy") return <Privacy />
+    if (pathname === "/download") return <Download />
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">

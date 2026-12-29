@@ -40,7 +40,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // Google Play and Android only take a higher one than before. Needs the whole history, so no shallow clone.
         versionCode git("rev-list", "--count", "HEAD").toInteger()
-        versionName "1.0"
+        versionName findProperty("soothVersion") ?: "0.1.0"
         buildConfigField "String", "SERVER", "\"$soothServer\""
         buildConfigField "String", "COMMIT", "\"$commit\""
     }

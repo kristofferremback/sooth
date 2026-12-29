@@ -14,7 +14,7 @@ const SHOWN = [
   { id: "talking", name: "Only while you dictate" },
 ] as const
 
-const version = sourceVersion(process.env.COMMIT!)
+const source = sourceVersion(process.env.COMMIT!)
 
 /** What isn't about the account, and works without the server. */
 function ThisComputer() {
@@ -67,6 +67,7 @@ export function SettingsOffline({ children }: { children: ReactNode }) {
 
 export function SettingsScreen({ live }: { live: LiveSettings }) {
   const { me } = useSession()
+  const { version } = useDesktop()
   return (
     <Screen title="Settings">
       <ThisComputer />
@@ -91,12 +92,13 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
       </Section>
       <Section title="About Sooth">
         <p>
-          {version
-            ? `Made from version ${version.short} of the code.`
-            : "This app can’t say which code it was made from."}
+          This is Sooth {version}.{" "}
+          {source
+            ? `It was made from version ${source.short} of the code.`
+            : "It can’t say which code it was made from."}
         </p>
         <div className="tools">
-          <button className="tool" onClick={() => sooth.openWeb(version?.url ?? SOURCE_URL)}>
+          <button className="tool" onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}>
             See the code
           </button>
           <button className="tool" onClick={() => sooth.openWeb("/transparency")}>

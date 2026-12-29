@@ -58,6 +58,14 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         </Section>
       )}
       <Devices />
+      <Section title="Apps">
+        <p className="quiet">Dictate on your computer or phone.</p>
+        <div className="tools">
+          <Link className="tool" href="/download">
+            Get the app
+          </Link>
+        </div>
+      </Section>
       <Passkeys />
       {me.owner && <Invites />}
       <Section title="Usage">

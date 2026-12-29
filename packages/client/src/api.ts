@@ -6,6 +6,7 @@ import type {
   DeviceRequest,
   DeviceStart,
   Invite,
+  LatestVersion,
   Me,
   NewPasskey,
   NewPayload,
@@ -52,6 +53,9 @@ export class Api {
     readonly token: string | null,
     private readonly visit?: Visit,
   ) {}
+
+  /** Of the apps that can be downloaded. */
+  latestVersion = () => this.json<LatestVersion>("GET", "/api/latest-version")
 
   me = () => this.json<Me>("GET", "/api/me")
   setPublicKey = (publicKey: string) => this.request("PUT", "/api/me/public-key", { publicKey })

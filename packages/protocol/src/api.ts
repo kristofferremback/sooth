@@ -175,6 +175,11 @@ export const newPayloadSchema = z.object({
 })
 export type NewPayload = z.infer<typeof newPayloadSchema>
 
+export interface LatestVersion {
+  /** Such as "1.2.0". Null when nothing was released, or nobody knows. */
+  version: string | null
+}
+
 export interface RecordingPage {
   recordings: RecordingSummary[]
   /** Pass as `before` for the next page. */

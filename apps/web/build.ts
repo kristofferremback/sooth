@@ -15,6 +15,7 @@ const PATHS = [
   "/usage",
   "/transparency",
   "/privacy",
+  "/download",
   "/delete-account",
   "/recovery-key",
 ]

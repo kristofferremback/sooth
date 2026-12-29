@@ -800,6 +800,10 @@ p + .add {
   margin: 8px 0 0 calc(-1 * var(--tool-inset));
 }
 
+.setting > div > p + .primary {
+  margin-top: 12px;
+}
+
 .setting > div > * + p,
 .setting > div > * + .points {
   margin-top: 12px;

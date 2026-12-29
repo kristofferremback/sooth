@@ -12,6 +12,7 @@ import { Words } from "@sooth/web/words"
 import { useEffect, useMemo } from "react"
 import { sooth, useDesktop } from "./desktop"
 import { SettingsOffline, SettingsScreen } from "./settings"
+import { NewVersion } from "./new-version"
 import { NoTakes, SetUp } from "./set-up"
 import { AddKey, SignIn } from "./sign-in"
 
@@ -35,6 +36,7 @@ export function App() {
   const recoveryKey = account?.recoveryKey
   return (
     <Frame pathname={pathname} hasNav={Boolean(recoveryKey)}>
+      <NewVersion />
       {!account ? (
         <SignIn />
       ) : !recoveryKey ? (

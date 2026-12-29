@@ -2,6 +2,7 @@ import { describeSearch, findInRecording } from "@sooth/client"
 import type { TakePages } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Link } from "./router"
 import { TakeView } from "./take"
 import { Failure, Loading, Screen, useNotice } from "./ui"
 
@@ -91,7 +92,9 @@ export function NoTakes() {
   return (
     <Screen title="Your takes will show up here">
       <div className="inset">
-        <p>On your phone, tap the Sooth bubble and talk.</p>
+        <p>
+          <Link href="/download">Get Sooth for your computer</Link>, or tap the Sooth bubble on your phone and talk.
+        </p>
         <p>From a terminal, with the sooth command installed:</p>
         <ol className="steps">
           <li>
