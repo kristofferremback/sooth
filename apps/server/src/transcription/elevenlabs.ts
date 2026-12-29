@@ -54,7 +54,7 @@ export const elevenlabs: Provider = {
       })
     const commitSilence = audioChunk(new Uint8Array(COMMITTABLE_SILENCE_MS * BYTES_PER_MS), true)
     let heardMs = 0
-    /** Since the last audio. */
+    /** Since the last audio or the last words. */
     let emptyCommits = 0
     return {
       url: `${url}?${params}`,
@@ -94,7 +94,8 @@ export const elevenlabs: Provider = {
             const spoken = words.filter(({ start }) => start * 1000 < heardMs)
             const end = spoken.at(-1)?.end
             events.final(spoken.map((word) => word.text).join("").trim(), end === undefined ? heardMs : end * 1000)
-            if (!spoken.length) countEmptyCommit()
+            if (spoken.length) emptyCommits = 0
+            else countEmptyCommit()
             return
           }
           case "commit_throttled":

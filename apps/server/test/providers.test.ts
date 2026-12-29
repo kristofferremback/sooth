@@ -128,6 +128,8 @@ test("should leave out what ElevenLabs makes up in the silence after the audio, 
     { text: "ju.", start: 0.05, end: 0.09 },
   ]
   const madeUp = { text: "Där.", start: 0.3, end: 0.34 }
+  // Audio that was sent all at once can have pauses in it.
+  provider.say(...commit("", []), ...commit("", []))
   provider.say(...commit("bra ju. Där.", [...heard, { text: " ", start: 0.1, end: 0.3 }, madeUp]))
   provider.say(...commit("", []), ...commit("Där.", [madeUp]))
   provider.say({ message_type: "partial_transcript", text: "Ja." }, ...commit("", []))
