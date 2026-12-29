@@ -21,7 +21,7 @@ export function Transparency() {
       <Section title="The server, while you talk">
         <p>
           To turn your voice into text, the server has to hear it. Until the recording is saved it has the sound, the
-          text, your words and instructions, and what your phone sends along to get names right: the app you’re in, the
+          text, your words and instructions, and what your device sends along to get names right: the app you’re in, the
           text around your cursor and names on the screen.
         </p>
         <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording locked.</p>
@@ -32,7 +32,7 @@ export function Transparency() {
             Speech to text: the company whose model you chose gets the sound, your words and the names on the screen.
           </li>
           <li>
-            Tidy-up: OpenRouter passes the text, your words and instructions, and what your phone sent along to the model
+            Tidy-up: OpenRouter passes the text, your words and instructions, and what your device sent along to the model
             you chose. It’s told to only use companies that don’t collect what they get.
           </li>
         </ul>

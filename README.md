@@ -8,7 +8,8 @@ invited, or anyone when the server gives away an hour a month (`FREE_MONTHLY_USD
 - `apps/web`: the web app: recordings, words, settings, usage, devices and invites
 - `apps/cli`: the `sooth` command
 - `apps/android`: the Android app
-- `packages/client`: connects to the server, for the CLI, the web app and later apps
+- `apps/desktop`: the app for macOS and Linux
+- `packages/client`: connects to the server, for the CLI, the web app and the desktop app
 - `packages/protocol`: messages, API types and settings shared by all of them
 - `packages/crypto`: encryption and the recovery key
 
@@ -108,6 +109,35 @@ transcribe, but without your words and settings, and not open recordings; `sooth
 
 The token and recovery key are stored in `~/.config/sooth/credentials.json`, readable only by you. `sooth logout` deletes
 them.
+
+## Desktop
+
+Hold the shortcut (fn, control and option on a Mac, control and alt on Linux), talk, let go, and the text lands where
+your cursor is. Two taps keep it going without the keys, and a click on the stone works too. When there is nowhere to
+type, the text is copied.
+
+It is an Electron app, with a small helper for what Electron can't do: noticing that keys are held, pasting, and reading
+the names on your screen. That is Swift on a Mac (`helper/mac`) and C on Linux (`helper/x11`), and both speak the same
+lines. On Linux it needs X11, can't read the screen, and doesn't notice that it is locked.
+
+Your token and recovery key are in a file that only the app can unlock, with a key in your Mac's keychain or your Linux
+desktop's keyring. Without a keyring, the file is only kept from other users of the computer.
+
+You need Xcode's command line tools, or on Linux gcc with `libx11-dev`, `libxi-dev` and `libxtst-dev`. From
+`apps/desktop`:
+
+```sh
+bun run start       # against sooth.seer.build, or the server in SOOTH_SERVER
+bun run package     # after bun run build: out/ gets the app, and on Linux a .deb
+```
+
+`bun test apps/desktop` drives the app that was built last, with real keys and a real Chrome to write in. On Linux that
+also needs `xvfb`, `xfwm4` and `xdotool`, and `node node_modules/electron/install.js` in `apps/desktop` once. On a Mac
+it needs a packaged app that is allowed to use the microphone and to control the computer: see the workflow for how.
+
+The workflow "Signed desktop app" makes `sooth.dmg` and `sooth.deb`. The Mac app is signed with a certificate of our own
+and Apple hasn't checked it, so macOS refuses to open it the first time. Allow it under System Settings, Privacy &
+Security, with Open Anyway.
 
 ## Android
 
