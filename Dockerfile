@@ -23,9 +23,10 @@ COPY packages/crypto/package.json packages/crypto/
 COPY packages/protocol/package.json packages/protocol/
 COPY apps/android/package.json apps/android/
 COPY apps/cli/package.json apps/cli/
+COPY apps/desktop/package.json apps/desktop/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
-RUN bun install --frozen-lockfile --production --filter '!@sooth/android'
+RUN bun install --frozen-lockfile --production --filter '!@sooth/android' --filter '!@sooth/desktop'
 COPY packages packages
 COPY apps apps
 # Railway sets it, and the page about who can see what shows it.

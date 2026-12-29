@@ -1,0 +1,249 @@
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
+import { mkdirSync } from "node:fs"
+import { Computer } from "./computer"
+import { completion } from "../../server/test/harness"
+import { AGAIN_MS } from "../src/main/press"
+import { Desk } from "./desk"
+import { until } from "./until"
+
+const isMac = process.platform === "darwin"
+/** By its number, as xdotool sometimes takes the F8 that needs alt as well. */
+const CONTROL_F8 = isMac ? ["control", "f8"] : ["ctrl", "74"]
+/** For the ones who make it: the folder that gets pictures of the screen. */
+const { SHOTS } = process.env
+async function shoot(name: string): Promise<void> {
+  if (!SHOTS) return
+  mkdirSync(SHOTS, { recursive: true })
+  // What moves comes to rest.
+  await Bun.sleep(400)
+  await desk.screenshot(`${SHOTS}/${name}.png`)
+}
+
+setDefaultTimeout(60_000)
+let desk: Desk
+beforeAll(async () => {
+  desk = await Desk.open()
+}, 30_000)
+afterAll(() => desk.close())
+let tests = 0
+afterEach(async () => {
+  await shoot(`test-${++tests}`)
+  await desk.letGoOfShortcut()
+})
+
+const takesOf = async ({ server }: Computer) => server.blobs().length
+const typed = () => until(async () => (await desk.read()).endsWith("Zebra1."), "the text")
+
+test("should write what someone says where their cursor is while they hold the shortcut", async () => {
+  const computer = await Computer.ready()
+  await desk.copy("what was copied")
+  await desk.write("text", "So")
+  await desk.page.keyboard.press("End")
+  const tidied = Promise.withResolvers<void>()
+  let texts = 0
+  computer.server.openRouter.answer = async () => {
+    const text = `Zebra${++texts}.`
+    if (texts === 1) await tidied.promise
+    return completion(text)
+  }
+
+  await desk.holdShortcut()
+  await computer.hears()
+  await shoot("recording")
+  await desk.letGoOfShortcut()
+  // And goes on right away. The texts still come in the order they were spoken, and not while keys are held.
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(() => texts === 2, "the second text")
+  await desk.holdShortcut()
+  await computer.hears()
+  tidied.resolve()
+  await Bun.sleep(2_000)
+  expect(await desk.read()).toBe("So")
+  await desk.letGoOfShortcut()
+  // Without the spaces: nothing on X11 tells what is before the cursor, and an app on a slow Mac may not in time.
+  await until(async () => (await desk.read()).replaceAll(" ", "") === "SoZebra1.Zebra2.Zebra3.", "the texts")
+  expect(await desk.read()).toStartWith(isMac ? "So Zebra1." : "SoZebra1.")
+  // Until then it can't be sure that the other app has all of it.
+  await Bun.sleep(1_200)
+  expect(await desk.pasted()).toBe("what was copied")
+
+  const window = await computer.window()
+  await window.see("Zebra3.")
+  await shoot("takes")
+})
+
+test("should leave the text on the clipboard for an app that is slow to take it", async () => {
+  const computer = await Computer.ready()
+  await desk.copy("what was copied")
+  await desk.write("text")
+  await desk.page.evaluate(() => {
+    const busy = () => {
+      const until = Date.now() + 500
+      while (Date.now() < until);
+    }
+    document.addEventListener("paste", busy, { once: true })
+  })
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => !!(await desk.read()), "the text")
+  expect(await desk.read()).toBe("Zebra1.")
+})
+
+test("should go on without the keys after two taps, and throw away what one tap started", async () => {
+  const computer = await Computer.ready()
+  await desk.write("text")
+  await desk.tapShortcut()
+  await Bun.sleep(2 * AGAIN_MS)
+  expect(await computer.stone.shows("#pebble")).toBe(true)
+
+  await desk.tapShortcut(2)
+  await computer.hears()
+  // Longer than the second tap could take to come.
+  await Bun.sleep(2 * AGAIN_MS)
+  await desk.tapShortcut()
+  await typed()
+
+  // Part of a longer shortcut that belongs to another app.
+  await desk.holdShortcut()
+  await until(() => computer.stone.shows("#finish"), "#finish")
+  await desk.keys("down", "a")
+  await desk.keys("up", "a")
+  await until(() => computer.stone.shows("#pebble"), "#pebble")
+  await desk.letGoOfShortcut()
+  await until(async () => (await takesOf(computer)) === 1, "the one take")
+  expect(await desk.read()).toBe("Zebra1.")
+})
+
+test("should start, cancel and finish with clicks that leave the cursor where it is", async () => {
+  const computer = await Computer.ready()
+  await desk.write("text")
+  await computer.click(desk, "#pebble")
+  await computer.hears()
+  await computer.click(desk, "#cancel")
+  await until(() => computer.stone.shows("#pebble"), "#pebble")
+
+  await computer.click(desk, "#pebble")
+  await computer.hears()
+  for (const size of ["full", "minimal", "small"]) {
+    await computer.click(desk, "#size")
+    await until(async () => (await computer.state()).prefs.size === size, size)
+    await shoot(size)
+  }
+  await computer.click(desk, "#finish")
+  await typed()
+  expect(await desk.read()).toBe("Zebra1.")
+  await until(async () => (await takesOf(computer)) === 1, "the one take")
+})
+
+test("should stay where someone drags it, also after a restart", async () => {
+  const computer = await Computer.ready()
+  const from = await computer.middleOf("#pebble")
+  const to = { x: 300, y: from.y - 200 }
+  await desk.drag(from, to)
+  await until(async () => (await computer.state()).prefs.place, "its place")
+  expect(await computer.middleOf("#pebble")).toEqual(to)
+  await computer.quit()
+  await computer.open()
+  await until(() => computer.stone.shows("#pebble"), "#pebble")
+  await until(async () => (await computer.middleOf("#pebble")).x === to.x, "its place")
+  expect(await computer.middleOf("#pebble")).toEqual(to)
+  // Near an edge the words go to the side that has room.
+  await computer.click(desk, "#pebble")
+  await computer.hears()
+  await shoot("left")
+  await computer.click(desk, "#cancel")
+})
+
+test("should copy the text and say so when there is nowhere to type it", async () => {
+  const computer = await Computer.ready()
+  await (await computer.window()).close()
+  await desk.nowhere()
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await computer.stone.see("Couldn’t type it here, so it’s copied. It’s also in Sooth.")
+  await shoot("notice")
+  expect(await desk.pasted()).toBe("Zebra1.")
+})
+
+test("should record on without the server, and write the text when it is back", async () => {
+  const computer = await Computer.ready()
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await computer.server.stop()
+  await computer.stone.see("No connection. Still recording.")
+  await shoot("offline")
+  await desk.letGoOfShortcut()
+  await computer.server.start()
+  await typed()
+  computer.forgive(/net::ERR_|WebSocket/)
+})
+
+test("should not quit before the server has what someone said", async () => {
+  const computer = await Computer.ready()
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await computer.quit()
+  expect(await takesOf(computer)).toBe(1)
+  await computer.open()
+})
+
+test("should ask for the key when the browser didn’t have it, and forget everything on signing out", async () => {
+  const computer = await Computer.start()
+  const user = await computer.server.createUser()
+  const window = await computer.window()
+  await shoot("sign-in")
+  await computer.signIn(user, false)
+  await window.fill("Recovery key", "AAAA-BBBB")
+  await window.press("Unlock")
+  await window.see("That isn’t the recovery key for owner@example.com.")
+  await window.fill("Recovery key", user.recoveryKey)
+  await window.press("Unlock")
+  await window.see("Your takes will show up here")
+  await window.press("Settings")
+  await window.press("Sign out")
+  await window.see("Sign in")
+  expect((await computer.state()).account).toBeNull()
+  // Nothing to dictate with.
+  await computer.click(desk, "#pebble")
+  await Bun.sleep(300)
+  expect(await computer.stone.shows("#finish")).toBe(false)
+})
+
+test("should listen to another shortcut when someone presses it in the settings", async () => {
+  const computer = await Computer.ready()
+  const window = await computer.window()
+  await window.press("Settings")
+  await window.press("Change the shortcut")
+  await window.see("Hold the keys you want, then let go.")
+  await desk.keys("down", "Escape")
+  await desk.keys("up", "Escape")
+  await window.see("Change the shortcut")
+  await window.press("Change the shortcut")
+  // Whoever goes elsewhere has changed their mind, and can type there.
+  await desk.write("text")
+  await window.see("Change the shortcut")
+  expect((await computer.state()).prefs.shortcut.key).toBeNull()
+
+  await window.press("Change the shortcut")
+  await window.see("Hold the keys you want, then let go.")
+  await shoot("settings")
+  await desk.keys("down", ...CONTROL_F8)
+  await desk.keys("up", ...CONTROL_F8)
+  await until(async () => (await computer.state()).prefs.shortcut.key?.name === "F8", "the shortcut")
+
+  await desk.write("text")
+  await desk.holdShortcut()
+  await Bun.sleep(300)
+  expect(await computer.stone.shows("#finish")).toBe(false)
+  await desk.letGoOfShortcut()
+  await desk.keys("down", ...CONTROL_F8)
+  await computer.hears()
+  await desk.keys("up", ...CONTROL_F8)
+  await typed()
+})

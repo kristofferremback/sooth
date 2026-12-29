@@ -1,0 +1,120 @@
+import type { TidiedText } from "@sooth/protocol"
+
+// What the app's own process and its two pages tell each other.
+
+export const MODIFIERS = ["fn", "control", "option", "shift", "command"] as const
+export type Modifier = (typeof MODIFIERS)[number]
+
+/** Held to talk. Without a key it is the modifiers alone. */
+export interface Shortcut {
+  modifiers: Modifier[]
+  key: { code: number; name: string } | null
+}
+
+export interface Point {
+  x: number
+  y: number
+}
+
+export interface Rect extends Point {
+  width: number
+  height: number
+}
+
+/** What has been heard so far. */
+export interface Words {
+  settled: string
+  partial: string
+  tidied: TidiedText | null
+}
+
+export type StoneView =
+  | { kind: "rest" }
+  /** `take` tells one from the next. */
+  | { kind: "recording"; take: number; words: Words; problem: string | null }
+  | { kind: "waiting" }
+  | { kind: "done" }
+  | { kind: "notice"; text: string; action: string | null }
+
+/** How much of the words is shown while someone talks. */
+export type StoneSize = "minimal" | "small" | "full"
+
+export interface StoneState {
+  view: StoneView
+  size: StoneSize
+  /** Where the page may draw, from the middle of the window, which is where the stone rests. */
+  free: Rect
+}
+
+export interface StoneBridge {
+  onState(listener: (state: StoneState) => void): void
+  /** Records for this take, or no longer. */
+  onMicrophone(listener: (take: number | null) => void): void
+  press(what: "start" | "finish" | "cancel" | "size" | "act" | "closeNotice"): void
+  /** The pointer has the stone, by the point on the screen where it was pressed. */
+  dragStart(from: Point): void
+  dragMove(): void
+  dragEnd(): void
+  /** 16 kHz mono s16le. */
+  audio(take: number, pcm: ArrayBuffer): void
+  /** No more audio comes. With an error's name when nobody asked for that. */
+  audioEnded(take: number, error: string | null): void
+  silenced(take: number, silenced: boolean): void
+  /** What can be clicked, from the top left corner of the window. */
+  touchable(shapes: Rect[]): void
+  /** Whether the pointer is on any of it, for systems that ask. */
+  hover(over: boolean): void
+  /** Whether someone is reading the notice. */
+  keepNotice(keep: boolean): void
+}
+
+export interface Prefs {
+  shortcut: Shortcut
+  size: StoneSize
+  /** Or only during a take. */
+  alwaysShown: boolean
+  /** On which display the stone is, and where on it, both ways from 0 to 1. Null until someone has moved it. */
+  place: { display: number; x: number; y: number } | null
+}
+
+export interface SignedIn {
+  userId: string
+  email: string
+  /** Null when the browser that let this computer in didn't have it. */
+  recoveryKey: string | null
+}
+
+export interface DesktopState {
+  platform: "mac" | "linux"
+  version: string
+  server: string
+  account: SignedIn | null
+  /** Someone is letting this computer in. */
+  linking: { url: string; code: string } | null
+  /** Why that didn't work. */
+  linkProblem: string | null
+  allowed: { microphone: boolean; typing: boolean }
+  prefs: Prefs
+  openAtLogin: boolean
+  /** The next keys that are held together become the shortcut. */
+  capturing: boolean
+}
+
+export interface WindowBridge {
+  state(): Promise<DesktopState>
+  onState(listener: (state: DesktopState) => void): void
+  signIn(): void
+  /** The page in the browser, for someone who has closed it. */
+  openLink(): void
+  cancelSignIn(): void
+  signOut(): Promise<void>
+  /** The server doesn't know this computer any more. */
+  lost(): void
+  /** False when it isn't this account's key. */
+  addKey(recoveryKey: string): Promise<boolean>
+  allow(what: "microphone" | "typing"): void
+  capture(on: boolean): void
+  setPrefs(patch: Pick<Prefs, "alwaysShown">): void
+  setOpenAtLogin(on: boolean): void
+  openWeb(path: string): void
+}

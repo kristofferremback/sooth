@@ -1,0 +1,29 @@
+{
+  "name": "@sooth/desktop",
+  "productName": "Sooth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "start": "bun build.ts && electron dist",
+    "package": "bun package.ts"
+  },
+  "dependencies": {
+    "@sooth/client": "workspace:*",
+    "@sooth/crypto": "workspace:*",
+    "@sooth/protocol": "workspace:*",
+    "@sooth/web": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@electron/packager": "^20.3.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.8.2",
+    "playwright-core": "^1.65.0"
+  }
+}

@@ -1,0 +1,233 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  height: 100%;
+  overflow: hidden;
+  background: none;
+  user-select: none;
+}
+
+/* Everything is placed from the middle of the window, which is where the stone rests. */
+body {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font: 15px/1.4 Commissioner, system-ui, sans-serif;
+  color: var(--ink);
+  cursor: default;
+}
+
+body > * {
+  position: absolute;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--on-stone);
+  font: inherit;
+  cursor: inherit;
+}
+
+#stone {
+  pointer-events: none;
+}
+
+#pebble {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+#buttons {
+  display: flex;
+  width: 123px;
+  height: 40px;
+}
+
+#buttons button {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+#buttons svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#buttons button:active svg {
+  opacity: 0.6;
+}
+
+#card {
+  overflow: hidden;
+  background: var(--lifted);
+  box-shadow: 0 0 0 1.5px var(--edge);
+}
+
+#card > * {
+  position: absolute;
+  left: 18px;
+}
+
+/* The words are on the side of the card that is away from the stone. */
+.left #card > * {
+  left: auto;
+  right: 18px;
+}
+
+#line {
+  bottom: 0;
+  height: 40px;
+  overflow: hidden;
+  font-size: 15.5px;
+  font-weight: 300;
+  font-style: oblique 12deg;
+  line-height: 40px;
+  white-space: pre;
+  mask-image: linear-gradient(
+    to right,
+    rgb(0 0 0 / calc(1 - var(--faded, 0))),
+    #000 36px,
+    #000 calc(100% - 36px),
+    rgb(0 0 0 / 0.6)
+  );
+}
+
+#line.empty {
+  mask: none;
+}
+
+.hint {
+  color: var(--quiet);
+}
+
+#line:not(.empty) .hint,
+.troubled .hint {
+  display: none;
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.track span {
+  position: absolute;
+  color: var(--quiet);
+  transition:
+    color 0.4s linear,
+    opacity 0.4s linear;
+  animation: appear 0.38s cubic-bezier(0.3, 0, 0.2, 1) backwards;
+}
+
+.track .settled {
+  color: var(--ink);
+}
+
+/* They are in the text above the line now. */
+.full .track .tidied {
+  opacity: 0;
+}
+
+#problem {
+  color: var(--quiet);
+}
+
+#card #written {
+  inset: 0 0 auto;
+  overflow: hidden;
+}
+
+#pane {
+  overflow-y: auto;
+  scrollbar-width: none;
+  font-size: 15.5px;
+  mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 10px), transparent);
+}
+
+.lines {
+  padding: 18px 18px 10px;
+}
+
+.lines p {
+  position: relative;
+  margin-top: 3px;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.lines p:first-child {
+  margin-top: 0;
+}
+
+.lines .apart {
+  margin-top: 10px;
+}
+
+.lines p:not([data-marker=""]) {
+  padding-left: 24px;
+}
+
+.lines p::before {
+  content: attr(data-marker);
+  position: absolute;
+  left: 0;
+  color: var(--quiet);
+}
+
+.new {
+  animation: appear 0.32s linear;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+#notice {
+  width: max-content;
+  max-width: 340px;
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: var(--lifted);
+  box-shadow: 0 0 0 1.5px var(--edge);
+  text-wrap: balance;
+  animation: appear 0.24s linear;
+}
+
+#notice:empty {
+  display: none;
+}
+
+#notice button {
+  display: block;
+  height: 36px;
+  margin-top: 12px;
+  padding: 0 18px;
+  border-radius: 18px;
+  background: var(--stone);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

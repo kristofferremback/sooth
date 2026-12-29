@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>Sooth</title>
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/commissioner-ca7b40f1.woff2" />
+    <link rel="stylesheet" href="../../../web/src/tokens.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="card" hidden>
+      <div id="written"><div id="pane"></div></div>
+      <p id="problem"></p>
+      <div id="line"><span class="hint">Listening</span></div>
+    </div>
+    <canvas id="stone"></canvas>
+    <button id="pebble" aria-label="Dictate"></button>
+    <div id="buttons">
+      <button id="cancel" aria-label="Throw away">
+        <svg viewBox="0 0 24 24"><path d="M7 7L17 17M17 7L7 17" /></svg>
+      </button>
+      <button id="size"></button>
+      <button id="finish" aria-label="Finish">
+        <svg viewBox="0 0 24 24"><path d="M5 12.5L10 17.5L19.5 7" /></svg>
+      </button>
+    </div>
+    <div id="notice" role="status"></div>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>
