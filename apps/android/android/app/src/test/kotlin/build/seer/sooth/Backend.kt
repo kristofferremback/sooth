@@ -24,6 +24,9 @@ class Backend : Closeable {
     data class Status(val sessions: Int, val texts: Int)
 
     @Serializable
+    data class Diagnostic(val app: String, val phone: String, val kind: String, val detail: String)
+
+    @Serializable
     private data class Paired(val token: String)
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -43,6 +46,8 @@ class Backend : Closeable {
     }
 
     fun recordings(): List<Recording> = json.decodeFromString(tell("recordings"))
+
+    fun diagnostics(): List<Diagnostic> = json.decodeFromString(tell("diagnostics"))
 
     fun status(): Status = json.decodeFromString(tell("status"))
 

@@ -299,3 +299,17 @@ test("should add security headers to every response and leave pages to the web h
   expect(await (await server.request("GET", "/history", null)).text()).toBe("<p>hi")
   expect((await server.request("GET", "/api/nope", null)).status).toBe(404)
 })
+
+test("should log what a signed-in device reports about itself, and nothing from anyone else", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const event = { at: 1_000, kind: "crash", detail: "java.lang.IllegalStateException\n  at Bubble.show" }
+  const report = { app: "abc123", phone: "A phone", events: [event] }
+  expect((await server.request("POST", "/api/diagnostics", user.token, report)).status).toBe(204)
+  expect((await server.request("POST", "/api/diagnostics", null, report)).status).toBe(401)
+  const tooLong = { ...report, events: [{ ...event, detail: "x".repeat(6_001) }] }
+  expect((await server.request("POST", "/api/diagnostics", user.token, tooLong)).status).toBe(400)
+  expect(server.logs.filter(({ event }) => event === "device_diagnostic").map(({ fields }) => fields)).toEqual([
+    expect.objectContaining({ app: "abc123", phone: "A phone", ...event, at: "1970-01-01T00:00:01.000Z" }),
+  ])
+})

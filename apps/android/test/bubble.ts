@@ -431,3 +431,19 @@ test("should have neither words nor the token in the phone's logs", async () => 
   expect(logs).not.toMatch(/zebra|hunter2/i)
   expect(logs).not.toContain(backend.user.token)
 })
+
+// Last, as a crash leaves the service without its rights.
+test("should tell the server of a crash, without what the error says", async () => {
+  await phone.tell("crash")
+  const reports = () =>
+    backend.server.logs.filter(({ event }) => event === "device_diagnostic").map(({ fields }) => fields!)
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline; await Bun.sleep(100)) {
+    if (reports().some(({ kind }) => kind === "crash") && reports().some(({ kind }) => kind === "exit")) break
+  }
+  const crash = reports().find(({ kind }) => kind === "crash")
+  expect(crash?.detail).toStartWith("java.lang.IllegalStateException\n  at build.seer.sooth.TestReceiver")
+  expect(JSON.stringify(reports())).not.toContain("swordfish")
+  await phone.switchBubble(false)
+  await phone.switchBubble(true)
+  await phone.until(({ stuck, state }) => !stuck && state === "Rest", "the bubble again")
+})

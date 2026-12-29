@@ -23,6 +23,7 @@ const actions: Record<string, () => unknown> = {
   revoke: () => backend.revoke(),
   pair: async () => ({ token: await server.pairDevice(user.cookie) }),
   recordings: () => backend.recordings(),
+  diagnostics: () => server.logs.filter(({ event }) => event === "device_diagnostic").map(({ fields }) => fields),
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
 }
 

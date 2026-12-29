@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite"
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
-import { deviceStartSchema, settingsPatchSchema, wordsChangeSchema, type Me } from "@sooth/protocol"
+import { deviceStartSchema, diagnosticsSchema, settingsPatchSchema, wordsChangeSchema, type Me } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
 import {
@@ -14,6 +14,7 @@ import {
 } from "./devices"
 import { HttpError, notFound, readBody } from "./http"
 import { createInvite, deleteInvite, listInvites } from "./invites"
+import type { Log } from "./log"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
 import { patchSettings, setPublicKey, updateWords, type User } from "./users"
@@ -43,8 +44,9 @@ export function createApiRoutes(deps: {
   auth: Auth
   recordings: Recordings
   timing: Timing
+  log: Log
 }): Routes {
-  const { baseUrl, db, auth, recordings, timing } = deps
+  const { baseUrl, db, auth, recordings, timing, log } = deps
 
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
@@ -107,6 +109,15 @@ export function createApiRoutes(deps: {
     "/api/devices/:id": {
       DELETE: signedIn((req, { user }) => {
         if (!revokeDevice(db, user.id, param(req, "id"))) throw notFound("Device")
+        return noContent()
+      }),
+    },
+    "/api/diagnostics": {
+      POST: signedIn(async (req, { deviceId }) => {
+        const { app, phone, events } = await readBody(req, diagnosticsSchema)
+        for (const { at, kind, detail } of events) {
+          log("device_diagnostic", { deviceId, app, phone, at: new Date(at).toISOString(), kind, detail })
+        }
         return noContent()
       }),
     },

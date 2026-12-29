@@ -4,12 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
 import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.RecentText
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
+
+private const val SECRET = "swordfish"
 
 /** Lets the device tests sign in and look inside. `am broadcast` prints the answer. */
 class TestReceiver : BroadcastReceiver() {
@@ -24,6 +28,8 @@ class TestReceiver : BroadcastReceiver() {
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
             }
             "tree" -> return tree(sooth.bubble)
+            // After the answer, or `am broadcast` would wait for it.
+            "crash" -> Handler(Looper.getMainLooper()).postDelayed({ error("Said $SECRET") }, 500)
             "size" -> sooth.settings.size = Size.valueOf(intent.getStringExtra("size").orEmpty())
             "spot" -> {
                 val spot = Spot(intent.getBooleanExtra("right", true), intent.getFloatExtra("height", 0.45f))

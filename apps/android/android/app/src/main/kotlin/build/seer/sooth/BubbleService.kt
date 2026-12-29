@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
@@ -33,9 +34,15 @@ class BubbleService : AccessibilityService() {
         sooth.bubble = this
         sooth.addListener(settingsListener)
         findKeyboard()
+        sooth.diagnostics.note("service_on", "")
     }
 
     override fun onDestroy() {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        val switchedOff = enabled?.contains(packageName) != true
+        // Only the name of the state, which may have words.
+        val state = dictation?.bubble?.state?.javaClass?.simpleName
+        sooth.diagnostics.note("service_off", "switched off: $switchedOff, bubble: $state")
         search?.cancel()
         sooth.removeListener(settingsListener)
         if (sooth.bubble === this) sooth.bubble = null

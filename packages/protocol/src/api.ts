@@ -56,6 +56,15 @@ export interface DeviceRequest {
   kind: DeviceKind
 }
 
+/** What went wrong on a device: kinds of errors and places in the code, never words. The server only logs it. */
+export const diagnosticsSchema = z.object({
+  app: z.string().max(100),
+  phone: z.string().max(300),
+  events: z
+    .array(z.object({ at: z.int().min(0).max(8.64e15), kind: z.string().max(40), detail: z.string().max(6_000) }))
+    .max(20),
+})
+
 export interface Invite {
   token: string
   url: string

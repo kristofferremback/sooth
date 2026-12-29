@@ -9,6 +9,7 @@ import build.seer.sooth.take.Credentials
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.Sealer
 import build.seer.sooth.take.TakeList
+import build.seer.sooth.take.keepFailure
 import build.seer.sooth.take.logFailure
 import java.io.File
 import java.security.KeyStore
@@ -35,8 +36,10 @@ class Sooth(private val context: Context) {
     val credentials = Credentials(File(context.filesDir, "account"), sealer)
     val recent = RecentTexts(File(context.filesDir, "recent"), sealer, ::changed)
     val settings = Settings(context, ::changed)
+    private val http = OkHttpClient()
+    val diagnostics = Diagnostics.of(context, http, credentials, scope)
     val takes = TakeList(
-        File(context.filesDir, "takes"), sealer, OkHttpClient(), BuildConfig.SERVER, credentials, recent, scope,
+        File(context.filesDir, "takes"), sealer, http, BuildConfig.SERVER, credentials, recent, scope,
         onChange = ::changed,
     ) { notifyReady(context, it) }
 
@@ -60,12 +63,15 @@ class Sooth(private val context: Context) {
         }
 
     fun start() {
+        diagnostics.start(context)
+        keepFailure = { diagnostics.note("failure", it) }
         createNotificationChannels(context)
         takes.load()
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     scope.launch { takes.networkIsBack() }
+                    diagnostics.send()
                 }
             },
         )
@@ -76,6 +82,7 @@ class Sooth(private val context: Context) {
         credentials.signIn(email, token)
         pendingSignIn = null
         takes.retryHeld()
+        diagnostics.send()
         changed()
     }
 

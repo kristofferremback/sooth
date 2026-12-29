@@ -1,4 +1,7 @@
-/** Fields are lengths, ids, codes and durations. Never put transcript, context, tokens or provider messages in them. */
+/**
+ * Fields are lengths, ids, codes and durations. Never put transcript, context, tokens or provider messages in them. What
+ * a device reports about itself keeps to the same.
+ */
 export type LogFields = Record<string, string | number | boolean | null | undefined>
 export type Log = (event: string, fields?: LogFields) => void
 
