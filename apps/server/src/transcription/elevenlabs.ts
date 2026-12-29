@@ -44,9 +44,8 @@ export const elevenlabs: Provider = {
       vad_silence_threshold_secs: String(PAUSE_SECS),
       include_timestamps: "true",
     })
-    for (const term of selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: 1000 })) {
-      params.append("keyterms", term)
-    }
+    const keyterms = selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: 1000 })
+    for (const term of keyterms) params.append("keyterms", term)
     const audioChunk = (audio: Uint8Array, commit: boolean) =>
       JSON.stringify({
         message_type: "input_audio_chunk",
@@ -62,6 +61,8 @@ export const elevenlabs: Provider = {
       url: `${url}?${params}`,
       headers: { "xi-api-key": apiKey },
       flushMessages: Array.from({ length: EMPTY_COMMITS_AT_STREAM_END + 1 }, () => commitSilence),
+      flushMs: (EMPTY_COMMITS_AT_STREAM_END + 1) * COMMITTABLE_SILENCE_MS,
+      usdPerHour: keyterms.length ? 0.27 : 0.22,
       encodeAudio(audio) {
         heardMs += audio.length / BYTES_PER_MS
         emptyCommits = 0

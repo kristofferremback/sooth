@@ -2,6 +2,7 @@ import type { TranscriptionModel } from "@sooth/protocol"
 import type { ProviderKeys } from "../config"
 import type { Log } from "../log"
 import type { Timing } from "../timing"
+import type { Meter } from "../usage"
 import { assemblyai } from "./assemblyai"
 import { deepgram } from "./deepgram"
 import { elevenlabs } from "./elevenlabs"
@@ -18,6 +19,8 @@ const ROUTES: Record<TranscriptionModel, { provider: ProviderName; model: string
   "soniox/stt-rt-v6": { provider: "soniox", model: "stt-rt-v6" },
 }
 
+const HOUR_MS = 60 * 60 * 1000
+
 /** A model that is ready to use, with its key and terms filled in. */
 export interface Upstream {
   maxSpeed: number
@@ -25,7 +28,7 @@ export interface Upstream {
 }
 export type ProviderOverrides = Partial<Record<ProviderName, Partial<Pick<Provider, "url" | "maxSpeed">>>>
 /** Null when the server has no key for the model's provider. */
-export type FindUpstream = (model: TranscriptionModel, terms: readonly string[]) => Upstream | null
+export type FindUpstream = (model: TranscriptionModel, terms: readonly string[], meter: Meter) => Upstream | null
 
 export function createTranscription(
   keys: ProviderKeys,
@@ -33,14 +36,16 @@ export function createTranscription(
   timing: Timing,
   log: Log,
 ): FindUpstream {
-  return (transcriptionModel, terms) => {
+  return (transcriptionModel, terms, meter) => {
     const { provider: name, model } = ROUTES[transcriptionModel]
     const apiKey = keys[name]
     if (!apiKey) return null
     const { url, maxSpeed, protocol } = { ...PROVIDERS[name], ...overrides[name] }
+    const used = (audioMs: number, usdPerHour: number) =>
+      meter({ kind: "speech", model: transcriptionModel, audioMs, costUsd: (audioMs / HOUR_MS) * usdPerHour })
     return {
       maxSpeed,
-      connect: (events) => new RealtimeSession(name, protocol({ url, apiKey, model, terms }), events, timing, log),
+      connect: (events) => new RealtimeSession(name, protocol({ url, apiKey, model, terms }), events, used, timing, log),
     }
   }
 }

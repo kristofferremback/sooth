@@ -25,6 +25,10 @@ export interface RealtimeProtocol {
   readonly headers: Record<string, string>
   readonly openingMessage?: string
   readonly flushMessages: readonly string[]
+  /** How much audio is in `flushMessages`. */
+  readonly flushMs?: number
+  /** The list price per hour of audio with these terms, as of December 2026. */
+  readonly usdPerHour: number
   encodeAudio(audio: Uint8Array): string | Uint8Array
   handleMessage(message: unknown, events: ProtocolEvents): void
 }
@@ -87,6 +91,8 @@ export class RealtimeSession {
     private readonly name: string,
     private readonly protocol: RealtimeProtocol,
     private readonly events: SessionEvents,
+    /** Called once, when it is over. */
+    private readonly used: (audioMs: number, usdPerHour: number) => void,
     private readonly timing: Pick<Timing, "openTimeoutMs" | "flushWaitMs">,
     private readonly log: Log,
   ) {
@@ -121,11 +127,14 @@ export class RealtimeSession {
   flush(): void {
     this.flushing = true
     for (const message of this.protocol.flushMessages) this.ws.send(message)
+    this.audioMs += this.protocol.flushMs ?? 0
     this.flushTimer = setTimeout(() => this.fail("flush_timeout"), this.timing.flushWaitMs + this.catchUpMs())
   }
 
   close(): void {
+    if (this.over) return
     this.over = true
+    if (this.audioMs) this.used(this.audioMs, this.protocol.usdPerHour)
     clearTimeout(this.openTimer)
     clearTimeout(this.flushTimer)
     this.ws.close()

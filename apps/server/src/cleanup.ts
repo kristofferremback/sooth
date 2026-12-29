@@ -2,6 +2,7 @@ import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedTex
 import { cleanupPrompt, INSTRUCTIONS_REMINDER } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
+import type { Meter } from "./usage"
 
 const WINDOW_CHARS = 1_200
 /** A window waits this long for a sentence to end, because half a sentence can't be cleaned well. */
@@ -9,10 +10,12 @@ const MAX_WINDOW_CHARS = 2_400
 const PREVIOUS_TAIL_CHARS = 300
 const MAX_TOKENS = 4_096
 const TEMPERATURE = 0.2
+const REQUEST_MAX_MS = 60_000
 
 export interface CleanupService {
   url: string
   apiKey: string
+  meter: Meter
   log: Log
 }
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -35,7 +38,7 @@ export interface CleanupOptions {
 
 /** Cleans one piece of transcript with one request. Null when that failed, for whatever reason. */
 export async function cleanTranscript(
-  { url, apiKey, log }: CleanupService,
+  service: CleanupService,
   input: CleanupInput,
   { model, level, instructions, temperature = TEMPERATURE }: CleanupOptions,
   timeoutMs: number,
@@ -45,40 +48,29 @@ export async function cleanTranscript(
   const timeout = AbortSignal.timeout(timeoutMs)
   const report = (outcome: string, fields = {}) => {
     const ms = Math.round(performance.now() - startedAt)
-    log("cleanup_attempt", { outcome, model, level, ms, inputLength: input.transcript.length, ...fields })
+    service.log("cleanup_attempt", { outcome, model, level, ms, inputLength: input.transcript.length, ...fields })
   }
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: cleanupPrompt(level, instructions) },
-          { role: "user", content: userMessage(input) + (instructions && INSTRUCTIONS_REMINDER) },
-        ],
-        max_tokens: MAX_TOKENS,
-        temperature,
-        reasoning: { effort: "none" },
-        provider: { data_collection: "deny" },
-      }),
-      signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout,
-    })
-    if (!res.ok) {
-      report("http_error", { status: res.status })
+    const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout
+    signal.throwIfAborted()
+    const messages = [
+      { role: "system", content: cleanupPrompt(level, instructions) },
+      { role: "user", content: userMessage(input) + (instructions && INSTRUCTIONS_REMINDER) },
+    ]
+    const stopped = Promise.withResolvers<never>()
+    signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
+    const answer = await Promise.race([requestCompletion(service, model, messages, temperature), stopped.promise])
+    if ("status" in answer) {
+      report("http_error", answer)
       return null
     }
-    const body = (await res.json()) as {
-      choices?: { finish_reason?: string; message?: { content?: string | null } }[]
-      usage?: { prompt_tokens?: number; completion_tokens?: number }
-    }
-    const choice = body.choices?.[0]
+    const choice = answer.choices?.[0]
     const text = choice?.message?.content?.trim() ?? ""
     const complete = choice?.finish_reason === "stop"
     report(!complete ? "incomplete" : text ? "cleaned" : "empty", {
       outputLength: text.length,
-      promptTokens: body.usage?.prompt_tokens,
-      completionTokens: body.usage?.completion_tokens,
+      promptTokens: answer.usage?.prompt_tokens,
+      completionTokens: answer.usage?.completion_tokens,
     })
     return complete && text ? text : null
   } catch (error) {
@@ -87,6 +79,42 @@ export async function cleanTranscript(
     else report("request_failed", describeError(error))
     return null
   }
+}
+
+interface Completion {
+  choices?: { finish_reason?: string; message?: { content?: string | null } }[]
+  /** `cost` is in US dollars. */
+  usage?: { prompt_tokens: number; completion_tokens: number; cost: number }
+}
+
+/** Goes on when nobody waits any more: OpenRouter finishes and bills a request that was aborted, so it has to count. */
+async function requestCompletion(
+  { url, apiKey, meter }: CleanupService,
+  model: CleanupModel,
+  messages: { role: string; content: string }[],
+  temperature: number,
+): Promise<Completion | { status: number }> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: MAX_TOKENS,
+      temperature,
+      reasoning: { effort: "none" },
+      provider: { data_collection: "deny" },
+    }),
+    signal: AbortSignal.timeout(REQUEST_MAX_MS),
+  })
+  if (!res.ok) return { status: res.status }
+  const completion = (await res.json()) as Completion
+  const { usage } = completion
+  if (usage) {
+    const { prompt_tokens: inputTokens, completion_tokens: outputTokens, cost: costUsd } = usage
+    meter({ kind: "tidyUp", model, inputTokens, outputTokens, costUsd })
+  }
+  return completion
 }
 
 function userMessage({ transcript, previous, words, context }: CleanupInput): string {

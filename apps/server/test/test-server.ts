@@ -157,7 +157,7 @@ export class FakeOpenRouter {
 }
 
 export function completion(content: string, finishReason = "stop"): Response {
-  const usage = { prompt_tokens: 10, completion_tokens: 5 }
+  const usage = { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 }
   return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }], usage })
 }
 

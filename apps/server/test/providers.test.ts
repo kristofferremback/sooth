@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import type { ServerWebSocket } from "bun"
 import type { TranscriptionModel } from "@sooth/protocol"
 import { DEFAULT_TIMING, type Timing } from "../src/timing"
+import type { Use } from "../src/usage"
 import { createTranscription, PROVIDERS, type ProviderName } from "../src/transcription"
 
 /** A provider that records what it gets and says what the test tells it to. */
@@ -55,9 +56,10 @@ async function connect(
   providers.push(provider)
   const events: unknown[] = []
   const logs: unknown[] = []
+  const used: Use[] = []
   const overrides = { [name]: { url: provider.endpoint } }
   const find = createTranscription({ [name]: "key" }, overrides, { ...DEFAULT_TIMING, ...timing }, (...entry) => logs.push(entry))
-  const session = find(model, terms)!.connect({
+  const session = find(model, terms, (use) => used.push(use))!.connect({
     opened: () => events.push("opened"),
     partial: (text) => events.push(["partial", text]),
     final: (text, endMs) => events.push(["final", text, endMs]),
@@ -65,7 +67,7 @@ async function connect(
     ended: () => events.push("ended"),
   })
   await until(() => events.length > 0)
-  return { provider, session, events, logs }
+  return { provider, session, events, logs, used }
 }
 
 const AUDIO = new Uint8Array(3200).fill(7)

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { createRecoveryKey } from "@sooth/crypto"
 import type { DeviceStart, Me, RecordingPage } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
-import { completion, newTakeId, OWNER, said, speak, TestServer } from "../../server/test/harness"
+import { completion, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
 import { buildDist, readWeb, serveWeb, type WebFiles } from "../build"
 
 const WAIT_MS = 5_000
@@ -605,3 +605,37 @@ test("should cache hashed files for good, never the page, and answer unknown pat
   await visitor.heading("There’s nothing here")
   await visitor.finish(/status of 404.* \/nowhere$/)
 })
+
+test("should show an owner what everyone used, and anyone else their own", async () => {
+  const server = startServer()
+  const owner = await Visitor.open(server)
+  await owner.setUp()
+  await (await owner.dictation())(1)
+  const email = "friend@example.com"
+  await server.request("POST", "/api/invites", await owner.cookie(), { email })
+  server.google.account = email
+  const friend = await Visitor.open(server)
+  await friend.setUp()
+  const dictate = await friend.dictation()
+  await dictate(...range(1, 600))
+  await dictate(...range(601, 1200))
+
+  const people = ({ page }: Visitor) => page.locator("section h2").allInnerTexts()
+  await owner.page.getByRole("link", { name: "Settings" }).click()
+  await owner.page.getByRole("link", { name: "See usage" }).click()
+  await owner.see(/^2 takes, 2 minutes, \$0.0\d$/)
+  await owner.see("1 take, 1 second, under $0.01")
+  await owner.see("Tidy-up, 15 tokens")
+  await owner.see(/^\$0.0\d in all.$/)
+  expect(await people(owner)).toEqual([email, OWNER])
+  await owner.page.getByRole("link", { name: "Earlier" }).click()
+  await owner.see("Nothing was used this month.")
+  await owner.page.getByRole("link", { name: "Later" }).click()
+  await owner.see("2 takes, 2 minutes")
+  await owner.finish()
+
+  await friend.page.goto("/usage")
+  await friend.see("2 takes, 2 minutes")
+  expect(await people(friend)).toEqual([email])
+  await friend.finish()
+}, 20_000)

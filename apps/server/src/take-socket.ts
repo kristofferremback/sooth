@@ -16,6 +16,7 @@ import type { Recordings } from "./recordings"
 import { Take, type TakeClient } from "./take"
 import type { Timing } from "./timing"
 import type { FindUpstream } from "./transcription"
+import type { Usage } from "./usage"
 import { findUser } from "./users"
 
 const MAX_LIVE_TAKES = 3
@@ -32,7 +33,8 @@ export interface TakeSocketDeps {
   db: Database
   recordings: Recordings
   findUpstream: FindUpstream
-  cleanupService: CleanupService
+  cleanupService: Omit<CleanupService, "meter">
+  usage: Usage
   timing: Timing
   log: Log
 }
@@ -117,7 +119,7 @@ export class TakeSockets {
   }
 
   private create(ws: Socket, message: StartMessage, onGone: () => void): Take | null {
-    const { db, recordings, findUpstream, cleanupService, timing, log } = this.deps
+    const { db, recordings, findUpstream, cleanupService, usage, timing, log } = this.deps
     const user = findUser(db, ws.data.userId)!
     const settings = { ...user.settings, ...message.overrides }
     if (message.save && !user.publicKey) {
@@ -125,7 +127,8 @@ export class TakeSockets {
       return null
     }
     const { context } = message
-    const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms])
+    const meter = usage.meter(user.id, message.takeId)
+    const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms], meter)
     if (!upstream) {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
@@ -136,7 +139,7 @@ export class TakeSockets {
       { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
       {
         upstream,
-        cleanup: new TakeCleanup(cleanupService, cleanupOptions, { words, context }, timing),
+        cleanup: new TakeCleanup({ ...cleanupService, meter }, cleanupOptions, { words, context }, timing),
         save: (finished) => recordings.save(finished),
         discard: (userId, id) => recordings.remove(userId, id),
         onGone,

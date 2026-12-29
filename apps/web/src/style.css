@@ -787,6 +787,27 @@ p + .add {
   margin-right: 0;
 }
 
+.usage {
+  max-width: 34em;
+  margin-top: 36px;
+}
+
+.usage h2 {
+  margin: 0;
+}
+
+.usage .cost {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage ~ p {
+  margin-top: 36px;
+}
+
+.usage ~ .tools {
+  margin-top: 12px;
+}
+
 .instructions {
   display: grid;
   gap: 12px;

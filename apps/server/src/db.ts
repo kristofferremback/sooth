@@ -58,6 +58,21 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX recordings_by_time ON recordings(user_id, created_at DESC, id DESC);
   `,
+  `
+  CREATE TABLE usage (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    take_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    audio_ms INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL
+  ) STRICT;
+  CREATE INDEX usage_by_time ON usage(created_at);
+  `,
 ]
 
 export function openDatabase(dataDir: string): Database {

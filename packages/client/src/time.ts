@@ -27,11 +27,25 @@ export function when(ms: number): string {
   return ago === 0 || ago === 1 ? `${day(ms).toLowerCase()} at ${clock(ms)}` : `on ${day(ms)}`
 }
 
-const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
+/** The calendar month here, as `2026-12`. */
+export function monthOf(ms: number): string {
+  const at = new Date(ms)
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`
+}
+/** From its first moment until just before the next one's. */
+export function monthPeriod(month: string): { from: number; to: number } {
+  const [year, number] = month.split("-").map(Number) as [number, number]
+  return { from: new Date(year, number - 1).getTime(), to: new Date(year, number).getTime() }
+}
+export const monthName = format({ month: "long", year: "numeric" })
+
+export const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
 
 export function duration(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000))
   if (seconds < 60) return count(seconds, "second")
   const minutes = Math.round(seconds / 60)
-  return minutes < 60 ? count(minutes, "minute") : "1 hour"
+  if (minutes < 60) return count(minutes, "minute")
+  const rest = minutes % 60
+  return count(Math.floor(minutes / 60), "hour") + (rest ? ` ${count(rest, "minute")}` : "")
 }

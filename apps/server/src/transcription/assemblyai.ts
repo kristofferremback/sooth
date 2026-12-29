@@ -18,6 +18,7 @@ export const assemblyai: Provider = {
       url: `${url}?${params}`,
       headers: { Authorization: apiKey },
       flushMessages: [JSON.stringify({ type: "Terminate" })],
+      usdPerHour: 0.3,
       encodeAudio: (audio) => audio,
       handleMessage(raw, events) {
         const message = raw as {

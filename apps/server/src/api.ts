@@ -24,6 +24,7 @@ import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Log } from "./log"
 import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
+import type { Usage } from "./usage"
 import { patchSettings, setPublicKey, updateWords, type User } from "./users"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
@@ -42,18 +43,28 @@ const pageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 
+const periodQuery = z.object({ from: z.coerce.number().int().min(0), to: z.coerce.number().int().min(0) })
+
 const noContent = () => new Response(null, { status: 204 })
 const param = (req: BunRequest, name: string) => (req.params as Record<string, string>)[name]!
+
+function readQuery<T>(req: Request, schema: z.ZodType<T>): T {
+  const query = schema.safeParse(Object.fromEntries(new URL(req.url).searchParams))
+  if (query.success) return query.data
+  const names = [...new Set(query.error.issues.map(({ path }) => path.join(".")))]
+  throw new HttpError(400, "bad_request", `Invalid ${names.join(" and ")}`)
+}
 
 export function createApiRoutes(deps: {
   baseUrl: string
   db: Database
   auth: Auth
   recordings: Recordings
+  usage: Usage
   timing: Timing
   log: Log
 }): Routes {
-  const { baseUrl, db, auth, recordings, timing, log } = deps
+  const { baseUrl, db, auth, recordings, usage, timing, log } = deps
 
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
@@ -164,11 +175,15 @@ export function createApiRoutes(deps: {
         return noContent()
       }),
     },
+    "/api/usage": {
+      GET: signedIn((req, { user }) => {
+        const { from, to } = readQuery(req, periodQuery)
+        return Response.json(usage.between(from, to, auth.isOwner(user) ? null : user.id))
+      }),
+    },
     "/api/recordings": {
       GET: signedIn((req, { user }) => {
-        const query = pageQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams))
-        if (!query.success) throw new HttpError(400, "bad_request", "Invalid before or limit")
-        const { before, limit } = query.data
+        const { before, limit } = readQuery(req, pageQuery)
         const dot = before?.indexOf(".") ?? 0
         const cursor = before ? { createdAt: Number(before.slice(0, dot)), id: before.slice(dot + 1) } : null
         return Response.json(recordings.list(user.id, cursor, limit))

@@ -16,13 +16,13 @@ export const deepgram: Provider = {
       language: "multi",
     })
     // The limit is 500 tokens in total, which 1000 characters stay under.
-    for (const term of selectTerms(terms, { maxTerms: 100, maxLength: 1000, maxTotal: 1000 })) {
-      params.append("keyterm", term)
-    }
+    const keyterms = selectTerms(terms, { maxTerms: 100, maxLength: 1000, maxTotal: 1000 })
+    for (const term of keyterms) params.append("keyterm", term)
     return {
       url: `${url}?${params}`,
       headers: { Authorization: `Token ${apiKey}` },
       flushMessages: [JSON.stringify({ type: "CloseStream" })],
+      usdPerHour: keyterms.length ? 0.426 : 0.348,
       encodeAudio: (audio) => audio,
       handleMessage(raw, events) {
         const message = raw as {

@@ -8,6 +8,7 @@ import type {
   Invite,
   Me,
   NewPayload,
+  PersonUsage,
   RecordingPage,
   RecordingSummary,
   Settings,
@@ -67,6 +68,10 @@ export class Api {
   invites = () => this.json<Invite[]>("GET", "/api/invites")
   createInvite = (email: string) => this.json<Invite>("POST", "/api/invites", { email })
   deleteInvite = (token: string) => this.request("DELETE", `/api/invites/${encodeURIComponent(token)}`)
+
+  /** An owner gets everyone's, anyone else their own. */
+  usage = (from: number, to: number) =>
+    this.json<PersonUsage[]>("GET", `/api/usage?${new URLSearchParams({ from: `${from}`, to: `${to}` })}`)
 
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
   deleteRecording = (id: string) => this.remove(`/api/recordings/${encodeURIComponent(id)}`)

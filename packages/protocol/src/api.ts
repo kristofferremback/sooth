@@ -81,6 +81,23 @@ export interface Invite {
   expiresAt: number
 }
 
+/** What was asked of one model in a period. */
+export interface UsageLine {
+  kind: "speech" | "tidyUp"
+  model: TranscriptionModel | CleanupModel
+  takes: number
+  /** Of audio for speech, and otherwise 0. */
+  audioMs: number
+  /** For the tidy-up, and otherwise 0. */
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+}
+export interface PersonUsage {
+  email: string
+  lines: UsageLine[]
+}
+
 /** What a recording's sealed `payload` decrypts to. */
 export interface RecordingPayload extends TakeResult {
   words: string[]

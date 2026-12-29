@@ -28,6 +28,8 @@ export const soniox: Provider = {
         ...(terms.length ? { context: { terms } } : {}),
       }),
       flushMessages: [""],
+      // Its own estimate: it charges for tokens, and a little for the terms too.
+      usdPerHour: 0.12,
       encodeAudio: (audio) => audio,
       handleMessage(raw, events) {
         const message = raw as {

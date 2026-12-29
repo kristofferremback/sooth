@@ -11,14 +11,18 @@ import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
 import { Takes } from "./takes"
 import { Failure, Loading, NoticeContext, Screen, type Notice } from "./ui"
+import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
 import { Words } from "./words"
 
+/** In the navigation. */
 const PAGES = [
   ["/", "Takes"],
   ["/words", "Words"],
   ["/settings", "Settings"],
 ] as const
+
+const OTHER_PAGES = ["/device", "/usage"]
 
 type State =
   | { kind: "loading" }
@@ -59,7 +63,7 @@ export function App() {
     }
   }
   const signInError = document.querySelector<HTMLMetaElement>("meta[name=sign-in-error]")
-  const needsAccount = pathname === "/device" || PAGES.some(([path]) => path === pathname)
+  const needsAccount = OTHER_PAGES.includes(pathname) || PAGES.some(([path]) => path === pathname)
   useEffect(() => {
     if (needsAccount && state.kind === "loading") void load()
   }, [needsAccount])
@@ -135,6 +139,7 @@ function Page({ pathname }: { pathname: string }) {
   if (!me.publicKey) return <MakeKey />
   if (pathname === "/words") return <Words />
   if (pathname === "/settings") return <SettingsScreen />
+  if (pathname === "/usage") return <UsageScreen />
   return privateKey ? <Takes privateKey={privateKey} /> : <Unlock publicKey={me.publicKey} />
 }
 

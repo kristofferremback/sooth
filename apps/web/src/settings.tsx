@@ -10,6 +10,7 @@ import {
 } from "@sooth/protocol"
 import { useState, type ReactNode, type SubmitEvent } from "react"
 import { useAccount } from "./app"
+import { Link } from "./router"
 import {
   ConfirmButton,
   CopyButton,
@@ -61,6 +62,14 @@ export function SettingsScreen() {
       {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
       <Devices />
       {me.owner && <Invites />}
+      <Section title="Usage">
+        <p className="quiet">
+          {me.owner ? "What everyone has used, and what it cost." : "What you’ve used, and what it cost."}
+        </p>
+        <Link className="tool" href="/usage">
+          See usage
+        </Link>
+      </Section>
       <Section title="Account">
         <p>{me.email}</p>
         <p className="quiet">Signing out removes your recovery key from this browser. You’ll need it to come back.</p>

@@ -4,7 +4,7 @@ Sooth is a dictation app. You talk, it types: live words while you speak, and cl
 repository has the server, its web app and a command line client. Sign-in is by invitation, with a Google account.
 
 - `apps/server`: the server
-- `apps/web`: the web app: recordings, words, settings, devices and invites
+- `apps/web`: the web app: recordings, words, settings, usage, devices and invites
 - `apps/cli`: the `sooth` command
 - `apps/android`: the Android app
 - `packages/client`: connects to the server, for the CLI, the web app and later apps
@@ -25,6 +25,8 @@ What the server can see:
 - While you dictate, and until the recording is saved: the audio, the text, and any screen text the app sends along. It
   has to, to transcribe. They are kept in memory only, never written to disk or logs.
 - Always: your email address, custom words, settings and devices, and each recording's date, duration, size and models.
+- For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
+  kept when a recording is deleted. You see your own under Settings, and an owner sees everyone's.
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
   and the phone's model and version. Never anything you said. The server writes these to its logs.
 

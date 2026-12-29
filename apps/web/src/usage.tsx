@@ -1,0 +1,96 @@
+import { count, duration, monthName, monthOf, monthPeriod } from "@sooth/client/time"
+import { CLEANUP_MODELS, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
+import { useAccount } from "./app"
+import { Link, useLocation } from "./router"
+import { Failure, Loading, Screen, useLoad } from "./ui"
+
+const NAMES = new Map<string, string>([...TRANSCRIPTION_MODELS, ...CLEANUP_MODELS].map(({ id, name }) => [id, name]))
+
+const sum = (lines: UsageLine[], of: (line: UsageLine) => number) =>
+  lines.reduce((total, line) => total + of(line), 0)
+
+function money(usd: number): string {
+  return usd > 0 && usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`
+}
+
+export function UsageScreen() {
+  const asked = useLocation().searchParams.get("month")
+  const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : monthOf(Date.now())
+  const { from, to } = monthPeriod(month)
+  return (
+    <Screen title={`Usage in ${monthName(from)}`}>
+      <Month key={month} from={from} to={to} />
+      <div className="inset tools">
+        <Link className="tool" href={`/usage?month=${monthOf(from - 1)}`}>
+          Earlier
+        </Link>
+        {to <= Date.now() && (
+          <Link className="tool" href={`/usage?month=${monthOf(to)}`}>
+            Later
+          </Link>
+        )}
+      </div>
+    </Screen>
+  )
+}
+
+function Month({ from, to }: { from: number; to: number }) {
+  const { api } = useAccount()
+  const { data: people, error, reload } = useLoad(() => api.usage(from, to))
+  if (error) {
+    return (
+      <div className="inset">
+        <Failure error={error} retry={reload} />
+      </div>
+    )
+  }
+  if (!people) return <Loading />
+  if (!people.length) return <p className="inset">Nothing was used this month.</p>
+  const total = sum(
+    people.flatMap(({ lines }) => lines),
+    ({ costUsd }) => costUsd,
+  )
+  return (
+    <>
+      {people.length > 1 && <p className="inset">{money(total)} in all.</p>}
+      {people.map((person) => (
+        <Person key={person.email} {...person} />
+      ))}
+      <p className="inset quiet">
+        Speech is counted at the provider’s list price, so it costs less on a plan with hours included.
+      </p>
+    </>
+  )
+}
+
+function Person({ email, lines }: PersonUsage) {
+  const speech = lines.filter(({ kind }) => kind === "speech")
+  const takes = count(
+    sum(speech, ({ takes }) => takes),
+    "take",
+  )
+  const said = duration(sum(speech, ({ audioMs }) => audioMs))
+  return (
+    <section className="usage inset" aria-label={email}>
+      <h2>{email}</h2>
+      <p>
+        {takes}, {said}, {money(sum(lines, ({ costUsd }) => costUsd))}
+      </p>
+      <ul className="rows">
+        {lines.map(({ kind, model, audioMs, inputTokens, outputTokens, costUsd }) => (
+          <li key={model}>
+            <p>
+              {NAMES.get(model) ?? model}
+              <span className="quiet">
+                {kind === "speech"
+                  ? `Speech to text, ${duration(audioMs)}`
+                  : `Tidy-up, ${(inputTokens + outputTokens).toLocaleString("en-GB")} tokens`}
+              </span>
+            </p>
+            <span className="cost">{money(costUsd)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

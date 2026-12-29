@@ -11,6 +11,7 @@ import { Recordings } from "./recordings"
 import { TakeSockets, type TakeSocketData } from "./take-socket"
 import { DEFAULT_TIMING, type Timing } from "./timing"
 import { createTranscription, type ProviderOverrides } from "./transcription"
+import { Usage } from "./usage"
 
 /** What an hour of talking became, sealed, in any script. */
 const MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -45,9 +46,11 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   const db = openDatabase(config.dataDir)
   const auth = new Auth(config, db, google, log)
   const recordings = new Recordings(db, createBlobs(config.blobs), timing.saveRetryDelaysMs, log)
+  const usage = new Usage(db, log)
   const takes = new TakeSockets({
     db,
     recordings,
+    usage,
     findUpstream: createTranscription(config.providerKeys, providers, timing, log),
     cleanupService: { url: openRouterUrl, apiKey: config.openRouterKey, log },
     timing,
@@ -81,7 +84,7 @@ export function createServer(config: Config, deps: ServerDeps = {}): SoothServer
   }
 
   const routes: Routes = {
-    ...createApiRoutes({ baseUrl, db, auth, recordings, timing, log }),
+    ...createApiRoutes({ baseUrl, db, auth, recordings, usage, timing, log }),
     "/healthz": {
       GET: () => {
         db.query("SELECT 1").get()
