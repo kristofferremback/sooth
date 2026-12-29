@@ -750,6 +750,7 @@ test("should tell anyone who can see what, before they sign in", async () => {
   await visitor.heading("Who can see what")
   await page.reload()
   await visitor.heading("Only you")
+  await visitor.see("This website")
   await page.getByRole("link", { name: "See what was counted for you" }).click()
   await page.getByRole("link", { name: "Sign in with Google" }).click()
   await visitor.saveKey()

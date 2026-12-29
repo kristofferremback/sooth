@@ -28,7 +28,9 @@ COPY apps/web/package.json apps/web/
 RUN bun install --frozen-lockfile --production --filter '!@sooth/android'
 COPY packages packages
 COPY apps apps
-RUN bun run --cwd apps/web build
+# Railway sets it, and the page about who can see what shows it.
+ARG RAILWAY_GIT_COMMIT_SHA
+RUN COMMIT="$RAILWAY_GIT_COMMIT_SHA" bun run --cwd apps/web build
 COPY litestream.yml /etc/litestream.yml
 ENV NODE_ENV=production DATA_DIR=/data
 CMD ["/app/apps/server/entrypoint.sh"]

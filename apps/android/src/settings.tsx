@@ -8,13 +8,14 @@ import {
   INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
 } from "@sooth/protocol/models"
+import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import { useEffect, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useConnection, useSettings, type Account } from "./account"
 import { colors } from "./look"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
-import { explain, openWeb, server } from "./server"
+import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
 import { Button, ConfirmButton, Failure, Field, Heading, Loading, Press, Screen, Title, Words } from "./ui"
@@ -40,6 +41,7 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
       ) : (
         <Loading />
       )}
+      <About />
       <Heading>Account</Heading>
       <Words color="quiet">{state.email}</Words>
       <SignOut unsent={state.unsentTakes} signOut={signIn.signOut} />
@@ -214,22 +216,42 @@ function Devices({ account: { api } }: { account: Account }) {
 }
 
 function Invites() {
-  const say = useNotice()
   return (
     <>
       <Heading>Invites</Heading>
-      <Press
-        style={styles.link}
-        onPress={async () => {
-          const problem = await openWeb(`${server}/settings`)
-          if (problem) say({ text: problem, failed: true })
-        }}
-        accessibilityRole="link"
-        accessibilityHint="Opens in your browser"
-      >
-        <Words style={styles.linkText}>Invite people on the web</Words>
-      </Press>
+      <WebLink url={`${server}/settings`}>Invite people on the web</WebLink>
     </>
+  )
+}
+
+const version = sourceVersion(commit)
+
+function About() {
+  return (
+    <>
+      <Heading>About Sooth</Heading>
+      <WebLink url={`${server}/transparency`}>Who can see what</WebLink>
+      <WebLink url={version?.url ?? SOURCE_URL}>
+        {version ? `The code of this app, version ${version.short}` : "The code of Sooth"}
+      </WebLink>
+    </>
+  )
+}
+
+function WebLink({ url, children }: { url: string; children: string }) {
+  const say = useNotice()
+  return (
+    <Press
+      style={styles.link}
+      onPress={async () => {
+        const problem = await openWeb(url)
+        if (problem) say({ text: problem, failed: true })
+      }}
+      accessibilityRole="link"
+      accessibilityHint="Opens in your browser"
+    >
+      <Words style={styles.linkText}>{children}</Words>
+    </Press>
   )
 }
 

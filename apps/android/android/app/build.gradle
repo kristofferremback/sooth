@@ -8,7 +8,7 @@ if (!(server.scheme in ["http", "https"]) || !server.host || server.path) {
     throw new GradleException("soothServer must be an origin such as https://sooth.example.com, not $soothServer")
 }
 
-def commit = providers.exec { commandLine "git", "describe", "--always", "--dirty" }.standardOutput.asText.get().trim()
+def commit = providers.exec { commandLine "git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*" }.standardOutput.asText.get().trim()
 
 react {
     // Debug builds have the JS in them too, so they also run without Metro.

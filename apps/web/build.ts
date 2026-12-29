@@ -18,6 +18,13 @@ const withoutNodeCrypto: Bun.BunPlugin = {
   setup: (build) => void build.onResolve({ filter: /^crypto$/ }, ({ path }) => ({ path, external: true })),
 }
 
+/** A Docker build has no Git and is told. Empty when nobody told it. */
+async function builtFrom(): Promise<string> {
+  if (process.env.COMMIT) return process.env.COMMIT
+  const git = await Bun.$`git describe --always --dirty --abbrev=40 '--exclude=*'`.cwd(SOURCE).nothrow().quiet()
+  return git.exitCode === 0 ? git.text().trim() : ""
+}
+
 async function buildWeb(): Promise<WebFiles> {
   const { outputs } = await Bun.build({
     entrypoints: [join(SOURCE, "index.html")],
@@ -27,7 +34,10 @@ async function buildWeb(): Promise<WebFiles> {
     external: ["*.woff2"],
     plugins: [withoutNodeCrypto],
     jsx: { runtime: "automatic", development: false },
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      "process.env.COMMIT": JSON.stringify(await builtFrom()),
+    },
   })
   const files: WebFiles = new Map(outputs.map((output) => [output.path.replace(/^\.?\/?/, "/"), output]))
   return new Map([...files, ...(await readFiles(PUBLIC))])

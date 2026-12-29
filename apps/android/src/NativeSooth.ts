@@ -56,8 +56,8 @@ export interface LinkedAccount {
 
 /** The part of the app that also works when the app is closed. */
 export interface Spec extends TurboModule {
-  /** `server` is the origin this build talks to. */
-  getConstants(): { server: string }
+  /** `server` is the origin this build talks to, `commit` what it was made from. */
+  getConstants(): { server: string; commit: string }
   /** Fails while the phone can't open what is stored on it. */
   getState(): Promise<SoothState>
   /** Newest first, at most 20. */

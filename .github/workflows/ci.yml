@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.3.14
+
+jobs:
+  test:
+    name: Server, web and command line
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test apps/server packages
+      - run: bun test apps/cli
+      # With the Chrome that the runner has.
+      - run: bun test apps/web
+
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-arg "RAILWAY_GIT_COMMIT_SHA=$GITHUB_SHA" .
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      # The unit tests talk to the real server, which needs it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: bun install --frozen-lockfile
+      - run: ./gradlew testDebugUnitTest assembleRelease -PreactNativeArchitectures=arm64-v8a
+        working-directory: apps/android/android
+      # Not signed, so a phone doesn't take it as it is.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sooth-unsigned-${{ github.sha }}
+          path: apps/android/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

@@ -1,5 +1,8 @@
+import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { Link } from "./router"
 import { Screen, Section } from "./ui"
+
+const version = sourceVersion(process.env.COMMIT!)
 
 /** Also for whoever isn't signed in: they may want to read it first. Has to stay true when the server changes. */
 export function Transparency() {
@@ -55,6 +58,18 @@ export function Transparency() {
         <p>
           A device that you remove gets nothing new, but it still has your key and what it had already. A recording that
           you delete can stay in the server’s backup for a while, locked.
+        </p>
+      </Section>
+      <Section title="Check it yourself">
+        <p>
+          <a href={SOURCE_URL}>All of Sooth’s code is open</a>, so anyone can read what it does with your voice.{" "}
+          {version ? (
+            <>
+              This website says it was made from <a href={version.url}>version {version.short}</a>.
+            </>
+          ) : (
+            "This website can’t say which version of the code it was made from."
+          )}
         </p>
       </Section>
     </Screen>

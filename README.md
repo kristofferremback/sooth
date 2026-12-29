@@ -135,3 +135,10 @@ bun run --cwd ../ test:device
 
 The Dockerfile runs the server with Litestream, which copies the database to the S3 bucket that holds the audio.
 `.env.example` describes every variable. `railway.toml` has the Railway settings.
+
+The page about who can see what names the commit that the web app was built from, and the Android app names its own under
+Settings. A build with changes that aren't committed says that it doesn't know.
+
+## License
+
+[MIT](LICENSE). The font is [Commissioner](apps/web/src/public/OFL.txt), under the SIL Open Font License.

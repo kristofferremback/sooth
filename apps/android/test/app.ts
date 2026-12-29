@@ -320,6 +320,7 @@ test("should change words, settings and devices from the phone", async () => {
   await Bun.sleep(500)
   await phone.press(/^Remove for good, /)
   await phone.seeGo(/^Remove for good, /)
+  await phone.scrollTo(/^The code of /)
   expect(await backend.devices()).toHaveLength(devices.length - 1)
   const { words, cleanupModel, cleanupLevel, cleanupInstructions } = (await backend.settings()).get()
   expect({ words: words.toSorted(), cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({

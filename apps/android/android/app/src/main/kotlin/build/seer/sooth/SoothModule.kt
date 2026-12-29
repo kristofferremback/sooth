@@ -60,7 +60,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         super.invalidate()
     }
 
-    override fun getTypedExportedConstants() = mapOf("server" to BuildConfig.SERVER)
+    override fun getTypedExportedConstants() = mapOf("server" to BuildConfig.SERVER, "commit" to BuildConfig.COMMIT)
 
     override fun getState(promise: Promise) = answer(promise) {
         Arguments.createMap().apply {
