@@ -7,9 +7,11 @@
     "./allowance": "./src/allowance.ts",
     "./api": "./src/api.ts",
     "./find": "./src/find.ts",
+    "./link-device": "./src/link-device.ts",
     "./live-account": "./src/live-account.ts",
     "./live-settings": "./src/live-settings.ts",
     "./said": "./src/said.ts",
+    "./screen-terms": "./src/screen-terms.ts",
     "./take-pages": "./src/take-pages.ts",
     "./time": "./src/time.ts",
     "./words": "./src/words.ts"

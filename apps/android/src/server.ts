@@ -44,9 +44,7 @@ export async function signOut(): Promise<boolean> {
 
 async function revoke(token: string): Promise<boolean> {
   try {
-    const api = new Api(server, token)
-    const own = (await api.devices()).find(({ current }) => current)
-    if (own) await api.revokeDevice(own.id)
+    await new Api(server, token).revokeThisDevice()
     return true
   } catch (error) {
     // Then somebody has removed it already.

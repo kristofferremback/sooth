@@ -25,6 +25,7 @@ export const DEVICE_KINDS: Record<RequestKind, string> = {
   cli: "terminal",
   android: "phone",
   mac: "Mac",
+  linux: "computer",
   browser: "browser",
 }
 

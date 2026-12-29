@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
-import { createLinkKey, identityFromRecoveryKey, InvalidRecoveryKeyError, toBase64 } from "@sooth/crypto"
+import { LinkError, linkDevice, unlockAccount, type LinkedDevice } from "@sooth/client/link-device"
+import { InvalidRecoveryKeyError } from "@sooth/crypto"
 import {
   CLEANUP_MODELS,
   cleanupLevelSchema,
   INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
-  withLinkKey,
   WORD_MAX_LENGTH,
   WORDS_MAX,
   wordSchema,
@@ -47,11 +47,11 @@ export const login = command({
 
     const storedKey = existing?.recoveryKey ?? null
     const wantsKey = !noKey && keyFromFile === null && !storedKey
-    const { token, email, linkedKey } = await approveDevice(new Api(server, null), wantsKey)
+    const { token, email, recoveryKey: linkedKey } = await approveDevice(new Api(server, null), wantsKey)
     const api = new Api(server, token)
     const me = await api.me()
     if (storedKey && existing!.userId !== me.id) {
-      await revokeThisDevice(api)
+      await api.revokeThisDevice()
       throw new CliError(
         `This device still has the recovery key of ${existing!.email}. ` +
           `To sign in as ${email} instead, run \`sooth logout\` first.`,
@@ -63,7 +63,7 @@ export const login = command({
     progress(`Signed in as ${email}.`)
     if (!me.publicKey) {
       progress(`This account has no recovery key yet. Create it at ${server}, then run \`sooth key\`.`)
-    } else if (storedKey && (await belongsTo(me.publicKey, storedKey).catch(() => false))) {
+    } else if (storedKey && (await unlockAccount(me.publicKey, storedKey).catch(() => false))) {
       progress("Your recovery key is still on this device.")
     } else if (linkedKey) {
       await addKey(credentials, me.publicKey, linkedKey)
@@ -103,7 +103,7 @@ export const logout = command({
     const { api } = requireSession()
     let revoked = true
     try {
-      await revokeThisDevice(api)
+      await api.revokeThisDevice()
     } catch (error) {
       if (!(error instanceof ApiRequestError)) throw error
       revoked = error.status === 401
@@ -276,33 +276,21 @@ async function refuseWhenSignedIn(existing: Credentials, server: string): Promis
   throw refuse("")
 }
 
-async function revokeThisDevice(api: Api): Promise<void> {
-  const current = (await api.devices()).find((device) => device.current)
-  if (current) await api.revokeDevice(current.id)
-}
-
-/** `linkedKey` is the recovery key, when it was wanted and the browser had it. */
-async function approveDevice(
-  api: Api,
-  wantsKey: boolean,
-): Promise<{ token: string; email: string; linkedKey: string | null }> {
-  const linkKey = wantsKey ? await createLinkKey() : null
-  const { deviceCode, userCode, approveUrl, expiresAt, pollMs } = await api.startDevice(hostname().slice(0, 80), "cli")
-  const url = linkKey ? withLinkKey(approveUrl, linkKey.publicKey) : approveUrl
-  progress(`Open ${url}\nand check that it shows ${userCode}. Waiting...`)
-  openBrowser(url)
-  for (;;) {
-    await Bun.sleep(pollMs)
-    const poll = await api.pollDevice(deviceCode).catch((error: unknown) => {
-      if (error instanceof ApiRequestError && error.status === null && Date.now() < expiresAt) return null
-      throw error
+async function approveDevice(api: Api, wantsKey: boolean): Promise<LinkedDevice> {
+  try {
+    return await linkDevice(api, {
+      name: hostname(),
+      kind: "cli",
+      wantsKey,
+      show(url, code) {
+        progress(`Open ${url}\nand check that it shows ${code}. Waiting...`)
+        openBrowser(url)
+      },
     })
-    if (poll?.status === "approved") {
-      const { token, email, sealedKey } = poll
-      return { token, email, linkedKey: linkKey && sealedKey ? await linkKey.open(sealedKey) : null }
-    }
-    if (poll?.status === "denied") throw new CliError("The request was denied in the browser.", "denied")
-    if (poll?.status === "expired") throw new CliError("The code expired. Run `sooth login` again.", "expired")
+  } catch (error) {
+    if (!(error instanceof LinkError)) throw error
+    if (error.code === "denied") throw new CliError("The request was denied in the browser.", "denied")
+    throw new CliError("The code expired. Run `sooth login` again.", "expired")
   }
 }
 
@@ -334,7 +322,7 @@ async function askForKey(): Promise<string> {
 
 async function addKey(credentials: Credentials, publicKey: string, typed: string): Promise<void> {
   const recoveryKey = typed.trim()
-  const matches = await belongsTo(publicKey, recoveryKey).catch((error: unknown) => {
+  const matches = await unlockAccount(publicKey, recoveryKey).catch((error: unknown) => {
     if (!(error instanceof InvalidRecoveryKeyError)) throw error
     throw new CliError(`${error.message} You're signed in; try the key again with \`sooth key\`.`, "wrong_key")
   })
@@ -347,8 +335,4 @@ async function addKey(credentials: Credentials, publicKey: string, typed: string
   }
   credentials.recoveryKey = recoveryKey
   saveCredentials(credentials)
-}
-
-async function belongsTo(publicKey: string, recoveryKey: string): Promise<boolean> {
-  return toBase64((await identityFromRecoveryKey(recoveryKey)).publicKey) === publicKey
 }

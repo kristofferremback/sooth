@@ -1,30 +1,25 @@
-import { Api, ApiRequestError, openRecording, type Visit } from "@sooth/client"
+import { Api, ApiRequestError, type Visit } from "@sooth/client"
+import { accountKeys, unlockAccount } from "@sooth/client/link-device"
 import { LiveAccount } from "@sooth/client/live-account"
-import { identityFromRecoveryKey, toBase64, type Identity } from "@sooth/crypto"
-import type { Me, RecordingSummary } from "@sooth/protocol"
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { toBase64 } from "@sooth/crypto"
+import type { Me } from "@sooth/protocol"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { AccountContext, SessionContext, useAccount, type Account, type Key } from "./account"
 import { AccountDeleted, DeleteAccount } from "./delete-account"
 import { DeviceApproval } from "./device"
+import { Frame, PAGES } from "./frame"
 import { deleteKey, loadKey, saveKey } from "./keys"
-import { Mark } from "./mark"
 import { canUsePasskeys } from "./passkey"
 import { Privacy } from "./privacy"
 import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
-import { Takes } from "./takes"
+import { NoTakes, Takes } from "./takes"
 import { Transparency } from "./transparency"
-import { Failure, Loading, NoticeContext, Screen, type Notice } from "./ui"
+import { Failure, Loading, Screen, useReturn } from "./ui"
 import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
 import { Words } from "./words"
-
-/** In the navigation. */
-const PAGES = [
-  ["/", "Takes"],
-  ["/words", "Words"],
-  ["/settings", "Settings"],
-] as const
 
 const OTHER_PAGES = ["/device", "/usage", "/delete-account", "/recovery-key"]
 
@@ -35,31 +30,9 @@ type State =
   | { kind: "signedIn"; me: Me; unlocked: Key | null }
   | { kind: "deleted" }
 
-export interface Key {
-  recoveryKey: string
-  identity: Identity
-}
-
-export interface Account {
-  api: Api
-  me: Me
-  /** Null in a browser that was never given it. */
-  key: Key | null
-  /** Null without the key, and until the server has answered. */
-  live: LiveAccount | null
-  unlock(key: Key): Promise<void>
-  /** Asks the server for the account again. */
-  refresh(): Promise<Me>
-  signOut(): Promise<void>
-  deleteAccount(): Promise<void>
-}
-const AccountContext = createContext<Account | null>(null)
-export const useAccount = () => useContext(AccountContext)!
-
 export function App() {
   const { pathname } = useLocation()
   const [state, setState] = useState<State>({ kind: "loading" })
-  const [notice, setNotice] = useState<Notice | null>(null)
 
   const load = async () => {
     setState({ kind: "loading" })
@@ -77,7 +50,6 @@ export function App() {
   useEffect(() => {
     if (needsAccount && state.kind === "loading") void load()
   }, [needsAccount])
-  useEffect(() => setNotice(null), [pathname])
 
   const page = (): ReactNode => {
     if (pathname === "/auth/callback" && signInError) {
@@ -126,35 +98,16 @@ export function App() {
 
   const hasNav = state.kind === "signedIn" && state.me.publicKey !== null
   return (
-    <NoticeContext value={setNotice}>
-      <div className="app">
-        <header>
-          <Link className="brand" href="/" aria-label="Sooth">
-            <Mark expression={notice && !notice.failed ? "written" : "rest"} />
-            <span>Sooth</span>
-          </Link>
-          {hasNav && (
-            <nav>
-              {PAGES.map(([path, name]) => (
-                <Link key={path} href={path} aria-current={path === pathname ? "page" : undefined}>
-                  {name}
-                </Link>
-              ))}
-            </nav>
-          )}
-        </header>
-        {page()}
-        <NoticeBar notice={notice} close={() => setNotice(null)} />
-      </div>
-    </NoticeContext>
+    <Frame pathname={pathname} hasNav={hasNav}>
+      {page()}
+    </Frame>
   )
 }
 
 async function storedKey(me: Me): Promise<Key | null> {
   const recoveryKey = await loadKey(me.id)
-  if (!recoveryKey) return null
-  const identity = await identityFromRecoveryKey(recoveryKey)
-  return toBase64(identity.publicKey) === me.publicKey ? { recoveryKey, identity } : null
+  const identity = recoveryKey && (await unlockAccount(me.publicKey, recoveryKey))
+  return identity ? { recoveryKey, identity } : null
 }
 
 function Page(props: { pathname: string; error: unknown; retry: () => void; offer: { close(): void } | null }) {
@@ -172,7 +125,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (live) {
     if (pathname === "/settings") return <SettingsScreen live={live} />
     if (pathname === "/words") return <Words settings={live.settings} />
-    return <Takes pages={live.takes} privateKey={key.identity.privateKey} />
+    return <Takes pages={live.takes} privateKey={key.identity.privateKey} empty={<NoTakes />} />
   }
   if (!error) return <Loading />
   return (
@@ -198,9 +151,8 @@ function SignedIn(props: {
   const [offering, setOffering] = useState(false)
   const load = async ({ identity }: Key) => {
     setError(null)
-    const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, me.id, sealed)
     try {
-      setLive(await LiveAccount.load(api, { pieces: identity.pieces, openTake }))
+      setLive(await LiveAccount.load(api, accountKeys(me.id, identity)))
     } catch (error) {
       setError(error)
     }
@@ -240,56 +192,15 @@ function SignedIn(props: {
     },
   }
   return (
-    <AccountContext value={account}>
-      <Page
-        pathname={pathname}
-        error={error}
-        retry={() => void load(key!)}
-        offer={offering ? { close: () => setOffering(false) } : null}
-      />
-    </AccountContext>
-  )
-}
-
-/** Runs when someone comes back to this window, or gets back online. */
-function useReturn(returned: () => void) {
-  useEffect(() => {
-    const visible = () => document.visibilityState === "visible" && returned()
-    window.addEventListener("focus", returned)
-    window.addEventListener("online", returned)
-    document.addEventListener("visibilitychange", visible)
-    return () => {
-      window.removeEventListener("focus", returned)
-      window.removeEventListener("online", returned)
-      document.removeEventListener("visibilitychange", visible)
-    }
-  })
-}
-
-function NoticeBar({ notice, close }: { notice: Notice | null; close: () => void }) {
-  useEffect(() => {
-    // Failures stay until something else happens.
-    if (!notice || notice.failed) return
-    const timer = setTimeout(close, notice.undo ? 10_000 : 3_000)
-    return () => clearTimeout(timer)
-  }, [notice])
-  return (
-    <div className="notice" role="status">
-      {notice && (
-        <p>
-          <span>{notice.text}</span>
-          {(notice.undo || notice.failed) && (
-            <button
-              onClick={() => {
-                close()
-                notice.undo?.()
-              }}
-            >
-              {notice.undo ? "Undo" : "Close"}
-            </button>
-          )}
-        </p>
-      )}
-    </div>
+    <SessionContext value={account}>
+      <AccountContext value={account}>
+        <Page
+          pathname={pathname}
+          error={error}
+          retry={() => void load(key!)}
+          offer={offering ? { close: () => setOffering(false) } : null}
+        />
+      </AccountContext>
+    </SessionContext>
   )
 }

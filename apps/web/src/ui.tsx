@@ -111,6 +111,21 @@ export function useBusy() {
   return [busy, run] as const
 }
 
+/** Runs when someone comes back to this window, or gets back online. */
+export function useReturn(returned: () => void) {
+  useEffect(() => {
+    const visible = () => document.visibilityState === "visible" && returned()
+    window.addEventListener("focus", returned)
+    window.addEventListener("online", returned)
+    document.addEventListener("visibilitychange", visible)
+    return () => {
+      window.removeEventListener("focus", returned)
+      window.removeEventListener("online", returned)
+      document.removeEventListener("visibilitychange", visible)
+    }
+  })
+}
+
 const useTimeout = (active: boolean, ms: number, done: () => void) =>
   useEffect(() => {
     if (!active) return
@@ -129,7 +144,7 @@ export function CopyButton({
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => setCopied(true),
-      () => say({ text: "The browser didn’t allow copying. Select the text and copy it yourself.", failed: true }),
+      () => say({ text: "That couldn’t be copied. Select the text and copy it yourself.", failed: true }),
     )
   return (
     <button className="tool" {...props} onClick={copy}>

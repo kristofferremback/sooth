@@ -6,6 +6,7 @@ import {
   type StartMessageInput,
   type TakeErrorCode,
   type TakeResult,
+  type TidiedText,
 } from "@sooth/protocol"
 import { ApiRequestError, type Api } from "./api"
 
@@ -33,6 +34,8 @@ export class TakeError extends Error {
 export interface TakeEvents {
   /** Everything heard so far: `settled` won't change any more, `partial` still can. */
   live?(settled: string, partial: string): void
+  /** The take so far as it would be typed now. Each one replaces the one before. */
+  tidied?(tidied: TidiedText): void
   /** The hour is up. The take finishes by itself with the audio it has. */
   limit?(): void
   /**
@@ -151,7 +154,9 @@ export class TakeClient {
   private receive(message: ServerMessage): void {
     switch (message.type) {
       case "alive":
+        return
       case "tidied":
+        if (!this.hasResult && !this.cancelled) this.events.tidied?.(message)
         return
       case "ready":
         this.ready = true

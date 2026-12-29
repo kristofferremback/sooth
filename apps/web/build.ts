@@ -23,13 +23,13 @@ const PATHS = [
 export type WebFiles = Map<string, Blob>
 
 /** @hpke/core imports it only where there is no Web Crypto. Bun would add 500 kB to replace it in a browser. */
-const withoutNodeCrypto: Bun.BunPlugin = {
+export const withoutNodeCrypto: Bun.BunPlugin = {
   name: "without-node-crypto",
   setup: (build) => void build.onResolve({ filter: /^crypto$/ }, ({ path }) => ({ path, external: true })),
 }
 
 /** A Docker build has no Git and is told. Empty when nobody told it. */
-async function builtFrom(): Promise<string> {
+export async function builtFrom(): Promise<string> {
   if (process.env.COMMIT) return process.env.COMMIT
   const git = await Bun.$`git describe --always --dirty --abbrev=40 '--exclude=*'`.cwd(SOURCE).nothrow().quiet()
   return git.exitCode === 0 ? git.text().trim() : ""

@@ -2,7 +2,7 @@ import { excerpt, fetchAudio, findInRecording } from "@sooth/client"
 import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration } from "@sooth/client/time"
 import { useEffect, useId, useRef, useState } from "react"
-import { useAccount } from "./app"
+import { useSession } from "./account"
 import { SaidOrWritten } from "./said-or-written"
 import { ConfirmButton, CopyButton, explain, useNotice } from "./ui"
 
@@ -122,7 +122,7 @@ let playing: HTMLAudioElement | null = null
 
 function Player(props: { id: string; durationMs: number; privateKey: CryptoKey; started(): void }) {
   const { id, durationMs, privateKey, started } = props
-  const { api, me } = useAccount()
+  const { api, me } = useSession()
   const say = useNotice()
   const audio = useRef<HTMLAudioElement>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -190,7 +190,7 @@ function Player(props: { id: string; durationMs: number; privateKey: CryptoKey; 
           onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
           onError={() => {
             setState("paused")
-            say({ text: "This browser can’t play the recording. Try a newer one.", failed: true })
+            say({ text: "The recording can’t be played here. Try another device.", failed: true })
           }}
         />
       )}
