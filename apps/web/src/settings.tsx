@@ -12,7 +12,7 @@ import {
   type SettingsPatch,
 } from "@sooth/protocol"
 import { useState, useSyncExternalStore, type SubmitEvent } from "react"
-import { useAccount } from "./app"
+import { useAccount, useSession } from "./account"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
 import {
@@ -65,9 +65,11 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
           {me.owner ? "What everyone has used, and what it cost." : "What you’ve used, and what it cost."}
         </p>
         {me.free && <p>{describeAllowance(me.free)}</p>}
-        <Link className="tool" href="/usage">
-          See usage
-        </Link>
+        <div className="tools">
+          <Link className="tool" href="/usage">
+            See usage
+          </Link>
+        </div>
       </Section>
       <Section title="Transparency">
         <p className="quiet">What is stored, and who can read it.</p>
@@ -105,7 +107,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   )
 }
 
-function Choices({ live }: { live: LiveSettings }) {
+export function Choices({ live }: { live: LiveSettings }) {
   const settings = useSyncExternalStore(live.subscribe, live.get)
   const say = useNotice()
   const change = (patch: SettingsPatch) =>
@@ -140,7 +142,7 @@ function Choices({ live }: { live: LiveSettings }) {
   )
 }
 
-function Choice<T extends string>(props: {
+export function Choice<T extends string>(props: {
   title: string
   hint?: string
   options: readonly { id: T; name: string; description?: string }[]
@@ -202,8 +204,8 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
   )
 }
 
-function Devices() {
-  const { api } = useAccount()
+export function Devices() {
+  const { api } = useSession()
   const say = useNotice()
   const { data: devices, error, reload } = useLoad(api.devices)
   const remove = async (id: string) => {

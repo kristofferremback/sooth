@@ -68,6 +68,11 @@ export class Api {
   pollDevice = (deviceCode: string) => this.json<DevicePoll>("POST", "/api/device/poll", { deviceCode })
   devices = () => this.json<Device[]>("GET", "/api/devices")
   revokeDevice = (id: string) => this.remove(`/api/devices/${encodeURIComponent(id)}`)
+  /** Signs out the device that asks. */
+  async revokeThisDevice(): Promise<void> {
+    const current = (await this.devices()).find((device) => device.current)
+    if (current) await this.revokeDevice(current.id)
+  }
   deviceRequest = (userCode: string) =>
     this.json<DeviceRequest>("GET", `/api/device/request?${new URLSearchParams({ code: userCode })}`)
   answerDevice = (answer: DeviceAnswer) => this.request("POST", "/api/device/approve", answer)

@@ -1,11 +1,12 @@
 import { describeSearch, findInRecording } from "@sooth/client"
 import type { TakePages } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
-import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { TakeView } from "./take"
 import { Failure, Loading, Screen, useNotice } from "./ui"
 
-export function Takes({ pages, privateKey }: { pages: TakePages; privateKey: CryptoKey }) {
+export function Takes(props: { pages: TakePages; privateKey: CryptoKey; empty: ReactNode }) {
+  const { pages, privateKey, empty } = props
   const { takes, status, error } = useSyncExternalStore(pages.subscribe, pages.getState)
   const { loadMore } = pages
   const [typed, setTyped] = useState("")
@@ -21,7 +22,7 @@ export function Takes({ pages, privateKey }: { pages: TakePages; privateKey: Cry
   const newest = query ? undefined : found[0]
   const older = newest ? found.slice(1) : found
 
-  if (status === "all" && !takes.length) return <NoTakes />
+  if (status === "all" && !takes.length) return empty
   return (
     <Screen title="Takes" hideTitle>
       <input
@@ -86,7 +87,7 @@ function End({ onNear }: { onNear: () => void }) {
   return <div ref={end} />
 }
 
-function NoTakes() {
+export function NoTakes() {
   return (
     <Screen title="Your takes will show up here">
       <div className="inset">

@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@sooth/client"
+import { unlockAccount } from "@sooth/client/link-device"
 import {
   createRecoveryKey,
   identityFromRecoveryKey,
@@ -7,7 +8,7 @@ import {
   toBase64,
 } from "@sooth/crypto"
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react"
-import { useAccount } from "./app"
+import { useAccount } from "./account"
 import { LinkBrowser } from "./link-browser"
 import { createPasskey, isAlreadyThere, isCancelled, openWithPasskey, UnfitPasskeyError } from "./passkey"
 import { navigate } from "./router"
@@ -298,8 +299,8 @@ export function Unlock(props: { publicKey: string; gives?: string; children?: Re
 
   /** Rejects with something to say when it isn't this account's. */
   const use = async (recoveryKey: string) => {
-    const identity = await identityFromRecoveryKey(recoveryKey)
-    if (toBase64(identity.publicKey) !== publicKey) throw new OtherAccountError()
+    const identity = await unlockAccount(publicKey, recoveryKey)
+    if (!identity) throw new OtherAccountError()
     await unlock({ recoveryKey, identity })
   }
 

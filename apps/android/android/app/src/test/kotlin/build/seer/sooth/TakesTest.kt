@@ -369,7 +369,8 @@ class TakesTest {
         backend.tell("accept")
         phone.on { networkIsBack() }
         until("all") { phone.notified.size == 5 }
-        assertEquals((1..5).map { written(it) }, phone.notified)
+        // Which comes first isn't sure for takes from the same millisecond.
+        assertEquals((1..5).map { written(it) }.sorted(), phone.notified.sorted())
         expectAllSaved(*(1..5).map { said(it) }.toTypedArray())
     }
 

@@ -2,7 +2,7 @@ import { createLinkKey } from "@sooth/crypto"
 import { withLinkKey } from "@sooth/protocol"
 import { useEffect, useState } from "react"
 import { encode } from "uqr"
-import { useAccount } from "./app"
+import { useAccount } from "./account"
 import { browserName } from "./browser-name"
 import { CopyButton, explain, Loading } from "./ui"
 

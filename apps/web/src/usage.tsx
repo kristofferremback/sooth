@@ -1,6 +1,6 @@
 import { count, duration, monthName, monthOf, monthPeriod } from "@sooth/client/time"
 import { CLEANUP_MODELS, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
-import { useAccount } from "./app"
+import { useSession } from "./account"
 import { Link, useLocation } from "./router"
 import { Failure, Loading, Screen, useLoad } from "./ui"
 
@@ -35,7 +35,7 @@ export function UsageScreen() {
 }
 
 function Month({ from, to }: { from: number; to: number }) {
-  const { api } = useAccount()
+  const { api } = useSession()
   const { data: people, error, reload } = useLoad(() => api.usage(from, to))
   if (error) {
     return (

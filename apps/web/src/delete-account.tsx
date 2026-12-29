@@ -1,4 +1,4 @@
-import { useAccount } from "./app"
+import { useAccount } from "./account"
 import { Link } from "./router"
 import { ConfirmButton, explain, Screen, useNotice } from "./ui"
 

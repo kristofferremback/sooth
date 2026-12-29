@@ -2,7 +2,11 @@
   "name": "@sooth/web",
   "private": true,
   "type": "module",
-  "exports": { ".": "./build.ts" },
+  "exports": {
+    ".": "./build.ts",
+    "./zod": "./src/zod.ts",
+    "./*": "./src/*.tsx"
+  },
   "scripts": { "build": "bun build.ts" },
   "dependencies": {
     "@sooth/client": "workspace:*",

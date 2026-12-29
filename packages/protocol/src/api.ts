@@ -35,7 +35,7 @@ export interface Me {
   free: FreeAllowance | null
 }
 
-export const deviceKindSchema = z.enum(["cli", "android", "mac"])
+export const deviceKindSchema = z.enum(["cli", "android", "mac", "linux"])
 export type DeviceKind = z.infer<typeof deviceKindSchema>
 /** A browser signs in by itself, and only asks an unlocked one of the same account for the recovery key. */
 export const requestKindSchema = z.enum([...deviceKindSchema.options, "browser"])
