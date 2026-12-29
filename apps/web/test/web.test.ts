@@ -741,3 +741,19 @@ test("should show an owner what everyone used, and anyone else their own", async
   expect(await people(friend)).toEqual([email])
   await friend.finish()
 }, 20_000)
+
+test("should tell anyone who can see what, before they sign in", async () => {
+  const visitor = await Visitor.open(startServer())
+  const { page } = visitor
+  await page.goto("/")
+  await page.getByRole("link", { name: "See who can see what" }).click()
+  await visitor.heading("Who can see what")
+  await page.reload()
+  await visitor.heading("Only you")
+  await page.getByRole("link", { name: "See what was counted for you" }).click()
+  await page.getByRole("link", { name: "Sign in with Google" }).click()
+  await visitor.saveKey()
+  await visitor.notNow()
+  await visitor.see("Nothing was used this month.")
+  await visitor.finish()
+}, 20_000)

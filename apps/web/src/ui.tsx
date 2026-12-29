@@ -208,3 +208,13 @@ export class CrashGuard extends Component<{ children: ReactNode }, { crashed: bo
     )
   }
 }
+
+/** With its title beside it, where there is room. */
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="setting" aria-label={title}>
+      <h2>{title}</h2>
+      <div>{children}</div>
+    </section>
+  )
+}

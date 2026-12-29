@@ -1,0 +1,62 @@
+import { Link } from "./router"
+import { Screen, Section } from "./ui"
+
+/** Also for whoever isn't signed in: they may want to read it first. Has to stay true when the server changes. */
+export function Transparency() {
+  return (
+    <Screen title="Who can see what">
+      <Section title="Only you">
+        <ul className="points">
+          <li>Your recordings: the sound, what you said and what was written.</li>
+          <li>Your words and your instructions.</li>
+        </ul>
+        <p>
+          All of it is stored locked. Only your recovery key opens it, and that key never reaches the server unlocked. So
+          whoever runs this server can’t open it either, and can’t help you if you lose the key.
+        </p>
+      </Section>
+      <Section title="The server, while you talk">
+        <p>
+          To turn your voice into text, the server has to hear it. Until the recording is saved it has the sound, the
+          text, your words and instructions, and what your phone sends along to get names right: the app you’re in, the
+          text around your cursor and names on the screen.
+        </p>
+        <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording locked.</p>
+      </Section>
+      <Section title="The companies that do the work">
+        <ul className="points">
+          <li>
+            Speech to text: the company whose model you chose gets the sound, your words and the names on the screen.
+          </li>
+          <li>
+            Tidy-up: OpenRouter passes the text, your words and instructions, and what your phone sent along to the model
+            you chose. It’s told to only use companies that don’t collect what they get.
+          </li>
+        </ul>
+        <p>They don’t get your name or email address from Sooth. What they do with the rest is up to their terms.</p>
+      </Section>
+      <Section title="Whoever runs this server">
+        <ul className="points">
+          <li>Your email address, and the names of your devices and passkeys.</li>
+          <li>How many words you have, and when they changed.</li>
+          <li>When you recorded something, for how long, and with which models.</li>
+          <li>How much you’ve used and what it cost, also for recordings that you’ve deleted.</li>
+          <li>When something breaks: what kind of error it was, and on which phone. Never what you said.</li>
+        </ul>
+        <p>
+          <Link href="/usage">See what was counted for you</Link>
+        </p>
+      </Section>
+      <Section title="What you have to trust">
+        <p>
+          Whoever runs this server could change it to keep what passes through while you talk, or change this website to
+          take your key. The locks protect what’s stored, also if the server is broken into, but they can’t rule that out.
+        </p>
+        <p>
+          A device that you remove gets nothing new, but it still has your key and what it had already. A recording that
+          you delete can stay in the server’s backup for a while, locked.
+        </p>
+      </Section>
+    </Screen>
+  )
+}

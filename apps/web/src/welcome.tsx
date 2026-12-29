@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { linkKeyFor } from "./link-key"
-import { useLocation } from "./router"
+import { Link, useLocation } from "./router"
 import { SaidOrWritten } from "./said-or-written"
 import { Screen } from "./ui"
 
@@ -49,7 +49,9 @@ export function Welcome({ expired }: { expired: boolean }) {
         <SaidOrWritten {...EXAMPLE} said={false} />
       </div>
       <SignIn next={next} />
-      <p className="inset quiet">Your recordings are locked. Only your own key opens them.</p>
+      <p className="inset quiet">
+        Your recordings are locked. Only your own key opens them. <Link href="/transparency">See who can see what</Link>
+      </p>
     </Screen>
   )
 }

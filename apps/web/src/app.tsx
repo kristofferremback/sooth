@@ -11,6 +11,7 @@ import { MakeKey, OfferPasskey, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
 import { Takes } from "./takes"
+import { Transparency } from "./transparency"
 import { Failure, Loading, NoticeContext, Screen, type Notice } from "./ui"
 import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
@@ -79,6 +80,7 @@ export function App() {
       const { code, next } = signInError.dataset
       return <SignInFailed code={code!} message={signInError.content} next={next!} />
     }
+    if (pathname === "/transparency") return <Transparency />
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">

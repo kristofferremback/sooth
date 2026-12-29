@@ -789,6 +789,21 @@ p + .add {
   margin: 8px 0 0 calc(-1 * var(--tool-inset));
 }
 
+.setting > div > * + p,
+.setting > div > * + .points {
+  margin-top: 12px;
+}
+
+.points {
+  margin: 0;
+  padding-left: 1.1em;
+  list-style: disc;
+}
+
+.points li + li {
+  margin-top: 6px;
+}
+
 .option {
   display: flex;
   gap: 14px;

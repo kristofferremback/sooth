@@ -10,7 +10,7 @@ import {
   TRANSCRIPTION_MODELS,
   type SettingsPatch,
 } from "@sooth/protocol"
-import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
+import { useState, useSyncExternalStore, type SubmitEvent } from "react"
 import { useAccount } from "./app"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
@@ -23,6 +23,7 @@ import {
   focusHeading,
   Loading,
   Screen,
+  Section,
   useBusy,
   useLoad,
   useNotice,
@@ -58,10 +59,18 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
           See usage
         </Link>
       </Section>
+      <Section title="Transparency">
+        <p className="quiet">What is stored, and who can read it.</p>
+        <Link className="tool" href="/transparency">
+          See who can see what
+        </Link>
+      </Section>
       <Section title="Account">
         <p>{me.email}</p>
-        <p className="quiet">Signing out removes your recovery key from this browser. Coming back takes the key, a passkey or another unlocked
-          browser.</p>
+        <p className="quiet">
+          Signing out removes your recovery key from this browser. Coming back takes the key, a passkey or another
+          unlocked browser.
+        </p>
         <button
           className="tool"
           disabled={busy}
@@ -108,15 +117,6 @@ function Choices({ live }: { live: LiveSettings }) {
       />
       {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
     </>
-  )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="setting" aria-label={title}>
-      <h2>{title}</h2>
-      <div>{children}</div>
-    </section>
   )
 }
 
