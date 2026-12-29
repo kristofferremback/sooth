@@ -123,6 +123,15 @@ don't lose the key.
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PsoothSigning=/path/to/signing.properties
 ```
 
+Google Play takes a bundle instead: the same command with `bundleRelease`, from a commit that wasn't uploaded before.
+
+The workflow "Signed Android app" builds and signs both on GitHub. To check that an APK came out of it, and from which
+commit:
+
+```sh
+gh attestation verify sooth.apk --repo kristofferremback/sooth
+```
+
 The device tests drive an emulator (`emulator-5584`, or `SOOTH_EMULATOR`) with Android 13 or later. They install the
 app anew each time, and need a build for the server they start:
 

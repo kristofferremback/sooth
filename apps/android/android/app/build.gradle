@@ -8,7 +8,10 @@ if (!(server.scheme in ["http", "https"]) || !server.host || server.path) {
     throw new GradleException("soothServer must be an origin such as https://sooth.example.com, not $soothServer")
 }
 
-def commit = providers.exec { commandLine "git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*" }.standardOutput.asText.get().trim()
+def git = { String... arguments ->
+    providers.exec { commandLine(["git", *arguments]) }.standardOutput.asText.get().trim()
+}
+def commit = git("describe", "--always", "--dirty", "--abbrev=40", "--exclude=*")
 
 react {
     // Debug builds have the JS in them too, so they also run without Metro.
@@ -35,7 +38,8 @@ android {
         applicationId "build.seer.sooth"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        // Google Play and Android only take a higher one than before. Needs the whole history, so no shallow clone.
+        versionCode git("rev-list", "--count", "HEAD").toInteger()
         versionName "1.0"
         buildConfigField "String", "SERVER", "\"$soothServer\""
         buildConfigField "String", "COMMIT", "\"$commit\""

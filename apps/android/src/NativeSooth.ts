@@ -113,8 +113,6 @@ export interface Spec extends TurboModule {
   /** Remembers that the person doesn't want this part of the set-up. */
   skipStep(step: string): void
   copy(text: string): void
-  /** Opens Android's own question. */
-  askForBatteryExemption(): void
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>("Sooth")

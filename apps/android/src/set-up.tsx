@@ -48,11 +48,13 @@ export function SetUp({ step, stuck, refresh }: { step: StepName; stuck: boolean
     <Step>
       <Title>Keep the bubble around</Title>
       <Words>
-        To save battery, Android may close Sooth and take the bubble away. It won’t if Sooth may run in the background.
+        To save battery, Android may close Sooth and take the bubble away. To stop that, open the app’s settings, tap{" "}
+        <Words voice="strong">App battery usage</Words> or <Words voice="strong">Battery usage</Words>, and let Sooth run
+        in the background without limits.
       </Words>
       <View style={styles.buttons}>
-        <Button primary onPress={() => NativeSooth.askForBatteryExemption()}>
-          Let it run
+        <Button primary onPress={() => Linking.openSettings()}>
+          Open the app’s settings
         </Button>
         <Button onPress={() => NativeSooth.skipStep(step)}>Skip</Button>
       </View>

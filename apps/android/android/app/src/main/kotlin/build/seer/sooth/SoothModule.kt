@@ -1,13 +1,9 @@
 package build.seer.sooth
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ComponentName
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.PowerManager
-import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.provider.Settings.Secure
 import android.util.Base64
 import build.seer.sooth.take.FAILED
@@ -203,14 +199,6 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     override fun copy(text: String) = copyText(context, text)
-
-    @SuppressLint("BatteryLife")
-    override fun askForBatteryExemption() {
-        val ask = Intent(
-            ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", context.packageName, null),
-        )
-        context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
 
     private fun isGranted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
