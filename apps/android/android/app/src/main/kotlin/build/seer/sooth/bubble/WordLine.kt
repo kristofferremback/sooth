@@ -21,7 +21,7 @@ private const val FADE_AT_END = 0.4f
 /** One line of words that glides along as they come. */
 @SuppressLint("ViewConstructor")
 class WordLine(context: Context, private val look: Look) : View(context) {
-    private class Word(var index: Int, var text: String, var width: Float) {
+    private class Word(val index: Int, var text: String, var width: Float) {
         var left = 0f
         var settled = false
         var tidied = false
@@ -69,10 +69,12 @@ class WordLine(context: Context, private val look: Look) : View(context) {
 
     override fun getRightFadingEdgeStrength() = if (words.isEmpty()) 0f else FADE_AT_END
 
-    fun show(next: List<LineWord>) {
-        val first = next.firstOrNull()?.index ?: 0
-        val end = next.lastOrNull()?.index ?: -1
+    fun show(latest: List<LineWord>) {
+        val first = latest.firstOrNull()?.index ?: 0
+        val end = latest.lastOrNull()?.index ?: -1
         words.removeAll { it.index < first || it.index > end }
+        // A guess with fewer words brings back older ones, which have long glided out.
+        val next = latest.dropWhile { it.index < (words.firstOrNull()?.index ?: 0) }
         var left = words.firstOrNull()?.left ?: 0f
         if (words.isEmpty()) glided = 0f
         val known = words.size

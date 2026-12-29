@@ -170,6 +170,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     /** Another orientation or text size: everything is made anew, as it was. */
     fun recreate() {
         remove()
+        // Known again in a moment. On the turned screen it would push the stone somewhere else.
+        keyboardTop = null
         look = Look(context)
         motion = StoneMotion(look)
         // It was long already.
@@ -185,8 +187,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     fun remove() {
         sliding?.cancel()
         stone.animate().cancel()
-        live?.let(windows::removeViewImmediate)
-        live = null
+        removeLive()
         panel?.let(windows::removeViewImmediate)
         panel = null
         if (added) windows.removeViewImmediate(stoneWindow)
@@ -249,7 +250,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun tappedJustNow() = SystemClock.uptimeMillis() - tappedAt < DOUBLE_TAP_MS
 
     private val liveActions = object : LivePanel.Actions {
-        override fun cancel() = once(actions::cancel)
+        override fun cancel() = once {
+            // Thrown away, whatever is still waiting from before.
+            closeLive(eat = false)
+            actions.cancel()
+        }
 
         override fun finish() = once(actions::finish)
 
@@ -304,7 +309,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun openPanel() {
         when (val state = state) {
             is BubbleState.Recording -> {
-                live?.let(windows::removeViewImmediate)
+                removeLive()
                 live = LivePanel(context, look, motion, liveActions).apply { size = settings.size }
             }
             is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice).apply {
@@ -314,10 +319,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         }
     }
 
-    private fun closeLive() {
+    private fun closeLive(eat: Boolean) {
         val closing = live?.takeIf { !it.closing } ?: return
         makeUntouchable(closing)
-        closing.close(eat = state is BubbleState.Waiting)
+        closing.close(eat)
     }
 
     /** The long stone is round again, and in the round one's place. */
@@ -328,9 +333,15 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         stone.alpha = 1f
         stone.onceDrawn {
             if (live !== old || leaving) return@onceDrawn
-            live = null
-            windows.removeViewImmediate(old)
+            removeLive()
         }
+    }
+
+    private fun removeLive() {
+        val old = live ?: return
+        live = null
+        old.animate().cancel()
+        windows.removeViewImmediate(old)
     }
 
     private fun View.onceDrawn(act: () -> Unit) {
@@ -345,7 +356,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun closePanels() {
-        closeLive()
+        closeLive(eat = state is BubbleState.Waiting)
         val closing = panel ?: return
         panel = null
         // A touch on its way out would land on a button that no longer means anything.
@@ -441,6 +452,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun stay() {
         if (!leaving) return
         leaving = false
+        // With a new panel it isn't the stone that fades in, and its fade out ends with everything removed.
+        stone.animate().cancel()
         fade(1f)
         landed()
     }
