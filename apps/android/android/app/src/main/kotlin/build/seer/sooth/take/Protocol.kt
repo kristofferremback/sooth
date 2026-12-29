@@ -34,10 +34,18 @@ data class TakeContext(
 )
 
 @Serializable
+data class Models(val transcriptionModel: String, val cleanupModel: String, val cleanupLevel: String)
+
+@Serializable
 sealed interface ClientMessage {
     @Serializable
     @SerialName("start")
-    data class Start(val takeId: String, val context: TakeContext) : ClientMessage
+    data class Start(
+        val takeId: String,
+        val context: TakeContext,
+        val overrides: Models? = null,
+        val save: Boolean = true,
+    ) : ClientMessage
 
     @Serializable
     @SerialName("finish")
@@ -76,7 +84,7 @@ sealed interface ServerMessage {
 
     @Serializable
     @SerialName("result")
-    data class Result(val text: String, val raw: String) : ServerMessage
+    data class Result(val text: String, val raw: String, val cleanup: String) : ServerMessage
 
     @Serializable
     @SerialName("saved")

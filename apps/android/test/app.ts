@@ -41,6 +41,31 @@ async function signIn(): Promise<string> {
   return token
 }
 
+/** A sound that is still one after Opus. The fake server hears `provider.hears` in it. */
+function tone(ms: number): Uint8Array {
+  const samples = Int16Array.from({ length: ms * 16 }, (_, i) => 8_000 * Math.sin((2 * Math.PI * 440 * i) / 16_000))
+  return new Uint8Array(samples.buffer)
+}
+
+/** One that the server has saved, with a few seconds of silence to play. */
+async function dictateTone(): Promise<void> {
+  await phone.hear(joinAudio(tone(300), PAUSE, PAUSE, PAUSE, PAUSE, PAUSE))
+  await phone.openField("text")
+  await phone.tap("stone")
+  await phone.until(({ settled }) => !!settled, "the words in the panel")
+  await Bun.sleep(4_000)
+  await phone.tap("tick")
+  await phone.until(({ unsent, recent }) => unsent === 0 && recent.length > 0, "the take to be saved")
+}
+
+async function giveRecoveryKey(): Promise<void> {
+  await phone.press("Enter your recovery key")
+  await phone.see("Open my takes")
+  await phone.paste(backend.user.recoveryKey)
+  await phone.closeKeyboard()
+  await phone.press("Open my takes")
+}
+
 async function dictate(...words: number[]): Promise<void> {
   await phone.hear(joinAudio(speak(...words), PAUSE))
   await phone.openField("text")
@@ -61,7 +86,7 @@ test("should get from a fresh install to the first dictation", async () => {
   await phone.press("Skip")
   await phone.see("Keep the bubble around")
   await phone.press("Skip")
-  await phone.see("Your texts will show up here")
+  await phone.see("Your takes will show up here")
 
   await dictate(1, 2, 3)
   await phone.until(({ state }) => state === "Done", "the tick")
@@ -95,7 +120,8 @@ test("should leave nothing on the phone and no device on the server after signin
   const devices = await backend.devices()
   await phone.openApp()
   await phone.see(written(4, 5))
-  await phone.scrollDown()
+  await phone.press("Settings")
+  await phone.scrollTo("Sign out")
   await phone.press("Sign out")
   await phone.see("Sign in")
   expect(await phone.look()).toMatchObject({ signedIn: false, recent: [] })
@@ -112,9 +138,12 @@ test("should ask before signing out when that loses a recording", async () => {
     await Bun.sleep(1_000)
     await phone.tap("tick")
     await phone.until(({ state }) => state === "Noticing", "the notice", 20_000)
+    // It would lie over the button.
+    await phone.until(({ state }) => state === "Rest", "the notice to go", 30_000)
     await phone.openApp()
     await phone.see("1\u00a0recording is waiting to be sent.")
-    await phone.scrollDown()
+    await phone.press("Settings")
+    await phone.scrollTo("Sign out")
     await phone.press("Sign out")
     await phone.see("Sign out and lose 1\u00a0recording")
     // Sooner than this the second press counts as a double tap.
@@ -138,16 +167,19 @@ test("should say why a recording waits until the server takes it", async () => {
     await phone.tap("stone")
     const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
     expect(notice).toStartWith("The server can’t use the model you chose under Speech to text.")
+    // The bubble has a button with the same name.
+    await phone.until(({ state }) => state === "Rest", "the notice to go", 30_000)
     await phone.openApp()
     await phone.see(notice!)
-    await phone.see("Open settings")
+    await phone.press("Open settings")
+    // Another model solves it, without leaving the app.
+    await phone.press("Deepgram Nova-3")
+    await phone.until(({ unsent }) => unsent === 0, "the recording to be saved")
   } finally {
     await backend.useModel(true)
   }
-  await phone.goHome()
-  await phone.openApp()
+  await phone.press("Takes")
   await phone.see(written(12, 13))
-  await phone.until(({ unsent }) => unsent === 0, "the recording to be saved")
 })
 
 test("should keep the texts and send what waits after signing in again when the device was removed", async () => {
@@ -171,4 +203,110 @@ test("should keep the texts and send what waits after signing in again when the 
   await backend.answerSignIn((await phone.see(CODE)).name, true)
   await phone.until(({ unsent, signedIn }) => signedIn && unsent === 0, "the recording to be sent", 30_000)
   await phone.see(written(8, 9))
+})
+
+test("should play, run again and delete a take once the phone has the recovery key", async () => {
+  await signIn()
+  const { provider } = backend.server
+  try {
+    provider.hears = 5
+    await dictateTone()
+    const five = /^(ZEBRA5 ?)+$/
+    const six = /^(ZEBRA6 ?)+$/
+    await phone.openApp()
+    await phone.see(five)
+    await giveRecoveryKey()
+    await phone.press("Play")
+    await phone.see("Pause")
+    await phone.see("Play")
+
+    await phone.press("Said")
+    await phone.see(/^(zebra5 ?)+$/)
+    await phone.press("Written")
+
+    provider.hears = 6
+    await phone.press("Run again")
+    await phone.see(six)
+    await phone.press("Old")
+    await phone.see(five)
+    await phone.press("Keep the old one")
+    await phone.press("Run again")
+    await phone.see(six)
+    await phone.press("Use the new text")
+    await phone.see("Run again")
+    await phone.see(six)
+    const [saved] = await backend.recordings()
+    expect(saved!.text).toMatch(six)
+    expect((await phone.look()).recent).toEqual([saved!.text])
+
+    const before = (await backend.recordings()).length
+    await phone.press("Delete")
+    await phone.see("Delete for good")
+    await Bun.sleep(500)
+    await phone.press("Delete for good")
+    await phone.see("Deleted")
+    expect(await backend.recordings()).toHaveLength(before - 1)
+    expect((await phone.look()).recent).toEqual([])
+  } finally {
+    provider.hears = null
+  }
+})
+
+test("should find a take by what was said, also one from another device", async () => {
+  await signIn()
+  await dictate(21, 22)
+  await phone.until(({ unsent, recent }) => unsent === 0 && recent.length === 1, "the take to be saved")
+  await phone.openApp()
+  await giveRecoveryKey()
+  await phone.see(written(21, 22))
+  await phone.press("Search what you’ve said")
+  await phone.paste("zebra22")
+  await phone.see("1 take found")
+  await phone.paste("x")
+  await phone.see("Nothing found. Try fewer or other words.")
+})
+
+test("should refuse a recovery key that isn't whole or is someone else's", async () => {
+  await signIn()
+  await phone.openApp()
+  await phone.press("Enter your recovery key")
+  await phone.see("Open my takes")
+  await phone.paste("ABCD-1234")
+  await phone.closeKeyboard()
+  await phone.press("Open my takes")
+  await phone.see("That isn’t a whole recovery key. Check for missing or mistyped characters.")
+})
+
+test("should change words, settings and devices from the phone", async () => {
+  await signIn()
+  await phone.openApp()
+  await phone.press("Words")
+  await phone.press("Add words, separated by commas")
+  await phone.paste("Seer,Kotlin")
+  await phone.closeKeyboard()
+  await phone.press("Add")
+  await phone.press("Remove Threa")
+  await phone.see("Removed Threa")
+  await phone.press("Undo")
+  await phone.see("Remove Threa")
+  await phone.press("Remove Seer")
+
+  await phone.press("Settings")
+  await phone.press("Claude Haiku 5.5")
+  await phone.scrollTo(/^Light/)
+  await phone.press(/^Light/)
+  await phone.scrollTo(/^Remove, /)
+  await phone.press(/^Remove, /)
+  await phone.see(/^Remove for good, /)
+  const devices = await backend.devices()
+  await Bun.sleep(500)
+  await phone.press(/^Remove for good, /)
+  await phone.seeGo(/^Remove for good, /)
+  expect(await backend.devices()).toHaveLength(devices.length - 1)
+  const { words, cleanupModel, cleanupLevel } = await backend.settings()
+  expect({ words: words.toSorted(), cleanupModel, cleanupLevel }).toEqual({
+    words: ["Kotlin", "Threa"],
+    cleanupModel: "anthropic/claude-haiku-5.5",
+    cleanupLevel: "light",
+  })
 })

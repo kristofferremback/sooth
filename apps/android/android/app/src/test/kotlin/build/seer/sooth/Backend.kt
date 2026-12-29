@@ -4,6 +4,7 @@ import java.io.Closeable
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -12,7 +13,19 @@ import okhttp3.Request
 /** The real server, from apps/android/test/serve.ts, in a process of its own. */
 class Backend : Closeable {
     @Serializable
-    private data class Where(val origin: String, val control: String, val email: String, val token: String)
+    private data class Where(
+        val origin: String,
+        val control: String,
+        val email: String,
+        val token: String,
+        val userId: String,
+        val publicKey: String,
+        val recoveryKey: String,
+    )
+
+    /** As the server has it. */
+    @Serializable
+    data class Sealed(val id: String, val payload: String)
 
     @Serializable
     data class Context(val terms: List<String>, val before: String, val after: String, val app: String)
@@ -39,11 +52,17 @@ class Backend : Closeable {
     val origin = where.origin
     val email = where.email
     val token = where.token
+    val userId = where.userId
+    val publicKey: ByteArray = Base64.getDecoder().decode(where.publicKey)
+    val recoveryKey = where.recoveryKey
 
     fun tell(action: String): String {
         val request = Request.Builder().url("${where.control}/$action").build()
         return http.newCall(request).execute().use { it.body?.string().orEmpty() }
     }
+
+    /** Of [said] 1 and 2. */
+    fun record(): Sealed = json.decodeFromString(tell("record"))
 
     fun recordings(): List<Recording> = json.decodeFromString(tell("recordings"))
 

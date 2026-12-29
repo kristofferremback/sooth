@@ -44,6 +44,19 @@ class RecentTexts(private val file: File, private val sealer: Sealer, private va
         }
     }
 
+    /** It was deleted or run again elsewhere in the app. */
+    fun change(id: String, text: String?) {
+        synchronized(this) {
+            val old = find(id) ?: return
+            unwritten = unwritten.filterNot { it.id == id }
+            val all = merge(read()).mapNotNull { if (it.id != id) it else text?.let { next -> old.copy(text = next) } }
+            sealer.write(file, Json.encodeToString(all).encodeToByteArray())
+            stored = all
+            unwritten = emptyList()
+        }
+        onChange()
+    }
+
     fun clear() {
         synchronized(this) {
             stored = emptyList()

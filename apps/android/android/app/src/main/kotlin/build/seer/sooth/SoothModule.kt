@@ -9,6 +9,10 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 import android.provider.Settings.Secure
+import android.util.Base64
+import build.seer.sooth.take.FAILED
+import build.seer.sooth.take.Part
+import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.logFailure
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
@@ -19,7 +23,14 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.facebook.react.uimanager.ViewManager
+import java.security.GeneralSecurityException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+private val json = Json { ignoreUnknownKeys = true }
 
 /** What the app's screens may ask and do. The TypeScript side is src/NativeSooth.ts. */
 class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpec(context) {
@@ -28,11 +39,23 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun initialize() {
         super.initialize()
-        sooth.scope.launch { sooth.addListener(listener) }
+        sooth.scope.launch {
+            sooth.addListener(listener)
+            sooth.player.onChange = { (id, playing, positionMs) ->
+                val playback = Arguments.createMap()
+                playback.putString("id", id)
+                playback.putBoolean("playing", playing)
+                playback.putInt("positionMs", positionMs)
+                emitOnPlayback(playback)
+            }
+        }
     }
 
     override fun invalidate() {
-        sooth.scope.launch { sooth.removeListener(listener) }
+        sooth.scope.launch {
+            sooth.removeListener(listener)
+            sooth.player.onChange = {}
+        }
         super.invalidate()
     }
 
@@ -43,6 +66,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             val account = sooth.credentials.read()
             putString("email", account?.email)
             putBoolean("signedIn", account?.token != null)
+            putBoolean("unlocked", sooth.vault.isOpen)
             putBoolean("microphone", isGranted(Manifest.permission.RECORD_AUDIO))
             putBoolean("notifications", isGranted(Manifest.permission.POST_NOTIFICATIONS))
             putString("accessibility", accessibility())
@@ -71,6 +95,61 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
                 pushMap(text)
             }
         }
+    }
+
+    override fun changeRecentText(id: String, text: String?, promise: Promise) = answer(promise) {
+        sooth.recent.change(id, text)
+        null
+    }
+
+    override fun refuseToken(token: String) {
+        sooth.scope.launch { sooth.refuse(token) }
+    }
+
+    override fun unlock(userId: String, publicKey: String, recoveryKey: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) { sooth.unlock(userId, fromBase64(publicKey), recoveryKey) }.name
+    }
+
+    override fun openPayload(id: String, payload: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) { sooth.vault.open(id, Part.PAYLOAD, fromBase64(payload)).decodeToString() }
+    }
+
+    override fun sealPayload(id: String, payload: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.Default) {
+            Base64.encodeToString(sooth.vault.seal(id, Part.PAYLOAD, payload.encodeToByteArray()), Base64.NO_WRAP)
+        }
+    }
+
+    private fun fromBase64(text: String) = Base64.decode(text, Base64.DEFAULT)
+
+    override fun play(id: String, promise: Promise) = start(promise) {
+        sooth.play(id)
+        null
+    }
+
+    override fun pause() {
+        sooth.scope.launch { sooth.stopPlaying() }
+    }
+
+    override fun seek(positionMs: Double) {
+        sooth.scope.launch { sooth.player.seek(positionMs.toInt()) }
+    }
+
+    override fun runAgain(id: String, takeContext: String, models: String, promise: Promise) = start(promise) {
+        val result = sooth.runAgain(id, json.decodeFromString(takeContext), json.decodeFromString(models))
+        Arguments.createMap().apply {
+            putString("text", result.text)
+            putString("raw", result.raw)
+            putString("cleanup", result.cleanup)
+        }
+    }
+
+    override fun stopRunningAgain() {
+        sooth.scope.launch { sooth.stopRunningAgain() }
+    }
+
+    override fun retryHeld() {
+        sooth.scope.launch { sooth.takes.retryHeld() }
     }
 
     override fun getToken(promise: Promise) = answer(promise) { sooth.credentials.signedIn?.token }
@@ -135,6 +214,25 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             } catch (error: Exception) {
                 logFailure("Answering the app", error)
                 promise.reject("storage", "The phone couldn't store this", error)
+            }
+        }
+    }
+
+    /** The code of a rejection says what went wrong: src/server.ts makes words of it. */
+    private fun start(promise: Promise, get: suspend () -> Any?) {
+        sooth.scope.launch {
+            try {
+                promise.resolve(get())
+            } catch (error: CancellationException) {
+                promise.reject("stopped", "Stopped", error)
+            } catch (error: RefusedException) {
+                promise.reject(error.problem, "It was refused", error)
+            } catch (error: GeneralSecurityException) {
+                logFailure("Opening a recording", error)
+                promise.reject("damaged", "It can't be opened", error)
+            } catch (error: Exception) {
+                logFailure("Working for the app", error)
+                promise.reject(FAILED, "It didn't work", error)
             }
         }
     }

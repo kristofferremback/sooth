@@ -2,6 +2,8 @@
  * A backend for one Kotlin test, which says over HTTP what should go wrong and asks what the server has. Prints where
  * it is as one line of JSON, and stops when its stdin ends.
  */
+import { toBase64 } from "../../../packages/crypto/src"
+import { newTakeId, speak } from "../../server/test/test-server"
 import { Backend } from "./backend"
 
 const backend = await Backend.start()
@@ -22,6 +24,15 @@ const actions: Record<string, () => unknown> = {
   model: () => backend.useModel(true),
   revoke: () => backend.revoke(),
   pair: async () => ({ token: await server.pairDevice(user.cookie) }),
+  record: async () => {
+    const takeId = newTakeId()
+    const take = await server.openTake(user.token, { takeId })
+    const audio = speak(1, 2)
+    take.sendAudio(audio)
+    take.send({ type: "finish", bytes: audio.length })
+    await take.waitFor("saved")
+    return (await server.request("GET", `/api/recordings/${takeId}`, user.token)).json()
+  },
   recordings: () => backend.recordings(),
   diagnostics: () => server.logs.filter(({ event }) => event === "device_diagnostic").map(({ fields }) => fields),
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
@@ -36,7 +47,15 @@ const control = Bun.serve({
   },
 })
 console.log(
-  JSON.stringify({ origin: proxy.url, control: control.url.origin, email: backend.email, token: user.token }),
+  JSON.stringify({
+    origin: proxy.url,
+    control: control.url.origin,
+    email: backend.email,
+    token: user.token,
+    userId: user.id,
+    publicKey: toBase64(user.identity.publicKey),
+    recoveryKey: user.recoveryKey,
+  }),
 )
 await Bun.stdin.text()
 await backend.stop()

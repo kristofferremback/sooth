@@ -1,10 +1,10 @@
 import { Api } from "@sooth/client/api"
 import type { DeviceStart } from "@sooth/protocol"
 import { useEffect, useState } from "react"
-import { BackHandler, Platform, StyleSheet, View } from "react-native"
+import { Platform, StyleSheet, View } from "react-native"
 import NativeSooth from "./NativeSooth"
 import { explain, isUnreachable, openWeb, server, signOut, sleep } from "./server"
-import { Button, Step, Title, Words } from "./ui"
+import { Button, Problem, Step, Title, useBack, Words } from "./ui"
 
 type State =
   | { kind: "loading" | "idle" | "starting" | "expired" | "denied" }
@@ -149,15 +149,8 @@ export function SignInButton({ signIn }: { signIn: SignIn }) {
 export function SigningIn({ signIn }: { signIn: SignIn }) {
   const { state, problem, openPage, start, cancel } = signIn
   const waiting = state.kind === "waiting"
-  useEffect(() => {
-    // While it waits, going back leaves the app like anywhere else, and the sign-in goes on.
-    if (waiting) return
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      void cancel()
-      return true
-    })
-    return () => subscription.remove()
-  }, [waiting])
+  // While it waits, going back leaves the app like anywhere else, and the sign-in goes on.
+  useBack(!waiting, () => void cancel())
 
   if (waiting) {
     const { userCode } = state.request
@@ -202,18 +195,8 @@ export function SigningIn({ signIn }: { signIn: SignIn }) {
 
 const hostOf = (origin: string) => origin.replace(/^https?:\/\//, "")
 
-export function Problem({ children }: { children: string | null }) {
-  if (!children) return null
-  return (
-    <Words color="danger" accessibilityLiveRegion="polite" style={styles.problem}>
-      {children}
-    </Words>
-  )
-}
-
 const styles = StyleSheet.create({
   first: { marginTop: 16 },
   buttons: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 8, marginTop: 24 },
   code: { fontFamily: "monospace", marginTop: 20, marginBottom: 20 },
-  problem: { marginTop: 12 },
 })

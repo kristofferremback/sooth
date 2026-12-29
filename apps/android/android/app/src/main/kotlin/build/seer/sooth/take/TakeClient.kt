@@ -51,7 +51,7 @@ sealed interface TakeEvent {
     /** It will be tried again. `attempt` starts over when the take gets further than before. */
     data class Interrupted(val attempt: Int, val problem: String) : TakeEvent
 
-    data class Result(val text: String) : TakeEvent
+    data class Result(val text: String, val raw: String, val cleanup: String) : TakeEvent
 
     /** Saved, cancelled, or nothing to save when `problem` is null. Otherwise trying again can't help. */
     data class Ended(val problem: String?) : TakeEvent
@@ -71,6 +71,8 @@ class TakeClient(
     /** An earlier process may have told the server about this take. */
     private val resumed: Boolean = false,
     private val silenceMs: Long = SILENCE_MS,
+    /** To write a recording out once more with these models. That isn't saved, so the result is the end of it. */
+    private val again: Models? = null,
     private val emit: (TakeEvent) -> Unit,
 ) {
     private var socket: WebSocket? = null
@@ -145,7 +147,7 @@ class TakeClient(
         override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) {
             opened = true
             started = true
-            send(ClientMessage.Start(file.id, context))
+            send(ClientMessage.Start(file.id, context, again, save = again == null))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {
@@ -216,9 +218,9 @@ class TakeClient(
                 if (!hasResult) {
                     attempt = 0
                     hasResult = true
-                    emit(TakeEvent.Result(message.text))
+                    emit(TakeEvent.Result(message.text, message.raw, message.cleanup))
                 }
-                if (message.raw.isEmpty()) end(null)
+                if (message.raw.isEmpty() || again != null) end(null)
             }
             // The server closes after this, and a cancelled take then deletes its recording.
             ServerMessage.Saved -> if (!cancelled) end(null)

@@ -27,6 +27,7 @@ class TestReceiver : BroadcastReceiver() {
                 val createdAt = System.currentTimeMillis() - intent.getStringExtra("ago").orEmpty().toLong()
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
             }
+            "copy" -> copyText(context, intent.getStringExtra("text").orEmpty())
             "tree" -> return tree(sooth.bubble)
             // After the answer, or `am broadcast` would wait for it.
             "crash" -> Handler(Looper.getMainLooper()).postDelayed({ error("Said $SECRET") }, 500)

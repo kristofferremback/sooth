@@ -1,4 +1,5 @@
-import { Api, openRecording, type OpenedRecording } from "@sooth/client"
+import { Api, openRecording } from "@sooth/client"
+import type { Me, OpenedRecording, Settings } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
 import { completion, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
 
@@ -51,6 +52,10 @@ export class Backend {
   async revoke(token = this.user.token): Promise<void> {
     const own = (await new Api(this.server.baseUrl, token).devices()).find(({ current }) => current)
     await this.server.request("DELETE", `/api/devices/${own!.id}`, this.user.cookie)
+  }
+
+  async settings(): Promise<Settings> {
+    return ((await (await this.server.request("GET", "/api/me", this.user.cookie)).json()) as Me).settings
   }
 
   /** Every device of the user, by its name. */

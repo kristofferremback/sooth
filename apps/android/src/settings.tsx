@@ -1,0 +1,211 @@
+import { when } from "@sooth/client/time"
+import type { Device, SettingsPatch } from "@sooth/protocol"
+import { CLEANUP_LEVELS, CLEANUP_MODELS, DEVICE_KINDS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
+import { useEffect, useState } from "react"
+import { StyleSheet, View } from "react-native"
+import { useConnection, useSettings, type Account } from "./account"
+import { colors } from "./look"
+import NativeSooth, { type SoothState } from "./NativeSooth"
+import { useNotice } from "./notice"
+import { explain, openWeb, server } from "./server"
+import type { SignIn } from "./sign-in"
+import { recordings } from "./takes"
+import { Button, ConfirmButton, Failure, Heading, Loading, Press, Screen, Title, Words } from "./ui"
+
+export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; signIn: SignIn; unlock: () => void }) {
+  const { account, error, connect } = useConnection()
+  return (
+    <Screen>
+      <Title>Settings</Title>
+      {account ? (
+        <>
+          <Choices account={account} />
+          <Devices account={account} />
+          {account.me.owner && <Invites />}
+        </>
+      ) : error ? (
+        <Failure error={error} retry={connect} />
+      ) : (
+        <Loading />
+      )}
+      <Heading>Account</Heading>
+      <Words color="quiet">{state.email}</Words>
+      {!state.unlocked && account?.me.publicKey && <Button onPress={unlock}>Enter your recovery key</Button>}
+      <SignOut unsent={state.unsentTakes} signOut={signIn.signOut} />
+    </Screen>
+  )
+}
+
+export function SignOut({ unsent, signOut }: { unsent: number; signOut: () => Promise<void> }) {
+  return (
+    <ConfirmButton
+      label="Sign out"
+      question={unsent > 0 ? `Sign out and lose ${recordings(unsent)}` : null}
+      busyLabel="Signing out"
+      action={signOut}
+    />
+  )
+}
+
+function Choices({ account }: { account: Account }) {
+  const settings = useSettings(account)
+  const say = useNotice()
+  const change = (patch: SettingsPatch) =>
+    void account.live
+      .change(patch)
+      // The server may have refused a recording because of what was chosen before.
+      .then(() => NativeSooth.retryHeld())
+      .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
+  return (
+    <>
+      <Choice
+        title="Speech to text"
+        hint="Turns your voice into words."
+        options={TRANSCRIPTION_MODELS}
+        value={settings.transcriptionModel}
+        onChange={(transcriptionModel) => change({ transcriptionModel })}
+      />
+      <Choice
+        title="Tidy-up model"
+        hint="Turns those words into proper writing."
+        options={CLEANUP_MODELS}
+        value={settings.cleanupModel}
+        onChange={(cleanupModel) => change({ cleanupModel })}
+      />
+      <Choice
+        title="Tidy-up level"
+        options={CLEANUP_LEVELS}
+        value={settings.cleanupLevel}
+        onChange={(cleanupLevel) => change({ cleanupLevel })}
+      />
+    </>
+  )
+}
+
+function Choice<T extends string>(props: {
+  title: string
+  hint?: string
+  options: readonly { id: T; name: string; description?: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  const { title, hint, options, value, onChange } = props
+  return (
+    <>
+      <Heading>{title}</Heading>
+      {hint && <Words color="quiet">{hint}</Words>}
+      <View accessibilityRole="radiogroup" accessibilityLabel={title} style={styles.options}>
+        {options.map(({ id, name, description }) => {
+          const checked = id === value
+          return (
+            <Press
+              key={id}
+              style={styles.option}
+              onPress={() => onChange(id)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+            >
+              <View style={[styles.ring, checked && styles.ringChecked]}>{checked && <View style={styles.dot} />}</View>
+              <View style={styles.fill}>
+                <Words>{name}</Words>
+                {description && (
+                  <Words size="small" color="quiet">
+                    {description}
+                  </Words>
+                )}
+              </View>
+            </Press>
+          )
+        })}
+      </View>
+    </>
+  )
+}
+
+const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1)
+
+function Devices({ account: { api } }: { account: Account }) {
+  const say = useNotice()
+  const [devices, setDevices] = useState<Device[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const load = async () => {
+    setError(null)
+    try {
+      setDevices(await api.devices())
+    } catch (error) {
+      setError(error)
+    }
+  }
+  useEffect(() => void load(), [api])
+  const remove = async (id: string) => {
+    try {
+      await api.revokeDevice(id)
+      setDevices((devices) => devices && devices.filter((device) => device.id !== id))
+    } catch (error) {
+      say({ text: explain(error), failed: true })
+    }
+  }
+  return (
+    <>
+      <Heading>Devices</Heading>
+      {error ? <Failure error={error} retry={load} /> : !devices && <Loading />}
+      {devices?.map(({ id, name, kind, lastUsedAt, current }) => (
+        <View key={id} style={styles.device}>
+          <View style={styles.fill}>
+            <Words>{name}</Words>
+            <Words size="small" color="quiet">
+              {current
+                ? "This phone"
+                : `${capitalized(DEVICE_KINDS[kind])}, ${lastUsedAt ? `last used ${when(lastUsedAt)}` : "not used yet"}`}
+            </Words>
+          </View>
+          {/* Signing out does it for this one. */}
+          {!current && (
+            <ConfirmButton label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
+          )}
+        </View>
+      ))}
+    </>
+  )
+}
+
+function Invites() {
+  const say = useNotice()
+  return (
+    <>
+      <Heading>Invites</Heading>
+      <Press
+        style={styles.link}
+        onPress={async () => {
+          const problem = await openWeb(`${server}/settings`)
+          if (problem) say({ text: problem, failed: true })
+        }}
+        accessibilityRole="link"
+        accessibilityHint="Opens in your browser"
+      >
+        <Words style={styles.linkText}>Invite people on the web</Words>
+      </Press>
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  options: { marginTop: 4 },
+  option: { flexDirection: "row", gap: 16, minHeight: 48, paddingVertical: 12 },
+  ring: {
+    width: 22,
+    height: 22,
+    marginTop: 2,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: colors.quiet,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ringChecked: { borderColor: colors.ink },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.ink },
+  device: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 20, minHeight: 64 },
+  link: { minHeight: 48, justifyContent: "center", alignSelf: "flex-start" },
+  linkText: { textDecorationLine: "underline" },
+})

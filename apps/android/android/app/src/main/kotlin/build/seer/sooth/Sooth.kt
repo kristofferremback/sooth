@@ -6,11 +6,21 @@ import android.net.Network
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import build.seer.sooth.take.Credentials
+import build.seer.sooth.take.Models
 import build.seer.sooth.take.RecentTexts
+import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
+import build.seer.sooth.take.Server
+import build.seer.sooth.take.TakeContext
+import build.seer.sooth.take.TakeEvent
+import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeList
+import build.seer.sooth.take.UNAUTHORIZED
+import build.seer.sooth.take.Vault
+import build.seer.sooth.take.fetchAudio
 import build.seer.sooth.take.keepFailure
 import build.seer.sooth.take.logFailure
+import build.seer.sooth.take.runAgain
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -18,7 +28,10 @@ import javax.crypto.SecretKey
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -34,6 +47,7 @@ class Sooth(private val context: Context) {
     private val sealer = Sealer(::keystoreKey)
     private val listeners = mutableSetOf<() -> Unit>()
     val credentials = Credentials(File(context.filesDir, "account"), sealer)
+    val vault = Vault(File(context.filesDir, "key"), sealer)
     val recent = RecentTexts(File(context.filesDir, "recent"), sealer, ::changed)
     val settings = Settings(context, ::changed)
     private val http = OkHttpClient()
@@ -42,6 +56,13 @@ class Sooth(private val context: Context) {
         File(context.filesDir, "takes"), sealer, http, BuildConfig.SERVER, credentials, recent, scope,
         onChange = ::changed,
     ) { notifyReady(context, it) }
+
+    val player = Player(context, scope)
+    private val opening = OneAtATime()
+    private val again = OneAtATime()
+
+    /** Audio of recordings that run again, as in [takes]. An earlier process may have left some. */
+    private val againDir = File(context.cacheDir, "again")
 
     /** A sign-in that waits for the browser. The app may be killed meanwhile. */
     private val pendingSignInFile = File(context.filesDir, "pending-sign-in")
@@ -66,6 +87,7 @@ class Sooth(private val context: Context) {
         diagnostics.start(context)
         keepFailure = { diagnostics.note("failure", it) }
         createNotificationChannels(context)
+        againDir.deleteRecursively()
         takes.load()
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -78,7 +100,7 @@ class Sooth(private val context: Context) {
     }
 
     fun signIn(email: String, token: String) {
-        if (credentials.account?.email != email) recent.clear()
+        if (credentials.account?.email != email) forgetRecordings()
         credentials.signIn(email, token)
         pendingSignIn = null
         takes.retryHeld()
@@ -90,11 +112,67 @@ class Sooth(private val context: Context) {
     fun signOut() {
         bubble?.dictation?.stopForSignOut()
         takes.clear()
+        forgetRecordings()
         credentials.clear()
-        recent.clear()
         cancelNotifications(context)
         changed()
     }
+
+    private fun forgetRecordings() {
+        opening.stop()
+        again.stop()
+        player.unload()
+        vault.clear()
+        recent.clear()
+    }
+
+    /** From the start, unless it is the one that was playing last. */
+    suspend fun play(id: String) = opening.run {
+        if (player.id != id) player.load(id, ask { fetchAudio(it, vault, id) })
+        player.play()
+    }
+
+    /** Also what would have played in a moment. */
+    fun stopPlaying() {
+        opening.stop()
+        player.pause()
+    }
+
+    /** What the server makes of a recording now. Nothing is saved. */
+    suspend fun runAgain(id: String, context: TakeContext, models: Models): TakeEvent.Result = again.run {
+        ask { server ->
+            val opus = fetchAudio(server, vault, id)
+            val file = TakeFile.create(againDir, sealer)
+            File(againDir, file.id).mkdirs()
+            runAgain(server, file, context, models) { added ->
+                decodeOpus(opus) { pcm ->
+                    file.append(pcm, pcm.size)
+                    added()
+                }
+            }
+        }
+    }
+
+    fun stopRunningAgain() = again.stop()
+
+    private suspend fun <Answer> ask(question: suspend (Server) -> Answer): Answer {
+        val token = credentials.signedIn?.token ?: throw RefusedException(UNAUTHORIZED)
+        return try {
+            question(Server(http, BuildConfig.SERVER, token))
+        } catch (error: RefusedException) {
+            if (error.problem == UNAUTHORIZED) refuse(token)
+            throw error
+        }
+    }
+
+    /** The server no longer takes it. */
+    fun refuse(token: String) {
+        credentials.reject(token)
+        changed()
+    }
+
+    fun unlock(userId: String, publicKey: ByteArray, recoveryKey: String): Vault.Answer =
+        vault.unlock(userId, publicKey, recoveryKey).also { changed() }
 
     /** Called on the main thread after anything that the app's screens show may have changed. */
     fun addListener(listener: () -> Unit) {
@@ -119,6 +197,21 @@ class Sooth(private val context: Context) {
             .setKeySize(256)
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).apply { init(spec) }.generateKey()
+    }
+}
+
+/** Something that people wait for. Asking for the next one stops the one before. On the main thread. */
+private class OneAtATime {
+    private var job: Job? = null
+
+    suspend fun <Answer> run(work: suspend () -> Answer): Answer {
+        stop()
+        job = currentCoroutineContext().job
+        return work()
+    }
+
+    fun stop() {
+        job?.cancel()
     }
 }
 

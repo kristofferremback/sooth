@@ -176,9 +176,34 @@ export class Phone {
     await this.shell(`input tap ${at[0]} ${at[1]}`)
   }
 
-  async scrollDown(): Promise<void> {
-    for (let i = 0; i < 3; i++) await this.shell("input swipe 500 1700 500 500 200")
-    await Bun.sleep(1_000)
+  /** Where the cursor is, once there is one. Typed keys come so slowly on an emulator that Android drops some. */
+  async paste(text: string): Promise<void> {
+    for (const deadline = Date.now() + 10_000; !(await this.keyboardOpen()); await Bun.sleep(100)) {
+      if (Date.now() > deadline) throw new Error("The keyboard didn't open")
+    }
+    await this.tell("copy", { text })
+    await this.shell("input keyevent KEYCODE_PASTE")
+  }
+
+  /** Down, until it is on the screen and nothing moves any more. */
+  async scrollTo(name: string | RegExp): Promise<void> {
+    let last = ""
+    for (let i = 0; i < 40; i++) {
+      const found = await this.see(name, 300).catch(() => null)
+      const at = found ? found.at.join() : ""
+      if (at && at === last) return
+      last = at
+      if (!found) await this.shell("input swipe 500 1500 500 900 300")
+      await Bun.sleep(400)
+    }
+    throw new Error(`${name} isn't on the screen`)
+  }
+
+  async seeGo(name: RegExp): Promise<void> {
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline; await Bun.sleep(200)) {
+      if (!(await this.things()).some(({ names }) => names.some((one) => name.test(one)))) return
+    }
+    throw new Error(`${name} is still there`)
   }
 
   /** The bubble sees everything that is on the screen. Without it uiautomator looks, which would switch it off. */

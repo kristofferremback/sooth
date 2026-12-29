@@ -6,12 +6,29 @@ export const { server } = NativeSooth.getConstants()
 
 export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
-export const isUnreachable = (error: unknown) => error instanceof ApiRequestError && error.status === null
+/** Also the code of what SoothModule.kt rejects with. */
+const codeOf = (error: unknown) => (error as { code?: string } | null)?.code
+
+export const isUnreachable = (error: unknown) => codeOf(error) === "unreachable"
+/** Someone stopped it, so there is nothing to say. */
+export const isStopped = (error: unknown) => codeOf(error) === "stopped"
 
 /** What went wrong and what to do. */
 export function explain(error: unknown): string {
-  if (isUnreachable(error)) return "Can’t reach Sooth. Check your connection and try again."
-  return "Something went wrong. Try again in a moment."
+  switch (codeOf(error)) {
+    case "unreachable":
+      return "Can’t reach Sooth. Check your connection and try again."
+    case "damaged":
+      return "This recording can’t be opened. It may be damaged."
+    case "not_found":
+      return "This recording is no longer there. It was deleted somewhere else."
+    case "audio_busy":
+      return "Something else needs the sound now, such as a call. Try again after it."
+    case "transcription_unavailable":
+      return "That speech-to-text model isn’t available now. Choose another one under Settings."
+    default:
+      return "Something went wrong. Try again in a moment."
+  }
 }
 
 /** Signing out doesn't wait any longer than this for a server that may be out of reach. */

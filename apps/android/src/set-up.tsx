@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react"
-import { BackHandler, Linking, PermissionsAndroid, StyleSheet, View, type Permission } from "react-native"
+import { useState } from "react"
+import { Linking, PermissionsAndroid, StyleSheet, View, type Permission } from "react-native"
 import NativeSooth, { type SoothState } from "./NativeSooth"
-import { Button, Step, Title, Words } from "./ui"
+import { Button, Step, Title, useBack, Words } from "./ui"
 
 type StepName = "microphone" | "accessibility" | "notifications" | "battery"
 
@@ -94,14 +94,7 @@ const openAccessibility = () => Linking.sendIntent("android.settings.ACCESSIBILI
 
 function Accessibility() {
   const [greyedOut, setGreyedOut] = useState(false)
-  useEffect(() => {
-    if (!greyedOut) return
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      setGreyedOut(false)
-      return true
-    })
-    return () => subscription.remove()
-  }, [greyedOut])
+  useBack(greyedOut, () => setGreyedOut(false))
 
   if (greyedOut) {
     return (
