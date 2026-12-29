@@ -840,7 +840,10 @@ test("should tell anyone who can see what, before they sign in", async () => {
   const visitor = await Visitor.open(startServer())
   const { page } = visitor
   await page.goto("/")
-  await page.getByRole("link", { name: "See who can see what" }).click()
+  await page.getByRole("link", { name: "Privacy policy" }).click()
+  await visitor.heading("Privacy policy")
+  expect((await page.reload())!.status()).toBe(200)
+  await page.getByRole("link", { name: "Who can see what" }).click()
   await visitor.heading("Who can see what")
   await page.reload()
   await visitor.heading("Only you")

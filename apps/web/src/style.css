@@ -815,15 +815,15 @@ p + .add {
   margin-top: 6px;
 }
 
-.deleting {
+.prose {
   margin-block: 28px 20px;
 }
 
-.deleting > * + * {
+.prose > * + * {
   margin-top: 12px;
 }
 
-.deleting + .tools {
+.prose + .tools {
   margin-left: calc(var(--label-column) + var(--gap) - var(--tool-inset));
 }
 

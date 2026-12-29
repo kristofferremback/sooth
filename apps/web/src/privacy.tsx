@@ -1,0 +1,127 @@
+import { SOURCE_URL } from "@sooth/protocol"
+import { Link } from "./router"
+import { Screen, Section } from "./ui"
+
+/** What we promise by law, so the date below changes with every word. Google Play links here. */
+export function Privacy() {
+  return (
+    <Screen title="Privacy policy">
+      <div className="inset prose">
+        <p>29 December 2026</p>
+        <p>
+          Sooth turns what you say into text. It’s made and run by Kristoffer Remback in Sweden, who is responsible for
+          your data. Questions or requests: <Email />.
+        </p>
+        <p>This covers the Sooth app for Android, the command line program and sooth.seer.build.</p>
+      </div>
+      <Section title="What Sooth uses while you dictate">
+        <ul className="points">
+          <li>The sound from your microphone, from when you start until you stop.</li>
+          <li>
+            The app you’re in, the text around your cursor and names on the screen, so that names are spelled right and
+            the text fits in. Sooth reads this through Android’s accessibility service.
+          </li>
+          <li>Your own words, your instructions and your choice of models.</li>
+        </ul>
+        <p>
+          The server needs all this to write your text. It keeps it in memory until the recording is saved, and never
+          writes it to a disk or a log unlocked.
+        </p>
+      </Section>
+      <Section title="What is stored locked">
+        <ul className="points">
+          <li>
+            Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
+          </li>
+          <li>Your words, instructions and choice of models.</li>
+        </ul>
+        <p>
+          Only your recovery key opens these. We don’t have it, so we can’t read them, or get them back if you lose the
+          key.
+        </p>
+      </Section>
+      <Section title="What we can see">
+        <ul className="points">
+          <li>Your email address, which we get from Google when you sign in. We don’t get your password.</li>
+          <li>Your devices and passkeys: their names, and when a device was last used.</li>
+          <li>
+            When you recorded something, for how long and with which models, what it cost, and how many words you’ve
+            added.
+          </li>
+          <li>If the app fails: the kind of error, and your phone’s model and Android version. Never what you said.</li>
+          <li>Web requests, which our hosting company logs and which can include your IP address.</li>
+        </ul>
+        <p>
+          We use this to run Sooth, keep to its limits and costs, and fix problems. There are no ads or trackers, and we
+          don’t sell your data. The website uses cookies only to sign you in.
+        </p>
+      </Section>
+      <Section title="Who else gets data">
+        <ul className="points">
+          <li>
+            The speech company gets the sound, your words and names from the screen. Today that’s{" "}
+            <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>.
+          </li>
+          <li>
+            <a href="https://openrouter.ai/privacy">OpenRouter</a> gets the text, your words and instructions, and what
+            was read from the screen. It passes them to the company behind the model you chose, and we tell it to use
+            only companies that don’t collect user data. If you turn tidy-up off, none of this is sent.
+          </li>
+          <li>
+            <a href="https://railway.com/legal/privacy">Railway</a> runs the server, and{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> stores the locked recordings and backups.
+            Both store them in the EU.
+          </li>
+          <li>
+            <a href="https://policies.google.com/privacy">Google</a> handles your sign-in.
+          </li>
+        </ul>
+        <p>
+          Sooth doesn’t give the speech company or OpenRouter your name or email address. Some of these companies handle
+          data outside the EU, including in the US, and how long they keep it is up to their own terms.
+        </p>
+      </Section>
+      <Section title="How long we keep it">
+        <ul className="points">
+          <li>Recordings, words and settings: until you delete them or your account.</li>
+          <li>
+            When you delete a recording or your account, the keys to it are destroyed at once. Backups can have what’s
+            left for up to three days, but nobody can read it.
+          </li>
+          <li>Older versions of your words and settings can be in backups for up to three days, still locked.</li>
+          <li>Error reports and web logs: up to 30 days.</li>
+          <li>
+            How much was used and what it cost: we keep this after you delete your account, without your email address.
+          </li>
+        </ul>
+      </Section>
+      <Section title="Deleting your account">
+        <p>
+          You can <Link href="/delete-account">delete it here</Link>. Your recordings, words, settings, email address,
+          devices and passkeys go at once.
+        </p>
+      </Section>
+      <Section title="Your rights">
+        <p>
+          You can ask for a copy of your data, or ask us to correct it, delete it or stop using it. Write to <Email />.
+          We use your data because Sooth can’t work without it, and because we need to keep the service safe and its
+          costs under control. If you’re unhappy with how we handle it, you can complain to the Swedish privacy
+          authority, <a href="https://www.imy.se/en/">IMY</a>.
+        </p>
+        <p>Sooth isn’t meant for children under 13.</p>
+      </Section>
+      <Section title="Safety">
+        <p>
+          Everything is sent over an encrypted connection. <a href={SOURCE_URL}>The code is open</a>, so anyone can
+          check what it does. <Link href="/transparency">Who can see what</Link> explains what the locks can and can’t
+          protect you from.
+        </p>
+      </Section>
+      <Section title="Changes">
+        <p>If this changes, we’ll update this page and its date.</p>
+      </Section>
+    </Screen>
+  )
+}
+
+const Email = () => <a href="mailto:sooth@seer.build">sooth@seer.build</a>

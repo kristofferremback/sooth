@@ -234,6 +234,7 @@ function About() {
     <>
       <Heading>About Sooth</Heading>
       <WebLink url={`${server}/transparency`}>Who can see what</WebLink>
+      <WebLink url={`${server}/privacy`}>Privacy policy</WebLink>
       <WebLink url={version?.url ?? SOURCE_URL}>
         {version ? `The code of this app, version ${version.short}` : "The code of Sooth"}
       </WebLink>

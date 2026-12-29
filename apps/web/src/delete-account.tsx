@@ -5,7 +5,7 @@ import { ConfirmButton, explain, Screen, useNotice } from "./ui"
 /** Also for whoever isn't signed in: Google Play links here. */
 export function WhatDeletingDoes() {
   return (
-    <div className="inset deleting">
+    <div className="inset prose">
       <p>This can’t be undone. These go at once:</p>
       <ul className="points">
         <li>Your recordings: the sound, what you said and what was written.</li>

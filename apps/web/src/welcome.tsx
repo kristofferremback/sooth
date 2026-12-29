@@ -62,6 +62,9 @@ export function Welcome({ expired }: { expired: boolean }) {
       <p className="inset quiet">
         Your recordings are locked. Only your own key opens them. <Link href="/transparency">See who can see what</Link>
       </p>
+      <p className="inset quiet">
+        <Link href="/privacy">Privacy policy</Link>
+      </p>
     </Screen>
   )
 }

@@ -8,6 +8,7 @@ import { DeviceApproval } from "./device"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { Mark } from "./mark"
 import { canUsePasskeys } from "./passkey"
+import { Privacy } from "./privacy"
 import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
@@ -84,6 +85,7 @@ export function App() {
       return <SignInFailed code={code!} message={signInError.content} next={next!} />
     }
     if (pathname === "/transparency") return <Transparency />
+    if (pathname === "/privacy") return <Privacy />
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">

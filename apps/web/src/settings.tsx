@@ -71,9 +71,14 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
       </Section>
       <Section title="Transparency">
         <p className="quiet">What is stored, and who can read it.</p>
-        <Link className="tool" href="/transparency">
-          See who can see what
-        </Link>
+        <div className="tools">
+          <Link className="tool" href="/transparency">
+            See who can see what
+          </Link>
+          <Link className="tool" href="/privacy">
+            Privacy policy
+          </Link>
+        </div>
       </Section>
       <Section title="Account">
         <p>{me.email}</p>
