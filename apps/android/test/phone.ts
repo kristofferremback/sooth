@@ -217,7 +217,7 @@ export class Phone {
       const at = found ? found.at.join() : ""
       if (at && at === last) return
       last = at
-      if (!found) await this.shell("input swipe 500 500 500 1100 300")
+      if (!found) await this.shell("input swipe 500 1100 500 500 300")
       await Bun.sleep(400)
     }
     throw new Error(`${name} isn't on the screen`)

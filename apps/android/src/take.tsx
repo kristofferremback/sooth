@@ -3,8 +3,9 @@ import { describeNew, SHORT_STATE, type Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
-import { useRef, useState } from "react"
-import { ScrollView, StyleSheet, useWindowDimensions, View, type HostInstance } from "react-native"
+import { useState } from "react"
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
+import { Icon } from "./icon"
 import { colors } from "./look"
 import { SaidText } from "./said-text"
 import { Button, ConfirmButton, IconButton, Press, StoneFoot, Switch, Words } from "./ui"
@@ -23,30 +24,34 @@ export interface Item {
   take: Take | null
 }
 
-/** A text in the list. `held` when the stone has it. */
+/** A text in the list. `held` when the stone has it, and one that `opens` is then the first line of the stone. */
 export function TakeRow(props: {
   item: Item
   query: string
+  opens: boolean
   held: boolean
   run: Run | undefined
-  press: (row: HostInstance) => void
+  press: () => void
 }) {
-  const { item, query, held, run, press } = props
+  const { item, query, opens, held, run, press } = props
   const { createdAt, text, take } = item
-  const row = useRef<HostInstance>(null)
+  const isOpen = opens && held
   const { fontScale } = useWindowDimensions()
   return (
     <Press
-      ref={row}
-      style={[styles.row, held && styles.held]}
-      onPress={() => press(row.current!)}
+      style={[styles.row, isOpen ? styles.open : held && styles.held]}
+      onPress={press}
       accessibilityRole="button"
-      accessibilityState={{ selected: held }}
+      accessibilityState={opens ? { expanded: held } : { selected: held }}
     >
       <Words size="small" voice="firm" color="quiet" style={[styles.time, { width: 42 * fontScale }]} numberOfLines={1}>
         {clock(createdAt)}
       </Words>
-      {text === null ? (
+      {isOpen ? (
+        <View style={styles.fold}>
+          <Icon name="fold" size={18} color="quiet" />
+        </View>
+      ) : text === null ? (
         <Words color="quiet" style={styles.text}>
           Can’t be opened
         </Words>
@@ -103,6 +108,8 @@ type Version = (typeof VERSIONS)[number]["id"]
 
 interface HeldProps {
   item: Item
+  /** When it is in the list, which says when it was said and how long it is. */
+  close: (() => void) | undefined
   copied: boolean
   copy: (text: string) => void
   run: Run | undefined
@@ -114,7 +121,7 @@ interface HeldProps {
 }
 
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
-export function HeldTake({ item, copied, copy, run, start, stop, keep, drop, remove }: HeldProps) {
+export function HeldTake({ item, close, copied, copy, run, start, stop, keep, drop, remove }: HeldProps) {
   const { createdAt, text, take } = item
   const opened = take?.opened ?? null
   const [version, setVersion] = useState<Version>("new")
@@ -125,7 +132,7 @@ export function HeldTake({ item, copied, copy, run, start, stop, keep, drop, rem
 
   const name = day(createdAt)
   const at = name === "Today" ? clock(createdAt) : `${name} ${clock(createdAt)}`
-  const when = (
+  const when = !close && (
     <Words
       size="small"
       voice="firm"
@@ -149,19 +156,31 @@ export function HeldTake({ item, copied, copy, run, start, stop, keep, drop, rem
       </>
     )
   }
+  const texts = (
+    <>
+      {shown && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
+      <Words size={written.length > LONG ? "reading" : "held"} voice="written" selectable>
+        {written}
+      </Words>
+      {shown?.cleanup === "failed" && (
+        <Words size="small" voice="firm" color="quiet" style={styles.untidied}>
+          Tidying up didn’t work this time, so some of this is exactly as you said it.
+        </Words>
+      )}
+    </>
+  )
   return (
     <>
-      <ScrollView style={styles.texts} persistentScrollbar>
-        {shown && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
-        <Words size={written.length > LONG ? "reading" : "held"} voice="written" selectable>
-          {written}
-        </Words>
-        {shown?.cleanup === "failed" && (
-          <Words size="small" voice="firm" color="quiet" style={styles.untidied}>
-            Tidying up didn’t work this time, so some of this is exactly as you said it.
-          </Words>
-        )}
-      </ScrollView>
+      {close ? (
+        // A shortcut for the finger: the button for it is the line above. Holding selects.
+        <Pressable accessible={false} onPress={close} onLongPress={() => {}}>
+          {texts}
+        </Pressable>
+      ) : (
+        <ScrollView style={styles.texts} persistentScrollbar>
+          {texts}
+        </ScrollView>
+      )}
       {done && opened ? (
         <View style={styles.choice} accessibilityLiveRegion="polite">
           <Words size="small" voice="firm" color="quiet">
@@ -234,6 +253,8 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   held: { backgroundColor: colors.dock },
+  open: { alignItems: "center", marginHorizontal: 0, paddingHorizontal: 0, paddingVertical: 0 },
+  fold: { flex: 1, alignItems: "center" },
   // On the line of the text's first words.
   time: { lineHeight: 22, fontVariant: ["tabular-nums"] },
   text: { flex: 1 },

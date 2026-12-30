@@ -3,9 +3,10 @@ import type { Take, TakePagesState } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, FlatList, StyleSheet, View, type HostInstance } from "react-native"
-import { AboveStone } from "./above-stone"
+import { AboveStone, Stone } from "./above-stone"
 import { useConnection } from "./account"
 import type { Tab } from "./home"
+import { useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
 import { useRuns } from "./run-again"
@@ -70,7 +71,8 @@ export function Takes(props: {
   const query = search?.trim() ?? ""
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [isCopied, startCopied] = useMoment(COPIED_MS)
-  /** What someone put in the stone. Otherwise it has the newest text. */
+  const wide = useWide()
+  /** What someone opened, or waits for. */
   const [chosenId, setChosenId] = useState<string | null>(null)
 
   const tryAgain = () => {
@@ -89,41 +91,54 @@ export function Takes(props: {
   const newest = items[0]
   useEffect(() => {
     // What someone just said matters more, unless they wait for the one in the stone.
-    setChosenId((id) => (id !== null && runs.has(id) ? id : null))
+    if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
   }, [newest?.id, query])
   const chosen = items.find(({ id }) => id === chosenId)
-  useBack(visible && chosen !== undefined, () => setChosenId(null))
-  const held = chosen ?? (searching || !state.signedIn ? undefined : newest)
+  // Beside the list the stone always holds something. In the list it is what someone opened.
+  const held = chosen ?? (wide && !searching && state.signedIn ? newest : undefined)
   const found = query
     ? items.filter(({ text, take }) => text !== null && findInRecording(take?.opened ?? { text, raw: "" }, query))
     : items
-  const listed = !searching && held === newest ? found.slice(1) : found
+  // Only when that changes what there is to see.
+  const closes = chosen && (wide ? chosen !== newest : found.includes(chosen))
+  useBack(visible && !!closes, () => setChosenId(null))
 
   const list = useRef<FlatList<Item>>(null)
   const sheet = useRef<HostInstance>(null)
   const scrolled = useRef(0)
-  const pressed = useRef<{ row: HostInstance; top: number } | null>(null)
-  const press = (id: string, row: HostInstance) => {
-    pressed.current = { row, top: row.getBoundingClientRect().top }
-    setChosenId(id === chosenId || (id === newest?.id && !searching) ? null : id)
+  /** Again until it is there: the list only gets as long as what opened in it a few frames later. */
+  const scrollTo = (offset: number, tries = 15) => {
+    list.current?.scrollToOffset({ offset, animated: false })
+    requestAnimationFrame(() => {
+      if (tries && Math.abs(scrolled.current - offset) > 1) scrollTo(offset, tries - 1)
+    })
   }
-  // The stone is as high as its text, and the row under the finger stays there when that changes.
+  const entries = useRef(new Map<string, HostInstance>())
+  const pressed = useRef<{ entry: HostInstance; top: number } | null>(null)
+  const press = (id: string) => {
+    const entry = entries.current.get(id)!
+    pressed.current = { entry, top: entry.getBoundingClientRect().top }
+    setChosenId(id === chosenId ? null : id)
+  }
+  const { top: statusBar } = useInsets()
+  // It stays under the finger when another one closes above it, or moves until all of it can be seen.
   useLayoutEffect(() => {
     if (!pressed.current) return
-    const { row, top } = pressed.current
+    const { entry, top } = pressed.current
     pressed.current = null
-    const now = row.getBoundingClientRect()
+    const [now, room] = [entry.getBoundingClientRect(), sheet.current!.getBoundingClientRect()]
     if (!now.height) return
-    const lowest = sheet.current!.getBoundingClientRect().bottom - now.height - 8
-    const offset = scrolled.current + Math.min(top, lowest) - now.top
-    list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: false })
+    const highest = room.top + statusBar + 8
+    const offset = scrolled.current + now.top - Math.max(highest, Math.min(top, room.bottom - now.height - 8))
+    scrollTo(Math.max(0, offset))
   }, [chosenId])
 
   const locked = state.signedIn && !state.unlocked && !!account?.me.publicKey
-  const stone = held ? (
+  const heldTake = held && (
     <HeldTake
       key={held.id}
       item={held}
+      close={wide ? undefined : () => press(held.id)}
       copied={isCopied && copiedId === held.id}
       copy={(text) => {
         NativeSooth.copy(text)
@@ -149,61 +164,73 @@ export function Takes(props: {
         AccessibilityInfo.announceForAccessibility("Deleted")
       }}
     />
-  ) : !state.signedIn ? (
-    <SignedOut unsent={state.unsentTakes} signIn={signIn} />
-  ) : searching ? null : locked ? (
-    <Locked unlock={unlock} />
-  ) : status === "all" ? (
-    <Empty shown={state.bubbleShown} />
-  ) : (
-    <StoneFoot expression={status === "failed" ? "rest" : "chewing"} />
   )
+  const stone =
+    wide && heldTake ? (
+      heldTake
+    ) : !state.signedIn ? (
+      <SignedOut unsent={state.unsentTakes} signIn={signIn} />
+    ) : searching ? null : locked ? (
+      <Locked unlock={unlock} />
+    ) : items.length ? null : status === "all" ? (
+      <Empty shown={state.bubbleShown} />
+    ) : (
+      <StoneFoot expression={status === "failed" ? "rest" : "chewing"} />
+    )
 
   return (
     <AboveStone stone={stone}>
       <View ref={sheet} collapsable={false} style={styles.fill}>
         <FlatList
           ref={list}
-          // The newest is at the bottom, next to the stone and the thumb.
-          inverted
-          data={listed}
+          data={found}
           keyExtractor={({ id }) => id}
           renderItem={({ item, index }) => {
             const { id, createdAt } = item
-            const before = listed[index + 1]
+            const later = found[index - 1]
+            const isOpen = !wide && id === held?.id
             return (
-              // The list turns the order in a cell around.
-              <View>
-                {(before ? midnight(before.createdAt) !== midnight(createdAt) : status === "all") && (
-                  <DayHeading at={createdAt} />
-                )}
-                <TakeRow
-                  item={item}
-                  query={query}
-                  held={id === chosenId}
-                  run={runs.get(id)}
-                  press={(row) => press(id, row)}
-                />
-              </View>
+              <>
+                {(!later || midnight(later.createdAt) !== midnight(createdAt)) && <DayHeading at={createdAt} />}
+                <View
+                  collapsable={false}
+                  ref={(entry) => {
+                    if (!entry) return
+                    entries.current.set(id, entry)
+                    return () => void entries.current.delete(id)
+                  }}
+                >
+                  <Stone off={!isOpen} style={styles.opened}>
+                    <TakeRow
+                      item={item}
+                      query={query}
+                      opens={!wide}
+                      held={id === held?.id}
+                      run={runs.get(id)}
+                      press={() => press(id)}
+                    />
+                    {isOpen && heldTake}
+                  </Stone>
+                </View>
+              </>
             )
           }}
-          extraData={[chosenId, query, status, runs]}
+          extraData={[held, wide, copiedId, isCopied, query, status, runs]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onScroll={({ nativeEvent }) => (scrolled.current = nativeEvent.contentOffset.y)}
           scrollEventThrottle={16}
           onEndReached={() => status === "more" && void pages?.loadMore()}
           onEndReachedThreshold={1}
-          // Upside down these two change places.
           ListHeaderComponent={
-            <View style={styles.low}>
+            <View style={{ paddingTop: statusBar }}>
               {state.signedIn && state.lateTakes > 0 && (
                 <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
                   {recordings(state.lateTakes)} {state.lateTakes === 1 ? "is" : "are"} waiting to be sent.
                 </Words>
               )}
               {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
-              {locked && held && (
+              {locked && wide && held && (
                 <View style={styles.line}>
                   <Locked unlock={unlock} />
                 </View>
@@ -216,7 +243,7 @@ export function Takes(props: {
             </View>
           }
           ListFooterComponent={
-            <View style={[styles.high, { paddingTop: useInsets().top + 8 }]}>
+            <View style={styles.end}>
               {!state.signedIn && (
                 <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
               )}
@@ -311,8 +338,8 @@ function Refused({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  low: { paddingBottom: 8 },
-  high: { paddingHorizontal: 14 },
+  end: { paddingHorizontal: 14, paddingBottom: 8 },
+  opened: { marginVertical: 4, paddingTop: 4, paddingHorizontal: 14, borderTopLeftRadius: 34, borderTopRightRadius: 34 },
   day: { marginTop: 10, paddingHorizontal: 14 },
   line: { paddingHorizontal: 14, paddingVertical: 8 },
   why: { gap: 10, paddingBottom: 8 },
