@@ -1,3 +1,4 @@
+import { shortDuration } from "@sooth/client/time"
 import type { Rect, StoneSize, StoneState, StoneView } from "../shared"
 import { lineWords } from "./line-words"
 import { BEND, LONG, mix, moves, RIM, STONE, StoneMotion } from "@sooth/web/stone-motion"
@@ -10,6 +11,11 @@ const SIDE = 18
 /** Between the stone and the words beside it. */
 const GAP = 8
 const NOTE_GAP = 12
+/** The time above the stone, and what is between them. */
+const TIME = 20
+const TIME_GAP = 4
+/** For the longest, which is "59m 59s". */
+const TIME_WIDTH = 72
 /** Of the whole card. */
 const MOST_HEIGHT = 340
 /** What the largest size adds even before anything is written. */
@@ -41,10 +47,11 @@ interface Shape {
   rise: number
   line: number
   note: number
-  noteSpace: number
+  /** What is between the line and the text above it. */
+  between: number
   pane: number
 }
-const REST: Shape = { x: 0, y: 0, stretch: 0, spread: 0, rise: 0, line: 1, note: 0, noteSpace: 0, pane: 0 }
+const REST: Shape = { x: 0, y: 0, stretch: 0, spread: 0, rise: 0, line: 1, note: 0, between: 0, pane: 0 }
 
 const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -58,6 +65,7 @@ export class Panel {
   private readonly written = find("written")
   private readonly problem = find("problem")
   private readonly notice = find("notice")
+  private readonly time = find("time")
   private readonly line = new WordLine(find("line"))
   private readonly pane = new WrittenText(find("pane"))
   private readonly colors: { edge: string; stone: string; onStone: string }
@@ -66,6 +74,7 @@ export class Panel {
   private size: StoneSize = "small"
   private free: Rect = { x: 0, y: 0, width: 0, height: 0 }
   private take = 0
+  private talkingSince = 0
   private now = REST
   private from = REST
   private to = REST
@@ -111,6 +120,7 @@ export class Panel {
     this.eaten = false
     if (this.take !== take) {
       this.take = take
+      this.talkingSince = performance.now()
       this.line.show([])
       this.pane.clear()
     }
@@ -181,14 +191,16 @@ export class Panel {
     this.line.setWidth(lineWidth)
     this.problem.style.width = `${beside ? lineWidth : width - 2 * SIDE}px`
     const noteHeight = troubled ? this.problem.offsetHeight : 0
-    const noteBottom = beside ? Math.max(NOTE_GAP, (STONE - noteHeight) / 2) : STONE
+    const noteBottom = beside ? Math.max(NOTE_GAP, (STONE - noteHeight) / 2) : STONE + TIME + TIME_GAP
     this.problem.style.bottom = `${noteBottom}px`
-    const noteSpace = troubled && !beside ? noteHeight + NOTE_GAP : 0
+    // The card has room for the time as soon as it reaches that high.
+    const timeSpace = beside || (!troubled && size === "small") ? 0 : TIME + TIME_GAP
+    const between = troubled && !beside ? noteHeight + NOTE_GAP + timeSpace : timeSpace
 
-    let rise = beside ? Math.max(0, noteHeight + 2 * NOTE_GAP - STONE) : noteSpace
+    let rise = beside ? Math.max(0, noteHeight + 2 * NOTE_GAP - STONE) : between
     if (size === "full") {
       this.pane.element.style.width = `${width}px`
-      const room = Math.min(MOST_HEIGHT, free.height) - STONE - noteSpace
+      const room = Math.min(MOST_HEIGHT, free.height) - STONE - between
       const height = Math.min(room, Math.max(LEAST_RISE, this.pane.height))
       const taller = height > this.pane.element.clientHeight
       this.pane.element.style.height = `${height}px`
@@ -198,13 +210,13 @@ export class Panel {
     return {
       x,
       // Down, where there isn't enough room above it.
-      y: Math.max(0, free.y + rise + STONE / 2),
+      y: Math.max(0, free.y + Math.max(rise, TIME + TIME_GAP) + STONE / 2),
       stretch: 1,
       spread: spread ? 1 : 0,
       rise,
       line: beside ? 0 : 1,
       note: troubled ? 1 : 0,
-      noteSpace,
+      between,
       pane: size === "full" ? 1 : 0,
     }
   }
@@ -256,7 +268,19 @@ export class Panel {
     this.pebble.style.transform = `translate(${now.x - STONE / 2}px, ${now.y - STONE / 2}px)`
     this.buttons.style.transform = `translate(${now.x - LONG / 2}px, ${now.y - STONE / 2}px)`
     this.buttons.style.opacity = `${clamp(2 * now.stretch - 1, 0, 1)}`
+    this.drawTime()
     if (!this.card.hidden) this.drawCard()
+  }
+
+  /** On a card of its own, until the one with the words is behind it. */
+  private drawTime(): void {
+    const { now, time } = this
+    const seconds = Math.floor((performance.now() - this.talkingSince) / 1_000)
+    if (this.view.kind === "recording") time.textContent = seconds ? shortDuration(seconds * 1_000) : ""
+    const bottom = now.y - STONE / 2 - TIME_GAP
+    time.style.transform = `translate(${now.x}px, ${bottom - TIME}px) translateX(-50%)`
+    time.style.opacity = this.buttons.style.opacity
+    time.classList.toggle("inside", now.rise * now.spread > TIME)
   }
 
   /** At the stone's end it lies just inside of the stone's outline, and at the other end it is round. */
@@ -287,13 +311,17 @@ export class Panel {
     this.line.element.style.opacity = `${now.line}`
     this.problem.style.opacity = `${now.note}`
     this.written.style.opacity = `${now.pane}`
-    this.written.style.height = `${Math.max(0, rise - now.noteSpace)}px`
+    this.written.style.height = `${Math.max(0, rise - now.between)}px`
   }
 
-  /** What can be clicked in this shape. */
+  /** What can be seen and clicked in this shape. Linux shows nothing outside of it. */
   private shapes({ x, y, stretch, spread, rise }: Shape): Rect[] {
     const width = stretch ? LONG : STONE
     const shapes = [{ x: x - width / 2, y: y - STONE / 2, width, height: STONE }]
+    if (stretch) {
+      const top = y - STONE / 2 - TIME_GAP - TIME
+      shapes.push({ x: x - TIME_WIDTH / 2, y: top, width: TIME_WIDTH, height: TIME + TIME_GAP })
+    }
     if (spread) {
       const near = x + (this.motion.ahead < 0 ? 1 : -1) * (LONG / 2)
       const left = Math.min(near, this.farEnd)

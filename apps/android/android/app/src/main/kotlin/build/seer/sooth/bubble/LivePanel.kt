@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +30,11 @@ private const val SIDE_DP = 18f
 /** Between the stone and the words beside it. */
 private const val GAP_DP = 8f
 private const val NOTE_TOP_DP = 12f
+
+/** Around the time, and between it and the stone. */
+private const val TIME_SIDE_DP = 8f
+private const val TIME_EDGE_DP = 2f
+private const val TIME_GAP_DP = 4f
 
 /** What the largest size adds even before anything is written. */
 private const val LEAST_RISE_DP = 60f
@@ -53,6 +59,7 @@ class LivePanel(
     context: Context,
     private val look: Look,
     private val motion: StoneMotion,
+    private val talkingSince: Long,
     private val actions: Actions,
 ) : ViewGroup(context) {
     interface Actions {
@@ -76,7 +83,7 @@ class LivePanel(
         var rise = 0f
         var line = 0f
         var note = 0f
-        var noteSpace = 0f
+        var aboveLine = 0f
         var pane = 0f
         var shift = 0f
 
@@ -92,7 +99,7 @@ class LivePanel(
             rise = mix(from.rise, to.rise, part)
             line = mix(from.line, to.line, part)
             note = mix(from.note, to.note, part)
-            noteSpace = mix(from.noteSpace, to.noteSpace, part)
+            aboveLine = mix(from.aboveLine, to.aboveLine, part)
             pane = mix(from.pane, to.pane, part)
             shift = mix(from.shift, to.shift, part)
         }
@@ -158,6 +165,16 @@ class LivePanel(
         strokeWidth = 2 * look.px(RIM_DP)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.lifted }
+    private val time = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = look.quiet
+        typeface = look.plain
+        textSize = look.sp(12.5f)
+        textAlign = Paint.Align.CENTER
+        fontFeatureSettings = "tnum"
+    }
+    private val timeHeight = time.fontMetrics.run { descent - ascent } + 2 * look.px(TIME_EDGE_DP)
+    private val timeSpace = timeHeight + look.px(TIME_GAP_DP)
+    private val nextSecond = Runnable(::invalidate)
     private val card = Path()
     private val cardAt = RectF()
     private val corners = FloatArray(8)
@@ -283,7 +300,7 @@ class LivePanel(
         line.measure(exactly(row.width()), exactly(row.height()))
         val noteWidth = if (size == Size.MINIMAL) row.width() else cardWidth - 2 * side
         note.measure(exactly(noteWidth), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        val room = maxOf(0, row.top - free.top - noteSpace())
+        val room = maxOf(0, row.top - free.top - aboveLine())
         // On its way out it stays as it was.
         if (size == Size.FULL) {
             pane.measure(exactly(cardWidth), MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
@@ -294,26 +311,29 @@ class LivePanel(
 
     private fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(maxOf(0, size), MeasureSpec.EXACTLY)
 
-    /** What the note adds above the line. */
-    private fun noteSpace(): Int =
-        if (note.visibility != VISIBLE || size == Size.MINIMAL) 0 else note.measuredHeight + look.dp(NOTE_TOP_DP)
+    /** What is between the line and the text above it: the note, and the time once the card reaches that high. */
+    private fun aboveLine(): Int {
+        val noted = note.visibility == VISIBLE
+        if (size == Size.MINIMAL || size == Size.SMALL && !noted) return 0
+        return timeSpace.roundToInt() + if (noted) note.measuredHeight + look.dp(NOTE_TOP_DP) else 0
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         put(grip, stoneAt.left, stoneAt.top)
         put(line, row.left, row.top)
         val beside = size == Size.MINIMAL
         val noteRise = if (beside) maxOf(0, note.measuredHeight + 2 * look.dp(NOTE_TOP_DP) - row.height()) else 0
-        val noteTop = if (beside) (row.top - noteRise + row.bottom - note.measuredHeight) / 2 else row.top - noteSpace()
+        val noteTop = if (beside) (row.top - noteRise + row.bottom - note.measuredHeight) / 2 else row.top - aboveLine()
         val cardLeft = if (motion.onRight) free.left else stoneAt.left
         val noteLeft = if (beside) row.left else cardLeft + look.dp(SIDE_DP)
         put(note, noteLeft, noteTop + if (beside) 0 else look.dp(NOTE_TOP_DP))
-        put(pane, cardLeft, row.top - noteSpace() - pane.measuredHeight)
+        put(pane, cardLeft, row.top - aboveLine() - pane.measuredHeight)
 
         to.line = if (beside) 0f else 1f
         to.note = if (note.visibility == VISIBLE) 1f else 0f
-        to.noteSpace = noteSpace().toFloat()
+        to.aboveLine = aboveLine().toFloat()
         to.pane = if (size == Size.FULL) 1f else 0f
-        cardRise = noteSpace() + when (size) {
+        cardRise = aboveLine() + when (size) {
             Size.MINIMAL -> if (note.visibility == VISIBLE) noteRise else 0
             Size.SMALL -> 0
             Size.FULL -> pane.measuredHeight
@@ -361,7 +381,7 @@ class LivePanel(
         note.alpha = now.note
         pane.alpha = now.pane
         // Its top is the card's, so that what was written before moves up with it when there is more.
-        pane.translationY = pane.height + now.noteSpace - now.height
+        pane.translationY = pane.height + now.aboveLine - now.height
         invalidate()
     }
 
@@ -386,6 +406,25 @@ class LivePanel(
             canvas.drawPath(card, fill)
         }
         super.dispatchDraw(canvas)
+        drawTime(canvas)
+    }
+
+    /** Above the stone, on a card of its own until the one with the words is behind it. */
+    private fun drawTime(canvas: Canvas) {
+        if (closing) return
+        val ms = SystemClock.uptimeMillis() - talkingSince
+        removeCallbacks(nextSecond)
+        postDelayed(nextSecond, 1_000 - ms % 1_000)
+        if (ms < 1_000) return
+        val text = shortTime(ms / 1_000)
+        val middle = stoneAt.exactCenterX()
+        val half = time.measureText(text) / 2 + look.px(TIME_SIDE_DP)
+        val bottom = row.top - look.px(TIME_GAP_DP)
+        val top = bottom - timeHeight
+        val round = timeHeight / 2
+        if (now.height < timeHeight) canvas.drawRoundRect(middle - half, top, middle + half, bottom, round, round, rim)
+        canvas.drawRoundRect(middle - half, top, middle + half, bottom, round, round, fill)
+        canvas.drawText(text, middle, top + look.px(TIME_EDGE_DP) - time.fontMetrics.ascent, time)
     }
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
@@ -393,7 +432,7 @@ class LivePanel(
         if (now.spread == 0f) return false
         val before = canvas.save()
         canvas.clipPath(card)
-        if (child === pane) canvas.clipRect(cardAt.left, cardAt.top, cardAt.right, row.top - now.noteSpace)
+        if (child === pane) canvas.clipRect(cardAt.left, cardAt.top, cardAt.right, row.top - now.aboveLine)
         val more = super.drawChild(canvas, child, drawingTime)
         canvas.restoreToCount(before)
         return more
@@ -429,6 +468,13 @@ class LivePanel(
         card.rewind()
         card.addRoundRect(cardAt, corners, Path.Direction.CW)
     }
+}
+
+/** `12s` or `2m 50s`, as in the app. */
+private fun shortTime(seconds: Long): String {
+    if (seconds < 60) return "${seconds}s"
+    val rest = seconds % 60
+    return "${seconds / 60}m" + if (rest > 0) " ${rest}s" else ""
 }
 
 /** A sign on the stone, which is easier to hit than it looks. */
