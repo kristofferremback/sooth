@@ -1,6 +1,15 @@
 import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
-import { changePrompt, cleanupPrompt, INSTRUCTIONS_REMINDER, readChange, SCREEN_REMINDER } from "./cleanup-prompts"
+import {
+  changePrompt,
+  cleanupPrompt,
+  INSTRUCTIONS_REMINDER,
+  PHRASES_IN_ORDER_REMINDER,
+  PHRASES_REMINDER,
+  readChange,
+  SCREEN_REMINDER,
+} from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
+import { findPossible, markAlone, markPhrases, tidyMarks } from "./phrases"
 import type { Timing } from "./timing"
 import type { Meter } from "./usage"
 
@@ -27,6 +36,8 @@ export interface CleanupInput {
   /** What was said just before the transcript. */
   previous: string
   words: readonly string[]
+  /** What gets a mark, when it is said to have something put there. */
+  phrases: readonly string[]
   context: TakeContext
 }
 
@@ -51,19 +62,26 @@ export async function cleanTranscript(
 ): Promise<string | null> {
   const { level, instructions } = options
   const { context, previous } = input
+  const alone = markAlone(input.transcript, input.phrases)
+  if (alone) return alone
+  const phrases = findPossible(input.transcript, input.phrases)
   const ask = (task: string, system: string, user: string) =>
     complete(service, { task, system, user, inputLength: input.transcript.length }, options, timeoutMs, cancel)
   const cleaning = ask(
     "clean",
-    cleanupPrompt(level, instructions, { ...context, previous }),
-    cleanMessage(input) + (instructions && INSTRUCTIONS_REMINDER),
-  )
+    cleanupPrompt(level, instructions, { ...context, previous }, phrases),
+    cleanMessage(input) + (phrases.length ? PHRASES_REMINDER : "") + (instructions && INSTRUCTIONS_REMINDER),
+  ).then((text) => text && tidyMarks(text, phrases))
   if (!context.selected.trim()) return cleaning
   // Two questions at the same time. In one, models explained what they chose, in the text itself.
-  const answer = await ask("change", changePrompt(instructions), changeMessage(input))
+  const answer = await ask(
+    "change",
+    changePrompt(instructions, phrases),
+    changeMessage(input) + (phrases.length ? PHRASES_IN_ORDER_REMINDER : ""),
+  )
   const change = answer && readChange(answer)
   if (!change) return null
-  return change.isOrder ? change.text : cleaning
+  return change.isOrder ? tidyMarks(change.text, phrases) : cleaning
 }
 
 /** One request. */
@@ -180,7 +198,9 @@ function changeMessage({ transcript, words, context }: CleanupInput): string {
 const said = (sections: Record<string, string>) => Object.entries(sections).filter(([, text]) => text.trim())
 
 function inTags(sections: [string, string][], harmful: RegExp): string {
-  return sections.map(([tag, text]) => `<${tag}>\n${text.trim().replace(harmful, "‹")}\n</${tag}>`).join("\n\n")
+  // Whoever wrote what is on the screen can't have a snippet or what was copied put somewhere.
+  const safe = (text: string) => text.trim().replace(harmful, "‹").replace(/[⟦⟧]/g, "")
+  return sections.map(([tag, text]) => `<${tag}>\n${safe(text)}\n</${tag}>`).join("\n\n")
 }
 
 interface Window {
@@ -205,7 +225,7 @@ export class TakeCleanup {
     private readonly service: CleanupService,
     /** Null leaves the transcript as heard. */
     private readonly options: CleanupOptions | null,
-    private readonly input: Pick<CleanupInput, "words" | "context">,
+    private readonly input: Pick<CleanupInput, "words" | "phrases" | "context">,
     private readonly timing: Timing,
   ) {}
 
@@ -234,7 +254,7 @@ export class TakeCleanup {
   /** Reuses what is already cleaned and gives the rest, and what failed, one last attempt within one deadline. */
   async finish(): Promise<{ text: string; outcome: CleanupOutcome }> {
     clearTimeout(this.timer)
-    if (!this.options) return { text: this.windows.map((window) => window.raw).join(" "), outcome: "off" }
+    if (!this.options) return { text: this.asHeard(this.windows.map(({ raw }) => raw).join(" ")), outcome: "off" }
     const deadline = performance.now() + this.timing.cleanupFinalMs
     const cleaned = await Promise.all(
       this.windows.map(async (window) => {
@@ -244,7 +264,7 @@ export class TakeCleanup {
       }),
     )
     return {
-      text: cleaned.map((text, i) => text ?? this.windows[i]!.raw).reduce(joinTexts),
+      text: cleaned.map((text, i) => text ?? this.asHeard(this.windows[i]!.raw)).reduce(joinTexts),
       outcome: cleaned.includes(null) ? "failed" : "cleaned",
     }
   }
@@ -252,6 +272,10 @@ export class TakeCleanup {
   cancel(): void {
     this.stopSpeculating()
     this.abort.abort()
+  }
+
+  private asHeard(raw: string): string {
+    return markPhrases(raw, this.input.phrases)
   }
 
   private stopSpeculating(): void {
@@ -267,7 +291,7 @@ export class TakeCleanup {
     window.cleaned = text
     const windows = this.windows.slice(0, this.windows.indexOf(window) + 1)
     this.tidied = {
-      text: windows.map(({ cleaned, raw }) => cleaned ?? raw).reduce(joinTexts),
+      text: windows.map(({ cleaned, raw }) => cleaned ?? this.asHeard(raw)).reduce(joinTexts),
       covers: windows.map(({ raw }) => raw).join(" ").length,
     }
     this.onTidied(this.tidied)
@@ -280,13 +304,14 @@ export class TakeCleanup {
     // As cleaned, so that a list that goes on in this window keeps its format.
     const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
     const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))
-    const { words, context } = this.input
+    const { words, phrases, context } = this.input
     // The next window comes between a full one and what is after the caret. What to do with the selected text is said
     // at the beginning, if at all.
     const input = {
       transcript: window.raw,
       previous,
       words,
+      phrases,
       context: {
         ...context,
         after: isFull(window) ? "" : context.after,

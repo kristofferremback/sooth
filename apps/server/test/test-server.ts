@@ -71,6 +71,8 @@ export class FakeProvider {
   timestamps = true
   /** Opus changes the samples. For audio that has been through it, any sound is this word. */
   hears: number | null = null
+  /** What it writes for the words that it heard. */
+  writes = said
   chunks = 0
   private readonly server = Bun.serve<FakeConnection>({
     port: 0,
@@ -115,7 +117,7 @@ export class FakeProvider {
   private answer(ws: ServerWebSocket<FakeConnection>, final: boolean): void {
     const { words, settled, heard } = ws.data
     const times = { start: (settled * FRAME_MS) / 1000, duration: ((heard - settled) * FRAME_MS) / 1000 }
-    const channel = { alternatives: [{ transcript: said(...words) }] }
+    const channel = { alternatives: [{ transcript: this.writes(...words) }] }
     ws.send(JSON.stringify({ type: "Results", is_final: final, ...(this.timestamps && times), channel }))
   }
 

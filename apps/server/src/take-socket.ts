@@ -139,7 +139,7 @@ export class TakeSockets {
       refuse(ws, refusal, REFUSALS[refusal])
       return null
     }
-    const { context } = message
+    const { context, phrases } = message
     const meter = usage.meter(user.id, message.takeId)
     const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms], meter)
     if (!upstream) {
@@ -155,7 +155,7 @@ export class TakeSockets {
         cleanup: new TakeCleanup(
           { ...cleanupService, meter, allowed: () => usage.mayTidyUp(user) },
           cleanupOptions,
-          { words, context },
+          { words, phrases, context },
           timing,
         ),
         save: (finished) => recordings.save(finished),

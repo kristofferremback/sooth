@@ -1,5 +1,6 @@
 import * as z from "zod"
 import { settingsSchema } from "./settings"
+import { PHRASE_MAX_LENGTH, SNIPPETS_MAX } from "./snippets"
 
 /**
  * One take over `GET /api/take` (WebSocket, with a device's bearer token in the Authorization header or a browser's cookie).
@@ -42,6 +43,18 @@ export const startMessageSchema = z.object({
   context: takeContextSchema.prefault({}),
   /** The server can't open the account's settings, so the device sends them along. What is left out has its default. */
   settings: settingsSchema.partial().prefault({}),
+  /** What someone can say to have something else put there. The device knows what: the text gets a mark for it. */
+  phrases: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(PHRASE_MAX_LENGTH)
+        .regex(/^[^⟦⟧\n]+$/),
+    )
+    .max(SNIPPETS_MAX + 1)
+    .default([]),
   save: z.boolean().default(true),
 })
 export const clientMessageSchema = z.discriminatedUnion("type", [
@@ -57,6 +70,7 @@ export type ClientMessage = z.infer<typeof clientMessageSchema>
 export type CleanupOutcome = "cleaned" | "off" | "failed"
 
 export interface TakeResult {
+  /** With a mark for each phrase, as `markOf` makes it. */
   text: string
   raw: string
   /** `failed` means some or all of `text` is the transcript as heard. */
