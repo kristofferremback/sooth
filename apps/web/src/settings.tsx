@@ -19,7 +19,7 @@ import { useAccount, useSession } from "./account"
 import { Icon } from "./icon"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
-import { ButtonRow, Group, LinkRow, OpenableRow, Row } from "./row"
+import { ButtonRow, Column, Group, LinkRow, OpenableRow, Row } from "./row"
 import { SaidText } from "./said-text"
 import {
   ConfirmButton,
@@ -42,52 +42,56 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   const [busy, run] = useBusy()
   return (
     <SettingsList>
-      {!live && (
-        <section className="group inset">
-          <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
-          <Link className="primary" href="/">
-            Unlock this browser
-          </Link>
-        </section>
-      )}
-      <Group title="How Sooth writes">
-        {live && <Choices live={live.settings} />}
-        <UsageRow free={me.free} />
-      </Group>
-      <Group title="Recovery key and passkeys">
-        {live && (
-          <LinkRow
-            icon="key"
-            name="Save your key"
-            about="It opens everything you’ve said, anywhere."
-            href="/recovery-key"
-          />
+      <Column>
+        {!live && (
+          <section className="group inset">
+            <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
+            <Link className="primary" href="/">
+              Unlock this browser
+            </Link>
+          </section>
         )}
-        <Passkeys />
-      </Group>
-      <Group title="Devices">
-        <Devices />
-        <LinkRow icon="download" name="Get the app" href="/download" />
-        {me.owner && <Invites />}
-      </Group>
-      <Group title="Privacy">
-        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
-        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
-      </Group>
-      <Group title="Signing out">
-        <ButtonRow
-          icon="leave"
-          name="Sign out"
-          about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
-          disabled={busy}
-          onClick={() =>
-            run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
-          }
-        />
-      </Group>
-      <Group title="Deleting your account">
-        <LinkRow icon="trash" name="Delete account" href="/delete-account" />
-      </Group>
+        <Group title="How Sooth writes">
+          {live && <Choices live={live.settings} />}
+          <UsageRow free={me.free} />
+        </Group>
+      </Column>
+      <Column>
+        <Group title="Recovery key and passkeys">
+          {live && (
+            <LinkRow
+              icon="key"
+              name="Save your key"
+              about="It opens everything you’ve said, anywhere."
+              href="/recovery-key"
+            />
+          )}
+          <Passkeys />
+        </Group>
+        <Group title="Devices">
+          <Devices />
+          <LinkRow icon="download" name="Get the app" href="/download" />
+          {me.owner && <Invites />}
+        </Group>
+        <Group title="Privacy">
+          <LinkRow icon="eye" name="Who can see what" href="/transparency" />
+          <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+        </Group>
+        <Group title="Signing out">
+          <ButtonRow
+            icon="leave"
+            name="Sign out"
+            about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
+            disabled={busy}
+            onClick={() =>
+              run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
+            }
+          />
+        </Group>
+        <Group title="Deleting your account">
+          <LinkRow icon="trash" name="Delete account" href="/delete-account" />
+        </Group>
+      </Column>
     </SettingsList>
   )
 }

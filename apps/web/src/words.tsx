@@ -60,6 +60,7 @@ export function Words({ settings }: { settings: LiveSettings }) {
     <Screen
       title="Words"
       hideTitle
+      beside
       stone={
         picked ? (
           <Picked
@@ -311,12 +312,16 @@ function AddWord(props: {
           spellCheck={false}
           enterKeyHint="done"
         />
-        <IconButton
+        <button
           type="button"
-          icon="snippet"
-          label="Add a snippet: a phrase that Sooth writes as another text"
+          className="tool only-icon"
+          title="Add a snippet: a phrase that Sooth writes as another text"
+          aria-label="Add a snippet: a phrase that Sooth writes as another text"
           onClick={addSnippet}
-        />
+        >
+          <Icon name="snippet" />
+          <span className="only-wide">Add a snippet</span>
+        </button>
         <IconButton icon="add" label="Add" />
       </form>
     </>

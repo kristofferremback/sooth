@@ -85,6 +85,8 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   const press = (id: string, { currentTarget, detail }: MouseEvent<HTMLElement>) => {
     // The second click of a double one can be on what moved there.
     if (detail > 1) return
+    // The arrows chose it already.
+    if (wide && detail === 0 && id === held?.id) return focusStone()
     const entry = currentTarget.closest<HTMLElement>(".entry")!
     pressed.current = { entry, top: entry.getBoundingClientRect().top, byKey: detail === 0 }
     setChosenId(id === chosenId ? null : id)
@@ -100,6 +102,32 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   }, [chosenId])
   useEffect(() => document.querySelector(".entry.held")?.scrollIntoView({ block: "nearest" }), [wide])
   useFocusStays()
+  useEffect(() => {
+    const keyed = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
+      const { target } = event
+      const inSearch = target === field.current
+      if (event.key === "/" && !(target as Element).matches("input, textarea")) {
+        event.preventDefault()
+        field.current?.focus()
+      } else if (event.key === "Escape" && inSearch && typed) {
+        setTyped("")
+      } else if (wide && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        // Elsewhere the arrows scroll.
+        if (!inSearch && target !== document.body && !(target as Element).matches("h1, .take")) return
+        const rows = [...document.querySelectorAll<HTMLElement>(".take")]
+        const focused = rows.indexOf(target as HTMLElement)
+        const at = focused < 0 ? rows.findIndex((row) => row.ariaPressed === "true") : focused
+        const row = rows[inSearch ? 0 : at + (event.key === "ArrowDown" ? 1 : -1)]
+        if (!row) return
+        event.preventDefault()
+        row.focus()
+        setChosenId(row.closest<HTMLElement>(".entry")!.dataset.id!)
+      }
+    }
+    document.addEventListener("keydown", keyed)
+    return () => document.removeEventListener("keydown", keyed)
+  }, [wide, typed])
 
   if (status === "all" && !takes.length) return empty
   const stone = held && (
@@ -144,7 +172,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
           {takes.map((take) => {
             const isOpen = !wide && take === held
             return (
-              <div key={take.id} className={isOpen ? "entry held" : "entry"}>
+              <div key={take.id} data-id={take.id} className={isOpen ? "entry held" : "entry"}>
                 <TakeRow
                   take={take}
                   query={query}
@@ -181,6 +209,7 @@ function Search(props: { field: RefObject<HTMLInputElement | null>; typed: strin
         ref={field}
         type="search"
         aria-label="Search what you’ve said"
+        aria-keyshortcuts="/"
         placeholder="Search"
         value={typed}
         onChange={(event) => type(event.target.value)}

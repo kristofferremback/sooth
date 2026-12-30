@@ -425,11 +425,13 @@ test("should find a take on an older page and keep the list when one can't be op
   await visitor.setUp()
   const dictate = await visitor.dictation()
   await dictate(999)
-  const others = Array.from({ length: 52 }, (_, i) => i + 1).values()
+  const others = Array.from({ length: 51 }, (_, i) => i + 1).values()
   const work = async () => {
     for (const word of others) await dictate(word)
   }
   await Promise.all([work(), work(), work()])
+  // Of those, the last to be saved may have started before another one.
+  await dictate(52)
 
   // The newest one arrives damaged.
   await page.route("**/api/recordings?*", async (route) => {
@@ -830,6 +832,23 @@ test("should show takes in order when an earlier one is saved later, and open th
   await stone.getByText("ZEBRA2").first().waitFor()
   await row.click()
   await stone.locator("del", { hasText: "zebra4" }).waitFor()
+
+  await page.locator("h1").focus()
+  await page.keyboard.press("/")
+  await page.keyboard.type("zebra")
+  await page.locator("mark").first().waitFor()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("ArrowDown")
+  await stone.getByText("ZEBRA2").first().waitFor()
+  await page.keyboard.press("ArrowUp")
+  await stone.getByText("ZEBRA3").first().waitFor()
+  await page.keyboard.press("Enter")
+  expect(await stone.evaluate((stone) => stone === document.activeElement)).toBe(true)
+  await stone.getByText("ZEBRA3").first().waitFor()
+  await page.keyboard.press("/")
+  await page.keyboard.press("Escape")
+  await visitor.see("Something else.")
 
   // Without room beside it, a text opens where it is in the list, and nothing is open before that.
   await page.setViewportSize({ width: 390, height: 780 })

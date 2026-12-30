@@ -39,6 +39,9 @@ export function Group({ title, children }: { title: string; children: ReactNode 
   )
 }
 
+/** Groups that are next to other groups in a wide window. */
+export const Column = ({ children }: { children: ReactNode }) => <div className="column">{children}</div>
+
 /** With what can be done about it, if anything, at its end. */
 export function Row({ children, ...props }: RowProps & { children?: ReactNode }) {
   return (
