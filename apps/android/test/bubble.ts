@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 import { joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
 import { Backend, DEVICE_PORT } from "./backend"
-import { type Inside, Phone } from "./phone"
+import { APP, type Inside, Phone } from "./phone"
 
 const COPIED = "Couldn’t type it here, so it’s copied. It’s also in Sooth."
 
@@ -166,6 +166,26 @@ test("should go to the nearer edge when the round stone is let go", async () => 
   await phone.drag("stone", 700, 100)
   await phone.until(({ targets }) => targets.stone![0] === x, "it at the right edge")
   expect(left.targets.stone![1]).toBeWithin(y - 150, y - 50)
+})
+
+test("should open the app from the menu when the bubble is held", async () => {
+  await phone.openField("text")
+  await phone.hear(spoken(43))
+  await phone.hold("stone")
+  await phone.see("Open Sooth")
+  await phone.tap("stone")
+  await phone.until(({ settled }) => settled === said(43), "a take in spite of the open menu")
+  await phone.tap("cross")
+  await phone.hold("stone")
+  await phone.press("Open Sooth")
+  await phone.untilInFront(APP)
+  expect((await phone.look()).unsent).toBe(0)
+  await phone.openField("text")
+  await phone.hold("stone")
+  await phone.see("Open Sooth")
+  await phone.goHome()
+  // Sooner than it would by itself.
+  await phone.until(({ state }) => state === "Rest", "the menu to go with the field", 3_000)
 })
 
 test("should copy the text and say so when no field has the focus any more", async () => {

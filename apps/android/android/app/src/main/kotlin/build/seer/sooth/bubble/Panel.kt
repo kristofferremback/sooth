@@ -40,31 +40,35 @@ open class Panel(context: Context, look: Look) : LinearLayout(context) {
     }
 }
 
-/** What happened, and at most one thing to do about it. */
-class Notice(val text: String, val action: Action? = null, val copied: Boolean = false) {
+/** What happened, and at most one thing to do about it. Without a text it is the stone's menu. */
+class Notice(val text: String?, val action: Action? = null, val copied: Boolean = false) {
     class Action(val label: String, val run: () -> Unit)
+
+    val isMenu = text == null
 }
 
 @SuppressLint("ViewConstructor")
 class NoticePanel(context: Context, look: Look, notice: Notice, onAction: () -> Unit) : Panel(context, look) {
     init {
         val padding = look.dp(PADDING_DP)
-        addView(
-            look.text(17f).apply {
-                text = notice.text
-                breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-                setLineSpacing(0f, 1.15f)
-            },
-            LayoutParams(-1, -2).apply { setMargins(padding, padding, padding, padding) },
-        )
+        if (notice.text != null) {
+            addView(
+                look.text(17f).apply {
+                    text = notice.text
+                    breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+                    setLineSpacing(0f, 1.15f)
+                },
+                LayoutParams(-1, -2).apply { setMargins(padding, padding, padding, padding) },
+            )
+        }
         if (notice.action != null) {
             val button = Button(context, null, 0).apply {
                 text = notice.action.label
-                typeface = look.strong
+                typeface = if (notice.isMenu) look.plain else look.strong
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 setTextColor(look.onStone)
-                background = GradientDrawable().apply {
+                background = if (notice.isMenu) null else GradientDrawable().apply {
                     setColor(look.stone)
                     cornerRadius = look.px(BUTTON_DP)
                 }
@@ -76,7 +80,10 @@ class NoticePanel(context: Context, look: Look, notice: Notice, onAction: () -> 
                     notice.action.run()
                 }
             }
-            addView(button, LayoutParams(-2, -2).apply { setMargins(padding, 0, padding, padding) })
+            addView(
+                button,
+                LayoutParams(-2, -2).apply { if (!notice.isMenu) setMargins(padding, 0, padding, padding) },
+            )
         }
     }
 }

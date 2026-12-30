@@ -161,6 +161,8 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         return withTimeoutOrNull(CONTEXT_WITHIN_MS) { reading.await() } ?: TakeContext()
     }
 
+    override fun openMenu() = notice(Notice(text = null, Notice.Action(text(R.string.open_app), ::openApp)))
+
     override fun finish() {
         val spoken = recording ?: return
         bubble.vibrate(Haptics.FINISH)
