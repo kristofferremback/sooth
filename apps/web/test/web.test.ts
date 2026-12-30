@@ -640,6 +640,38 @@ test("should unlock with a passkey instead of the key", async () => {
   await visitor.finish()
 }, 20_000)
 
+test("should sign in with a code from an email, also when the page was closed to read it", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const start = await server.request("POST", "/api/device/start", null, { name: "Phone", kind: "android" })
+  const { userCode } = (await start.json()) as DeviceStart
+  await page.goto(`/device?code=${userCode}`)
+  const address = page.getByLabel("Or get a code by email")
+  await address.fill("owner@")
+  await address.press("Enter")
+  await visitor.see("That isn’t an email address.")
+  await address.fill(OWNER)
+  await visitor.button("Send code").click()
+  await visitor.see(`We’ve sent a code to ${OWNER}`)
+
+  await page.reload()
+  const code = page.getByLabel("Six-digit code")
+  await code.fill("12345")
+  await visitor.button("Sign in").click()
+  await visitor.see("The code is six digits.")
+  await code.fill("999999")
+  await visitor.button("Sign in").click()
+  await visitor.see("That isn’t the code.")
+  await visitor.button("Send a new code or use Google").click()
+  await address.fill(OWNER)
+  await visitor.button("Send code").click()
+  await code.fill(`${server.workOs.emails.at(-1)!.code.slice(0, 3)} ${server.workOs.emails.at(-1)!.code.slice(3)}`)
+  await code.press("Enter")
+  await visitor.see("It will act as owner@example.com")
+  await visitor.finish(/status of 40[01]/)
+}, 20_000)
+
 test("should turn away an address until an owner invites it", async () => {
   const server = startServer()
   const owner = await Visitor.open(server)
@@ -649,7 +681,7 @@ test("should turn away an address until an owner invites it", async () => {
   server.google.account = "friend@example.com"
   await friend.signIn("/device?code=ABCD-1234")
   await friend.heading("You’re not invited yet")
-  const again = friend.page.getByRole("link", { name: "Use another account" })
+  const again = friend.page.getByRole("link", { name: "Sign in with Google" })
   expect(await again.getAttribute("href")).toBe("/login?next=%2Fdevice%3Fcode%3DABCD-1234")
   await friend.see("friend@example.com isn’t invited to Sooth. Ask an owner to invite this address.")
 
@@ -660,7 +692,7 @@ test("should turn away an address until an owner invites it", async () => {
   await owner.button("Copy link").click()
   await owner.see("Copied")
   const link = await owner.page.evaluate(() => navigator.clipboard.readText())
-  await friend.page.goto(link)
+  await friend.signIn(link)
   await friend.heading("Save your recovery key")
   await owner.finish()
   await friend.finish(/status of 403.* \/auth\/callback$/)

@@ -43,7 +43,10 @@ export function Privacy() {
       </Section>
       <Section title="What we can see">
         <ul className="points">
-          <li>Your email address, which we get from Google when you sign in. We don’t get your password.</li>
+          <li>
+            Your email address, which we get from Google when you sign in there, or from you if you ask for a code by
+            email. We don’t get your password.
+          </li>
           <li>Your devices and passkeys: their names, and when a device was last used.</li>
           <li>
             When you recorded something, for how long and with which models, what it cost, and how many words you’ve
@@ -51,6 +54,10 @@ export function Privacy() {
           </li>
           <li>If the app fails: the kind of error, and your phone’s model and Android version. Never what you said.</li>
           <li>Web requests, which our hosting company logs and which can include your IP address.</li>
+          <li>
+            If you ask for a code by email: your email and IP address, in memory for up to a day, so that nobody can send
+            lots of them.
+          </li>
         </ul>
         <p>
           We use this to run Sooth, keep to its limits and costs, and fix problems. There are no ads or trackers, and we
@@ -74,7 +81,10 @@ export function Privacy() {
             Both store them in the EU.
           </li>
           <li>
-            <a href="https://policies.google.com/privacy">Google</a> handles your sign-in.
+            <a href="https://policies.google.com/privacy">Google</a> handles your sign-in if you sign in with Google. If
+            you ask for a code by email, <a href="https://workos.com/legal/privacy">WorkOS</a> gets your email address and
+            sends it. WorkOS makes an account for the address, which we delete there once you’ve used the code or it has
+            expired.
           </li>
           <li>
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">

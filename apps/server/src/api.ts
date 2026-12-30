@@ -10,6 +10,7 @@ import {
   PIECE_ID,
   type LatestVersion,
   type Me,
+  type SignInWays,
 } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
@@ -127,6 +128,13 @@ export function createApiRoutes(deps: {
     },
     "/api/latest-version": {
       GET: async () => Response.json({ version: await deps.latestVersion() } satisfies LatestVersion),
+    },
+    "/api/sign-in": {
+      GET: () => Response.json({ emailCode: auth.emailCodes !== null } satisfies SignInWays),
+      POST: (req) => auth.enterCode(req),
+    },
+    "/api/sign-in/code": {
+      POST: (req) => auth.sendCode(req),
     },
     "/api/logout": {
       POST: browser((_req, user) => {

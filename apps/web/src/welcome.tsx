@@ -3,6 +3,7 @@ import { WhatDeletingDoes } from "./delete-account"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
 import { SaidText } from "./said-text"
+import { SignIn } from "./sign-in"
 import { Screen, StoneFoot } from "./ui"
 
 const EXAMPLE = {
@@ -10,14 +11,6 @@ const EXAMPLE = {
     "So um can you rename get user by ID to fetch user no sorry to find user in the Tria backend and then like " +
     "check that the sign in tests still pass",
   text: "Rename getUserById to findUser in the Threa backend, then check that the sign-in tests still pass.",
-}
-
-function SignIn({ next, children = "Sign in with Google" }: { next: string; children?: string }) {
-  return (
-    <a className="primary inset" href={`/login?${new URLSearchParams({ next })}`}>
-      {children}
-    </a>
-  )
 }
 
 export function Welcome({ expired }: { expired: boolean }) {
@@ -69,7 +62,9 @@ export function Welcome({ expired }: { expired: boolean }) {
           Your recordings are locked. Only your own key opens them.{" "}
           <Link href="/transparency">See who can see what</Link>
         </p>
-        <SignIn next={next} />
+      </div>
+      <SignIn next={next} />
+      <div className="inset welcome">
         <p className="quiet">
           <Link href="/download">Get the app</Link>
           <Link href="/privacy">Privacy policy</Link>
@@ -84,7 +79,7 @@ export function SignInFailed({ code, message, next }: { code: string; message: s
   return (
     <Screen title={refused ? "You’re not invited yet" : "Signing in didn’t work"}>
       <p className="inset">{message}</p>
-      <SignIn next={next}>{refused ? "Use another account" : "Try again"}</SignIn>
+      <SignIn next={next} />
     </Screen>
   )
 }

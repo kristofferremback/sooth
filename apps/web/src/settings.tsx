@@ -324,7 +324,7 @@ function Invites() {
           Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
         </p>
         <form className="add" onSubmit={invite} noValidate>
-          <Field label="Their Google email" problem={problem}>
+          <Field label="Their email" problem={problem}>
             {(field) => (
               <input
                 {...field}

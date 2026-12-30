@@ -3,8 +3,8 @@ import { readLinkKey } from "@sooth/protocol"
 const STORED = "sooth:link-key"
 
 /**
- * The public key in the link that let someone get to /device with this code. Signing in with Google loses what is after
- * the #, so this tab remembers it.
+ * The public key in the link that let someone get to /device with this code. Signing in loses what is after the #, so this
+ * tab remembers it.
  */
 export function linkKeyFor(code: string | null): string | null {
   if (!code) return null

@@ -24,6 +24,7 @@ import type { Timing } from "../src/timing"
 export const SECRETS = {
   SESSION_SECRET: "session-secret-session-secret-session-secret",
   GOOGLE_CLIENT_SECRET: "google-client-secret",
+  WORKOS_API_KEY: "workos-secret",
   OPENROUTER_API_KEY: "openrouter-secret",
   DEEPGRAM_API_KEY: "deepgram-secret",
 }
@@ -190,6 +191,43 @@ class FakeGoogle {
   }
 }
 
+/** Remembers what it would have emailed. */
+class FakeWorkOs {
+  readonly emails: { to: string; code: string }[] = []
+  /** Whom it has an account for. */
+  readonly users = new Set<string>()
+  status = 200
+  private readonly server = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      if (this.status !== 200) return new Response("no", { status: this.status })
+      if (req.headers.get("authorization") !== `Bearer ${SECRETS.WORKOS_API_KEY}`) return new Response("", { status: 401 })
+      const { pathname } = new URL(req.url)
+      if (req.method === "DELETE") {
+        this.users.delete(decodeURIComponent(pathname.split("/").at(-1)!))
+        return new Response(null, { status: 204 })
+      }
+      const body = (await req.json()) as Record<string, string>
+      if (body.email!.endsWith(".invalid")) {
+        return Response.json({ code: "email_domain_not_deliverable" }, { status: 400 })
+      }
+      this.users.add(body.email!)
+      const code = String(100_000 + this.emails.length)
+      this.emails.push({ to: body.email!, code })
+      return Response.json({ code, user_id: body.email }, { status: 201 })
+    },
+  })
+  readonly url = `http://localhost:${this.server.port}`
+  async isEmpty(): Promise<void> {
+    const deadline = Date.now() + 4_000
+    while (this.users.size && Date.now() < deadline) await Bun.sleep(5)
+    if (this.users.size) throw new Error("WorkOS still has an account")
+  }
+  stop(): void {
+    void this.server.stop(true)
+  }
+}
+
 /** The page of the newest release, which sends whoever opens it to that release's own. */
 class FakeReleases {
   latest: string | null = null
@@ -231,6 +269,7 @@ export class TestServer {
   readonly openRouter = new FakeOpenRouter()
   readonly logs: { event: string; fields?: LogFields }[] = []
   readonly google = new FakeGoogle()
+  readonly workOs = new FakeWorkOs()
   readonly releases = new FakeReleases()
   readonly tokens: string[] = []
   private readonly port = freePort()
@@ -251,6 +290,7 @@ export class TestServer {
     this.provider.stop()
     this.openRouter.stop()
     this.google.stop()
+    this.workOs.stop()
     this.releases.stop()
     rmSync(this.dir, { recursive: true, force: true })
   }
@@ -270,6 +310,7 @@ export class TestServer {
       log: (event, fields) => this.logs.push({ event, fields }),
       openRouterUrl: this.openRouter.url,
       google: this.google.endpoints,
+      workOsUrl: this.workOs.url,
       latestReleaseUrl: this.releases.url,
       ...this.deps,
       providers: { deepgram: { url: this.provider.url, maxSpeed: 1000, ...this.deps.providers?.deepgram } },
@@ -319,6 +360,17 @@ export class TestServer {
       headers: { cookie: login.headers.getSetCookie()[0]!.split(";")[0]! },
       redirect: "manual",
     })
+  }
+
+  /** The cookie of the browser that asked. */
+  async askForCode(email: string): Promise<string> {
+    const res = await this.request("POST", "/api/sign-in/code", null, { email })
+    if (!res.ok) throw new Error(await res.text())
+    return res.headers.getSetCookie()[0]!.split(";")[0]!
+  }
+
+  enterCode(cookie: string, code: string): Promise<Response> {
+    return this.request("POST", "/api/sign-in", null, { code }, { cookie })
   }
 
   async pairDevice(cookie: string): Promise<string> {
