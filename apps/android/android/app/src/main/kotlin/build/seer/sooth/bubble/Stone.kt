@@ -299,13 +299,6 @@ class Stone(context: Context, private val look: Look, val motion: StoneMotion = 
             invalidate()
         }
 
-    /** For the app, where the stone around the mouth is as large as what it holds. */
-    var mouthOnly = false
-        set(value) {
-            field = value
-            invalidate()
-        }
-
     override fun onDraw(canvas: Canvas) {
         if (motion.step()) postInvalidateOnAnimation()
         val scale = height / VIEW
@@ -315,12 +308,10 @@ class Stone(context: Context, private val look: Look, val motion: StoneMotion = 
         canvas.scale(scale, scale)
         canvas.translate(0f, -MIDDLE_Y)
         motion.pose(canvas)
-        if (!mouthOnly) {
-            rim.strokeWidth = 2 * look.px(RIM_DP) / scale
-            if (bodyStretch != stretch) shapeBody(stretch)
-            canvas.drawPath(body, rim)
-            canvas.drawPath(body, fill)
-        }
+        rim.strokeWidth = 2 * look.px(RIM_DP) / scale
+        if (bodyStretch != stretch) shapeBody(stretch)
+        canvas.drawPath(body, rim)
+        canvas.drawPath(body, fill)
         motion.shapeMouth(mouth)
         canvas.drawPath(mouth, line)
     }

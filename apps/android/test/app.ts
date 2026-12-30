@@ -367,7 +367,7 @@ test("should write a snippet and what was copied where someone says so, if they 
   await phone.openApp()
   await giveRecoveryKey()
   await phone.press("Words")
-  await phone.press("Add a snippet: a phrase that Sooth writes as another text")
+  await phone.press("Add a snippet")
   await phone.press("When you say")
   await phone.paste("my address")
   await phone.press("Sooth writes")
@@ -395,9 +395,10 @@ test("should write a snippet and what was copied where someone says so, if they 
 
     await phone.openApp()
     await phone.press("Settings")
-    await phone.scrollTo("Paste what you’ve copied")
-    await phone.press("Paste what you’ve copied")
-    await phone.press("Read the screen")
+    for (const name of ["Read the screen", "Paste what you’ve copied"]) {
+      await phone.scrollTo(name)
+      await phone.press(name)
+    }
     await dictate()
     await phone.until(({ state }) => state === "Rest", "rest")
     expect(await phone.typed()).toBe("Hello I am ada@example.com and what was copied then what was copied too")

@@ -4,11 +4,11 @@ import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
 import { useState } from "react"
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
-import { Icon } from "./icon"
-import { colors } from "./look"
+import { StyleSheet, useWindowDimensions, View } from "react-native"
+import { colors, ColorsProvider, onStone, useWide } from "./look"
 import { SaidText } from "./said-text"
-import { Button, ConfirmButton, IconButton, Press, StoneFoot, Switch, Words } from "./ui"
+import { Held, Tall } from "./one-stone"
+import { Button, ConfirmButton, FOOT, IconButton, MAY_MOVE, pebble, Press, StoneFoot, Switch, Words } from "./ui"
 
 /** Beyond this the stone sets a text smaller. */
 const LONG = 280
@@ -27,35 +27,31 @@ export interface Item {
 /** Puts the snippets in a text. */
 export type Fill = (text: string) => string
 
-/** A text in the list. `held` when the stone has it, and one that `opens` is then the first line of the stone. */
+/** A text in the list. When the stone has it that lies on it, or reaches for it on a wide screen. */
 export function TakeRow(props: {
   item: Item
   query: string
-  opens: boolean
   held: boolean
   run: Run | undefined
   fill: Fill
   press: () => void
 }) {
-  const { item, query, opens, held, run, fill, press } = props
+  const { item, query, held, run, fill, press } = props
   const { createdAt, text, take } = item
-  const isOpen = opens && held
   const { fontScale } = useWindowDimensions()
-  return (
+  const wide = useWide()
+  const row = (
     <Press
-      style={[styles.row, isOpen ? styles.open : held && styles.held]}
+      style={styles.row}
       onPress={press}
+      pressRetentionOffset={MAY_MOVE}
       accessibilityRole="button"
-      accessibilityState={opens ? { expanded: held } : { selected: held }}
+      accessibilityState={wide ? { selected: held } : { expanded: held }}
     >
       <Words size="small" voice="firm" color="quiet" style={[styles.time, { width: 42 * fontScale }]} numberOfLines={1}>
         {clock(createdAt)}
       </Words>
-      {isOpen ? (
-        <View style={styles.fold}>
-          <Icon name="fold" size={18} color="quiet" />
-        </View>
-      ) : text === null ? (
+      {text === null ? (
         <Words color="quiet" style={styles.text}>
           Can’t be opened
         </Words>
@@ -71,6 +67,7 @@ export function TakeRow(props: {
       )}
     </Press>
   )
+  return held && wide ? <ColorsProvider value={onStone}>{row}</ColorsProvider> : row
 }
 
 function Length({ ms }: { ms: number }) {
@@ -112,7 +109,8 @@ type Version = (typeof VERSIONS)[number]["id"]
 
 interface HeldProps {
   item: Item
-  /** When it is in the list, which says when it was said and how long it is. */
+  order: number
+  /** Not when it is the one that a wide screen shows when nothing else is open. */
   close: (() => void) | undefined
   copied: boolean
   copy: (text: string) => void
@@ -126,7 +124,7 @@ interface HeldProps {
 }
 
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
-export function HeldTake({ item, close, copied, copy, run, fill, start, stop, keep, drop, remove }: HeldProps) {
+export function HeldTake({ item, order, close, copied, copy, run, fill, start, stop, keep, drop, remove }: HeldProps) {
   const { createdAt, text, take } = item
   const opened = take?.opened ?? null
   const [version, setVersion] = useState<Version>("new")
@@ -138,7 +136,7 @@ export function HeldTake({ item, close, copied, copy, run, fill, start, stop, ke
 
   const name = day(createdAt)
   const at = name === "Today" ? clock(createdAt) : `${name} ${clock(createdAt)}`
-  const when = !close && (
+  const when = (
     <Words
       size="small"
       voice="firm"
@@ -156,12 +154,16 @@ export function HeldTake({ item, close, copied, copy, run, fill, start, stop, ke
 
   if (written === null) {
     return (
-      <>
+      <Held id={item.id} order={order} foot close={close}>
         <Words>This one can’t be opened with your key. It may be damaged.</Words>
-        <StoneFoot tools={deleteButton}>{when}</StoneFoot>
-      </>
+        <StoneFoot close={close} tools={deleteButton}>
+          {when}
+        </StoneFoot>
+      </Held>
     )
   }
+  /** Whether someone still has to choose. That scrolls along: it is too tall for a phone on its side. */
+  const choice = done !== null && opened !== null
   const texts = (
     <>
       {shown && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
@@ -176,18 +178,9 @@ export function HeldTake({ item, close, copied, copy, run, fill, start, stop, ke
     </>
   )
   return (
-    <>
-      {close ? (
-        // A shortcut for the finger: the button for it is the line above. Holding selects.
-        <Pressable accessible={false} onPress={close} onLongPress={() => {}}>
-          {texts}
-        </Pressable>
-      ) : (
-        <ScrollView style={styles.texts} persistentScrollbar>
-          {texts}
-        </ScrollView>
-      )}
-      {done && opened ? (
+    <Held id={item.id} order={order} foot={!choice} chews={run && !done} close={close}>
+      {choice ? texts : <Tall under={FOOT}>{texts}</Tall>}
+      {choice ? (
         <View style={styles.choice} accessibilityLiveRegion="polite">
           <Words size="small" voice="firm" color="quiet">
             {describeNew(done.settings)}
@@ -210,13 +203,14 @@ export function HeldTake({ item, close, copied, copy, run, fill, start, stop, ke
           </View>
         </View>
       ) : run ? (
-        <StoneFoot expression="chewing" tools={<Button onPress={stop}>Cancel</Button>}>
+        <StoneFoot close={close} tools={<Button onPress={stop}>Cancel</Button>}>
           <Words size="small" voice="firm" color="quiet" accessibilityLiveRegion="polite">
             Transcribing again
           </Words>
         </StoneFoot>
       ) : (
         <StoneFoot
+          close={close}
           tools={
             <>
               {opened && (
@@ -244,7 +238,7 @@ export function HeldTake({ item, close, copied, copy, run, fill, start, stop, ke
           {when}
         </StoneFoot>
       )}
-    </>
+    </Held>
   )
 }
 
@@ -252,22 +246,17 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     gap: 10,
-    minHeight: 48,
-    marginHorizontal: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 18,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    ...pebble(22, 18),
   },
-  held: { backgroundColor: colors.dock },
-  open: { alignItems: "center", marginHorizontal: 0, paddingHorizontal: 0, paddingVertical: 0 },
-  fold: { flex: 1, alignItems: "center" },
   // On the line of the text's first words.
   time: { lineHeight: 22, fontVariant: ["tabular-nums"] },
   text: { flex: 1 },
   match: { backgroundColor: colors.edge },
   when: { fontVariant: ["tabular-nums"] },
-  texts: { flexGrow: 0, flexShrink: 1 },
   untidied: { marginTop: 8 },
-  choice: { gap: 10, marginTop: 12, paddingBottom: 8 },
-  choices: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", paddingLeft: 12 },
+  choice: { gap: 10, marginTop: 14 },
+  choices: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginHorizontal: -12 },
 })

@@ -4,40 +4,33 @@ import { StyleSheet, useWindowDimensions } from "react-native"
 /** The values of apps/web/src/tokens.css. */
 export const colors = {
   ground: "#05070b",
-  sheet: "#0f141e",
-  raised: "#182030",
-  dock: "#222d42",
+  /** What someone can press or type in. */
+  raised: "#1a2334",
+  hollow: "#0c1220",
   edge: "#2b3549",
   ink: "#e6e9ef",
   quiet: "#8f99ac",
   struck: "#8f99ac",
   voice: "#7fa2e8",
-  onVoice: "#0c1a35",
   danger: "#ff9a8f",
   onDanger: "#2b0c08",
   /** The one thing to do. */
-  primary: "#1e3766",
-  onPrimary: "#f4f7fc",
+  primary: "#a9c2f5",
+  onPrimary: "#0c1a35",
 }
 
 export type Color = keyof typeof colors
 
-export const STONE = "#1e3766"
-/** The part of the dock where someone is. */
-export const HERE = "#2b4a84"
-
 /** The same roles on the stone, which is too light for some of the colours. */
 export const onStone: typeof colors = {
   ...colors,
-  sheet: STONE,
   raised: "#152a50",
+  hollow: "#0a1530",
   edge: "#5871a3",
   ink: "#f4f7fc",
   quiet: "#a7b7d8",
   struck: "#8ea3cf",
   voice: "#a9c2f5",
-  primary: "#a9c2f5",
-  onPrimary: colors.onVoice,
 }
 
 const ColorsContext = createContext(colors)

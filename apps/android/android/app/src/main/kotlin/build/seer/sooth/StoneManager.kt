@@ -25,8 +25,4 @@ class StoneManager : SimpleViewManager<Stone>(), SoothStoneManagerInterface<Ston
             else -> Expression.REST
         }
     }
-
-    override fun setMouthOnly(view: Stone, mouthOnly: Boolean) {
-        view.mouthOnly = mouthOnly
-    }
 }

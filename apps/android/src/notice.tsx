@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import { colors } from "./look"
-import { Button, Words } from "./ui"
+import { useUnder } from "./one-stone"
+import { IconButton, pebble, Words } from "./ui"
 
 export interface Notice {
   text: string
@@ -10,7 +11,7 @@ export interface Notice {
 
 const NoticeContext = createContext<Notice | null>(null)
 const SayContext = createContext<(notice: Notice | null) => void>(() => {})
-/** Says something right above the stone, where it moves nothing. Null takes it away. */
+/** Says something right above the dock, where it moves nothing. Null takes it away. */
 export const useNotice = () => useContext(SayContext)
 
 /** A notice is about what is on `screen`, and would cover something on the next one. */
@@ -35,15 +36,11 @@ export function NoticePlace() {
   const notice = useContext(NoticeContext)
   const say = useNotice()
   return (
-    <View style={styles.place} pointerEvents="box-none" accessibilityLiveRegion="polite">
+    <View style={[styles.place, { bottom: useUnder() }]} pointerEvents="box-none" accessibilityLiveRegion="polite">
       {notice && (
         <View style={styles.notice}>
           <Words style={styles.text}>{notice.text}</Words>
-          {notice.failed && (
-            <Button style={styles.button} onPress={() => say(null)}>
-              Close
-            </Button>
-          )}
+          {notice.failed && <IconButton icon="close" label="Close" onPress={() => say(null)} />}
         </View>
       )}
     </View>
@@ -51,19 +48,16 @@ export function NoticePlace() {
 }
 
 const styles = StyleSheet.create({
-  place: { position: "absolute", right: 6, bottom: 6, left: 6 },
+  place: { position: "absolute", right: 6, left: 6 },
   notice: {
     minHeight: 56,
     paddingLeft: 20,
-    paddingRight: 20,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: colors.edge,
+    paddingRight: 6,
+    ...pebble(28, 22),
     backgroundColor: colors.raised,
     flexDirection: "row",
     alignItems: "center",
     gap: 20,
   },
   text: { flex: 1, paddingVertical: 12 },
-  button: { marginHorizontal: 0 },
 })
