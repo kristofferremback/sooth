@@ -130,7 +130,7 @@ export function Welcome({ signIn }: { signIn: SignIn }) {
   return (
     <Step expression={starting ? "chewing" : "rest"}>
       <Title size="welcome">
-        <Words size="welcome" voice="said">
+        <Words size="welcome" voice="said" color="voice">
           Sooth turns the way you talk
         </Words>
         {"\n"}

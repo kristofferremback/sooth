@@ -10,7 +10,9 @@ html {
 body {
   background: var(--ground);
   color: var(--ink);
-  font: 400 var(--text-ui) / 1.5 Commissioner, sans-serif;
+  font:
+    300 var(--text-ui) / 1.5 Commissioner,
+    sans-serif;
   font-variation-settings: var(--axes-ui);
   overflow-wrap: anywhere;
 }
@@ -45,7 +47,7 @@ ol {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 1.5px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -72,6 +74,7 @@ h1:focus {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+  user-select: none;
 }
 
 header {
@@ -89,35 +92,46 @@ header {
   min-width: var(--target);
   min-height: var(--target);
   margin-right: auto;
+  white-space: nowrap;
   text-decoration: none;
-  font-weight: 650;
   font-size: var(--text-heading);
   font-variation-settings: var(--axes-written);
 }
 
 nav {
   display: flex;
-  gap: 4px;
+  gap: 8px;
 }
 
 nav a {
+  position: relative;
   display: flex;
   align-items: center;
-  min-height: var(--target);
+  gap: 10px;
+  min-height: 48px;
   padding: 0 12px;
-  border-radius: 99px;
   color: var(--quiet);
   text-decoration: none;
 }
 
-nav a:hover {
+nav a:hover,
+nav a[aria-current] {
   color: var(--ink);
 }
 
-nav a[aria-current] {
-  color: var(--ink);
-  font-weight: 600;
-  background: var(--edge);
+.smile {
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 8px);
+  fill: none;
+  stroke: var(--voice);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+[aria-current] > .smile {
+  opacity: 1;
 }
 
 main > p,
@@ -128,7 +142,7 @@ main .inset > p {
 
 h1,
 h2 {
-  font-weight: 650;
+  font-weight: 280;
   font-variation-settings: var(--axes-written);
 }
 
@@ -152,52 +166,32 @@ h2 {
 /* The two voices */
 
 .said {
-  font-weight: 300;
+  color: var(--voice);
+  font-weight: 260;
   font-variation-settings: var(--axes-said);
 }
 
 .written {
-  font-weight: 500;
+  font-weight: 290;
   font-variation-settings: var(--axes-written);
 }
 
 .text {
   white-space: pre-wrap;
   text-wrap: pretty;
-  transition:
-    font-weight var(--morph),
-    font-variation-settings var(--morph);
+}
+
+.text.said {
+  max-width: 34em;
+  margin-bottom: 14px;
+  font-size: var(--text-take);
 }
 
 .text del {
   color: var(--quiet);
-  text-decoration: line-through 2px var(--quiet);
+  text-decoration: line-through 1px;
   /* Leaves the space at the end of a line out of the line-through. */
   white-space: normal;
-}
-
-.fold {
-  font-size: 0;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    font-size var(--morph),
-    opacity var(--morph),
-    visibility var(--morph);
-}
-
-.fold.shown {
-  font-size: 1em;
-  opacity: 1;
-  visibility: visible;
-}
-
-/* The first time, the words that fold in weren't on the page yet. */
-.morphing .fold.shown {
-  @starting-style {
-    font-size: 0;
-    opacity: 0;
-  }
 }
 
 /* The mark */
@@ -215,6 +209,16 @@ h2 {
   fill: none;
   stroke: var(--on-stone);
   stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon {
+  flex: none;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -239,7 +243,7 @@ h2 {
   justify-content: center;
   min-height: var(--target);
   border-radius: 99px;
-  font-weight: 600;
+  font-weight: 360;
   text-decoration: none;
 }
 
@@ -257,20 +261,23 @@ h2 {
   padding: 0 var(--tool-inset);
 }
 
-.again {
-  gap: 10px;
+.only-icon {
+  width: 48px;
+  min-height: 48px;
+  padding: 0;
+  color: var(--quiet);
 }
 
-.again svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.only-icon:hover {
+  color: var(--ink);
 }
 
-.tool:hover {
-  background: var(--edge);
+.done {
+  color: var(--voice);
+}
+
+.tool:not(.only-icon):hover {
+  background: var(--lifted);
 }
 
 .danger {
@@ -290,7 +297,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
 }
 
 .switch {
@@ -310,11 +317,6 @@ h2 {
 .switch [aria-pressed="true"] {
   background: var(--edge);
   color: var(--ink);
-  font-weight: 600;
-}
-
-input[type="radio"] {
-  accent-color: var(--ink);
 }
 
 .field {
@@ -323,26 +325,46 @@ input[type="radio"] {
   min-width: 0;
 }
 
-.field input,
-.field textarea,
-.search {
-  min-height: 48px;
-  width: 100%;
-  padding: 11px 18px;
-  border: 1px solid var(--quiet);
-  border-radius: 24px;
-  background: var(--lifted);
+.field label {
+  color: var(--quiet);
+  font-size: var(--text-small);
 }
 
-.field textarea {
+.field input,
+.field textarea,
+.add-word textarea,
+.search input {
+  min-height: 48px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--quiet);
+  border-radius: 0;
+  background: none;
+}
+
+/* Its line is what lights up. */
+.field input:focus-visible,
+.add-word textarea:focus-visible,
+.search input:focus-visible {
+  outline: 0;
+  border-color: var(--ink);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+textarea {
   display: block;
   resize: none;
   field-sizing: content;
 }
 
-.field input:focus-visible,
-.field textarea:focus-visible,
-.search:focus-visible {
+.field textarea {
+  padding: 12px 16px;
+  border: 1px solid var(--quiet);
+  border-radius: 16px;
+}
+
+.field textarea:focus-visible {
   outline-offset: -1px;
 }
 
@@ -410,7 +432,7 @@ input[type="radio"] {
   min-height: 48px;
   max-width: 34em;
   padding: 4px 22px;
-  border: 1.5px solid var(--edge);
+  border: 1px solid var(--edge);
   border-radius: 24px;
   background: var(--lifted);
   pointer-events: auto;
@@ -419,7 +441,6 @@ input[type="radio"] {
 .notice button {
   min-width: var(--target);
   min-height: var(--target);
-  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -441,7 +462,6 @@ a.primary.inset {
   margin-top: 28px;
 }
 
-main > .mark,
 main > .inset > .mark {
   margin-bottom: 20px;
 }
@@ -571,28 +591,36 @@ form > .tools {
 }
 
 .steps b {
-  font-weight: 600;
+  font-weight: 400;
 }
 
 /* Takes */
 
 .search {
-  display: block;
-  width: min(100%, 420px);
-  margin-bottom: 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100% - var(--label-column) - var(--gap), 360px);
+  margin-bottom: 44px;
+  color: var(--quiet);
+}
+
+.search input {
+  color: var(--ink);
+}
+
+.search input:placeholder-shown:not(:focus-visible) {
+  border-color: transparent;
 }
 
 ::-webkit-search-cancel-button {
   filter: grayscale(1);
+  opacity: 0.6;
   cursor: pointer;
 }
 
 .search ~ p {
-  margin: -20px 0 32px;
-}
-
-.search ~ p.inset {
-  margin-left: calc(var(--label-column) + var(--gap));
+  margin-block: -20px 32px;
 }
 
 .latest,
@@ -607,58 +635,68 @@ form > .tools {
   color: var(--quiet);
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
+  font-weight: 350;
 }
 
-.when > * {
-  display: block;
+.length {
+  margin-left: 14px;
 }
 
 .latest {
   margin-bottom: 72px;
 }
 
-.latest .text {
+.latest .written {
   font-size: var(--text-latest);
-  line-height: 1.22;
-  letter-spacing: -0.012em;
-  max-width: 22em;
+  line-height: 1.34;
+  letter-spacing: -0.008em;
+  max-width: 23em;
 }
 
-.latest.long .text,
-.take.open .text {
+.latest.long .written,
+.take.open .written {
   font-size: var(--text-reading);
   line-height: 1.5;
   letter-spacing: 0;
-  max-width: 34em;
+  max-width: 32em;
 }
 
 .latest .tools,
 .take .tools {
+  max-width: 640px;
+  margin: 10px 0 0 -12px;
+}
+
+.tools > [aria-expanded] {
+  margin-left: auto;
+}
+
+.run {
   margin-top: 24px;
 }
 
-.take .tools {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
-/* A row of its own above the other controls. */
-.run {
-  flex: 1 0 100%;
+.state,
+.choice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   min-height: var(--target);
 }
 
-.take .run {
-  padding-left: var(--tool-inset);
+.state {
+  flex-wrap: nowrap;
 }
 
-.take .run + .switch {
-  margin-left: var(--tool-inset);
+.choice {
+  margin-top: 12px;
 }
 
-/* The controls stay in reach while reading. */
+/* The tools stay in reach along the whole text. */
+.controls {
+  display: contents;
+}
+
 .long.open .tools {
   position: sticky;
   bottom: 0;
@@ -676,7 +714,7 @@ form > .tools {
 .lines {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 
@@ -685,7 +723,11 @@ form > .tools {
 }
 
 h2.day {
-  margin-top: 48px;
+  margin-block: 56px 4px;
+  color: var(--quiet);
+  font-size: var(--text-small);
+  font-weight: 350;
+  font-variation-settings: var(--axes-ui);
 }
 
 .take {
@@ -693,7 +735,11 @@ h2.day {
 }
 
 .take > .when {
-  padding-top: 12px;
+  padding-top: 13px;
+}
+
+.latest > .when {
+  padding-top: 4px;
 }
 
 .take > div {
@@ -715,53 +761,125 @@ h2.day {
 }
 
 .preview:hover .lines {
-  text-decoration: underline 1px var(--quiet);
-  text-underline-offset: 5px;
+  color: var(--on-stone);
 }
 
 mark {
-  background: none;
+  background: var(--edge);
   color: inherit;
-  font-weight: 700;
 }
 
 /* Words */
 
-p + .add {
-  margin-top: 24px;
+.add-word {
+  display: flex;
+  align-items: end;
+  max-width: 30em;
+}
+
+.add-word textarea {
+  font-size: var(--text-reading);
 }
 
 .words {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  column-gap: 40px;
   margin-top: 32px;
-  font-size: var(--text-words);
-  line-height: 1.3;
 }
 
 .words li {
-  display: inline;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  font-size: var(--text-heading);
+  line-height: 1.3;
 }
 
-/* Inside the button, so that a comma never starts a line. */
-.words li:not(:last-child) button::after {
-  content: ",";
+.words .only-icon,
+.row .only-icon,
+.add-word .only-icon {
+  flex: none;
+  margin-right: -12px;
 }
 
-.words button {
-  font-weight: inherit;
-  min-width: var(--target);
-  min-height: var(--target);
-  max-width: 100%;
-  text-align: left;
-}
-
-@media (hover: hover) {
-  .words button:hover span {
-    color: var(--quiet);
-    text-decoration: line-through 2px var(--quiet);
-  }
+.words .icon,
+.row .only-icon .icon {
+  width: 18px;
+  height: 18px;
 }
 
 /* Settings */
+
+.group {
+  max-width: 34em;
+  margin-bottom: 40px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  text-align: left;
+  text-decoration: none;
+}
+
+label.row {
+  cursor: pointer;
+}
+
+.row > .icon {
+  color: var(--quiet);
+}
+
+a.row:hover > .icon,
+button.row:hover > .icon,
+summary.row:hover > .icon {
+  color: var(--ink);
+}
+
+.row > .name,
+.option > .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.about {
+  display: block;
+  color: var(--quiet);
+  font-size: var(--text-small);
+  text-wrap: pretty;
+}
+
+.value {
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--quiet);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+[open] > summary > .value {
+  visibility: hidden;
+}
+
+.under {
+  padding: 2px 0 20px 40px;
+}
 
 .setting {
   margin-top: 44px;
@@ -777,8 +895,7 @@ p + .add {
   max-width: 34em;
 }
 
-.setting > div > p + .tool,
-.setting > div > .tools {
+.setting > div > p + .tool {
   margin: 8px 0 0 calc(-1 * var(--tool-inset));
 }
 
@@ -815,23 +932,32 @@ p + .add {
 
 .option {
   display: flex;
-  gap: 14px;
-  min-height: var(--target);
-  padding: 9px 0;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 7px 0;
+  color: var(--quiet);
   cursor: pointer;
 }
 
-.option input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: 3px 0 0;
+.option:hover,
+.option:has(:checked) {
+  color: var(--ink);
 }
 
-.option .quiet,
-.rows .quiet {
-  display: block;
-  font-size: var(--text-small);
+.option:has(:focus-visible),
+label.row:has(:focus-visible) {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.option .icon {
+  color: var(--voice);
+  visibility: hidden;
+}
+
+.option :checked ~ .icon {
+  visibility: visible;
 }
 
 .rows li {
@@ -843,16 +969,8 @@ p + .add {
   padding: 10px 0;
 }
 
-.rows .tool {
-  margin-right: calc(-1 * var(--tool-inset));
-}
-
 .rows .tools {
   margin-left: calc(-1 * var(--tool-inset));
-}
-
-.rows .tools .tool {
-  margin-right: 0;
 }
 
 .usage {
@@ -876,18 +994,21 @@ p + .add {
   margin-top: 12px;
 }
 
+.usage ~ .tools > .tool:first-child {
+  margin-left: calc(-1 * var(--tool-inset));
+}
+
 .instructions {
   display: grid;
   gap: 12px;
   justify-items: start;
-  margin-top: 16px;
 }
 
 .instructions .field {
   width: 100%;
 }
 
-.setting .add {
+.under .add {
   margin: 20px 0 12px;
 }
 
@@ -906,9 +1027,23 @@ p + .add {
     margin-bottom: 32px;
   }
 
+  nav {
+    gap: 0;
+  }
+
   nav a {
-    padding: 0 9px;
-    font-size: var(--text-small);
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  /* Still read out. */
+  nav a span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .latest,
@@ -931,27 +1066,16 @@ p + .add {
     margin-top: 20px;
   }
 
-  .latest .tools,
-  .take .tools {
-    margin-top: 16px;
+  .take > .when {
+    padding-top: 12px;
   }
 
-  .take > .when {
-    padding-top: 8px;
+  .choice > .tool {
+    margin-left: calc(-1 * var(--tool-inset));
   }
 
   .take > div,
   .preview {
     padding-top: 0;
-  }
-}
-
-@media (max-width: 360px) {
-  .brand span {
-    display: none;
-  }
-
-  nav {
-    gap: 0;
   }
 }

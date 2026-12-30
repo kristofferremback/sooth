@@ -9,6 +9,7 @@ export const colors = {
   quiet: "#8f99ac",
   stone: "#1e3766",
   onStone: "#f4f7fc",
+  voice: "#7fa2e8",
   danger: "#ff9a8f",
 }
 
@@ -22,23 +23,22 @@ export function useWide(): boolean {
   return width / fontScale >= WIDE
 }
 
-/** Weights and slants that res/font has. */
+/** Weights and slants that res/font has. Nothing is bolder than `firm`. */
 export const voices = StyleSheet.create({
-  plain: { fontFamily: "Commissioner", fontWeight: "400" },
-  strong: { fontFamily: "Commissioner", fontWeight: "600" },
+  plain: { fontFamily: "Commissioner", fontWeight: "300" },
+  firm: { fontFamily: "Commissioner", fontWeight: "400" },
   said: { fontFamily: "Commissioner", fontWeight: "300", fontStyle: "italic" },
-  written: { fontFamily: "Commissioner Written", fontWeight: "500" },
-  heading: { fontFamily: "Commissioner Written", fontWeight: "700" },
+  written: { fontFamily: "Commissioner Written", fontWeight: "300" },
 })
 
 export const sizes = StyleSheet.create({
-  welcome: { fontSize: 36, lineHeight: 43, letterSpacing: -0.4 },
-  latest: { fontSize: 26, lineHeight: 32, letterSpacing: -0.3 },
-  latestWide: { fontSize: 34, lineHeight: 42, letterSpacing: -0.4 },
-  title: { fontSize: 28, lineHeight: 35 },
-  heading: { fontSize: 22, lineHeight: 28 },
-  reading: { fontSize: 21, lineHeight: 31 },
-  take: { fontSize: 18, lineHeight: 26 },
+  welcome: { fontSize: 36, lineHeight: 44, letterSpacing: -0.4 },
+  latest: { fontSize: 27, lineHeight: 37, letterSpacing: -0.2 },
+  latestWide: { fontSize: 34, lineHeight: 45, letterSpacing: -0.4 },
+  title: { fontSize: 28, lineHeight: 36 },
+  word: { fontSize: 22, lineHeight: 30 },
+  reading: { fontSize: 20, lineHeight: 30 },
+  take: { fontSize: 18, lineHeight: 27 },
   ui: { fontSize: 17, lineHeight: 25 },
-  small: { fontSize: 15, lineHeight: 22 },
+  small: { fontSize: 14, lineHeight: 20 },
 })

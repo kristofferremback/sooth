@@ -195,7 +195,7 @@ function SaveKey(props: {
     <Screen key={step} title="Save your recovery key">
       <div className="inset">
         <p>
-          This key opens your takes, words and settings. Sooth can’t open them without it, so if you lose it, they can
+          This key opens your recordings, words and settings. Sooth can’t open them without it, so if you lose it, they can
           stay locked for good.
         </p>
         <p className="key" aria-label="Recovery key">
@@ -339,7 +339,7 @@ export function Unlock(props: { publicKey: string; gives?: string; children?: Re
           {replacedFor === me.id
             ? "A key was already made for this account in another window or on another device. Use that one. The " +
               "key you were just shown opens nothing, so throw it away."
-            : "Your takes, words and settings are locked, and this browser doesn’t have your key yet."}{" "}
+            : "Your recordings, words and settings are locked, and this browser doesn’t have your key yet."}{" "}
           {gives}
         </p>
         {me.hasPasskey && (
@@ -378,7 +378,7 @@ export function OfferPasskey({ close }: { close: () => void }) {
     <Screen title="Skip the recovery key next time?">
       <div className="inset">
         <p>
-          A passkey opens your takes, words and settings in your other browsers with your fingerprint, face or screen
+          A passkey opens your recordings, words and settings in your other browsers with your fingerprint, face or screen
           lock. The server gets a locked copy of your recovery key that only the passkey can open. Keep the key
           itself too, in case you lose the passkey.
         </p>

@@ -57,8 +57,8 @@ export function RunView(props: {
   const [busy, finish] = useBusy()
   const running = run.state === "running"
   return (
-    <>
-      <div className="run">
+    <div className="run">
+      <div className="state">
         <Stone expression={running ? "chewing" : "written"} size={36} />
         <p role="status">{running ? "Transcribing again" : describeNew(run.settings)}</p>
         {running && (
@@ -68,7 +68,7 @@ export function RunView(props: {
         )}
       </div>
       {!running && (
-        <>
+        <div className="choice">
           <div className="switch" role="group" aria-label="Show">
             {VERSIONS.map(({ id, name }) => (
               <button key={id} aria-pressed={version === id} onClick={() => choose(id)}>
@@ -82,8 +82,8 @@ export function RunView(props: {
           <button className="tool" disabled={busy} onClick={drop}>
             Keep the old one
           </button>
-        </>
+        </div>
       )}
-    </>
+    </div>
   )
 }

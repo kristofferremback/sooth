@@ -66,23 +66,23 @@ function Month({ from, to }: { from: number; to: number }) {
 function Person({ email, lines }: PersonUsage) {
   const name = email ?? "Deleted accounts"
   const speech = lines.filter(({ kind }) => kind === "speech")
-  const takes = count(
+  const recordings = count(
     sum(speech, ({ takes }) => takes),
-    "take",
+    "recording",
   )
   const said = duration(sum(speech, ({ audioMs }) => audioMs))
   return (
     <section className="usage inset" aria-label={name}>
       <h2>{name}</h2>
       <p>
-        {takes}, {said}, {money(sum(lines, ({ costUsd }) => costUsd))}
+        {recordings}, {said}, {money(sum(lines, ({ costUsd }) => costUsd))}
       </p>
       <ul className="rows">
         {lines.map(({ kind, model, audioMs, inputTokens, outputTokens, costUsd }) => (
           <li key={model}>
             <p>
               {NAMES.get(model) ?? model}
-              <span className="quiet">
+              <span className="about">
                 {kind === "speech"
                   ? `Speech to text, ${duration(audioMs)}`
                   : `Tidy-up, ${(inputTokens + outputTokens).toLocaleString("en-GB")} tokens`}

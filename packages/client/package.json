@@ -7,6 +7,8 @@
     "./allowance": "./src/allowance.ts",
     "./api": "./src/api.ts",
     "./find": "./src/find.ts",
+    "./devices": "./src/devices.ts",
+    "./icons": "./src/icons.ts",
     "./link-device": "./src/link-device.ts",
     "./live-account": "./src/live-account.ts",
     "./live-settings": "./src/live-settings.ts",

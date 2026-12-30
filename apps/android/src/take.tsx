@@ -1,14 +1,14 @@
 import { excerpt, findInRecording } from "@sooth/client/find"
 import type { Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
-import { clock, day, duration } from "@sooth/client/time"
+import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
 import { useRef, useState } from "react"
-import { Image, StyleSheet, View, type HostInstance } from "react-native"
+import { Pressable, StyleSheet, View, type HostInstance } from "react-native"
 import { colors, useWide } from "./look"
 import { RunView, type Version } from "./run-again"
 import { SaidText } from "./said-text"
-import { Button, ConfirmButton, Labelled, Press, Switch, Words } from "./ui"
+import { ConfirmButton, IconButton, Labelled, Press, Words } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */
 const LONG = 500
@@ -27,8 +27,6 @@ export interface Item {
 interface TakeProps {
   item: Item
   newest: boolean
-  /** Copying is the one thing to do on the screen, unless signing in is. */
-  primary: boolean
   query: string
   open: boolean
   /** `top` is where on the screen the take begins. */
@@ -44,105 +42,76 @@ interface TakeProps {
 }
 
 export function TakeView(props: TakeProps) {
-  const { item, newest, primary, query, open, toggle, copied, copy, run, start, stop, keep, drop, remove } = props
+  const { item, newest, query, open, toggle, copied, copy, run, start, stop, keep, drop, remove } = props
   const { id, createdAt, text, take } = item
   const opened = take?.opened ?? null
   const wide = useWide()
   const place = useRef<HostInstance>(null)
-  const [voice, setVoice] = useState<"written" | "said">("written")
   const [version, setVersion] = useState<Version>("new")
   // Someone waits for what they asked for, also when a newer take has taken the place of this one.
   const full = open || newest || !!run
 
-  const at = clock(createdAt)
   const long = (text?.length ?? 0) > LONG
-  const size = !newest || long ? "reading" : wide ? "latestWide" : "latest"
   const done = run?.state === "done" ? run : null
-  const said = opened && !done && voice === "said"
-  // What Copy takes. A closed take has nothing to choose with.
-  const shown = !full ? text ?? "" : done && version === "new" ? done.result.text : (said ? opened.raw : text) ?? ""
-  const found = query && text !== null ? findInRecording(opened ?? { text, raw: "" }, query) : null
+  const folded = newest && long && !open && !done
+  const shown = done && version === "new" ? done.result : opened
+  const written = shown?.text ?? text
 
   const press = () => {
-    if (!open && found) setVoice(found.voice)
-    else if (!newest) setVoice("written")
     if (!place.current) return toggle(0)
     place.current.measureInWindow((_left, top) => toggle(top))
   }
-  const copyButton = (
-    <Button
-      primary={primary}
-      onPress={() => copy(shown)}
-      accessibilityLabel={newest || copied ? undefined : `Copy the text from ${at}`}
-      accessibilityLiveRegion="polite"
-      style={primary ? styles.copy : wide && !newest ? styles.copyBeside : undefined}
-    >
-      {copied ? "Copied" : "Copy"}
-    </Button>
-  )
-  const name = day(createdAt)
-  const time = (
-    <Words
-      size="small"
-      color="quiet"
-      style={[styles.time, wide && (!newest ? styles.besideTake : long ? styles.besideReading : styles.besideLatest)]}
-    >
-      {newest && name !== "Today" ? `${name} at ${at}` : at}
-      {full && take && `, ${duration(take.durationMs)}`}
-    </Words>
-  )
-  const label =
-    newest || wide || text === null ? (
-      time
-    ) : (
-      <View style={styles.top}>
-        {time}
-        {copyButton}
-      </View>
-    )
+  const canToggle = newest ? long && !done : !run
+  const when = <When at={createdAt} day={newest} durationMs={take?.durationMs} style={wide && styles.beside} />
 
   const body = () => {
-    if (text === null) {
+    if (written === null) {
       return (
-        <View style={styles.fill}>
-          <Words>This take can’t be opened with your key. It may be damaged.</Words>
-          <ConfirmButton label="Delete" question="Delete for good" action={remove} />
-        </View>
+        <>
+          <Words>This one can’t be opened with your key. It may be damaged.</Words>
+          <View style={styles.tools}>
+            <ConfirmButton icon="trash" label="Delete" question="Delete for good" action={remove} />
+          </View>
+        </>
       )
     }
     if (!full) {
       return (
         <Press
-          style={[styles.fill, styles.preview]}
+          style={styles.preview}
           onPress={press}
           accessibilityRole="button"
           accessibilityState={{ expanded: false }}
         >
-          <Preview text={text} found={found} query={query} />
+          {!wide && when}
+          <Preview text={written} take={opened} query={query} />
         </Press>
       )
     }
-    const unfold = (newest ? long : !run) && (
-      <Button onPress={press} accessibilityState={{ expanded: open }}>
-        {!newest ? "Close" : open ? "Show less" : "Show all"}
-      </Button>
-    )
     return (
-      <View style={styles.fill}>
-        {said ? (
-          <SaidText raw={opened.raw} text={opened.text} size={size} />
-        ) : (
+      <>
+        {/* TalkBack has the button for it. Holding a finger on the text selects it, which is no press any more. */}
+        <Pressable
+          accessible={false}
+          focusable={false}
+          disabled={!canToggle}
+          onPress={press}
+          onLongPress={() => {}}
+          delayLongPress={300}
+        >
+          {!wide && when}
+          {shown && !folded && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
           <Words
-            size={size}
+            size={!newest || long ? "reading" : wide ? "latestWide" : "latest"}
             voice="written"
             selectable
-            numberOfLines={newest && long && !open && !done ? 8 : undefined}
+            numberOfLines={folded ? 8 : undefined}
             style={styles.reading}
           >
-            {shown}
+            {written}
           </Words>
-        )}
-        {(done && version === "new" ? done.result.cleanup : opened?.cleanup) === "failed" && (
+        </Pressable>
+        {shown?.cleanup === "failed" && (
           <Words color="quiet" style={styles.untidied}>
             Tidying up didn’t work this time, so some of this is exactly as you said it.
           </Words>
@@ -158,92 +127,97 @@ export function TakeView(props: TakeProps) {
           />
         )}
         <View style={styles.tools}>
-          {newest && copyButton}
-          {opened && !done && opened.raw !== opened.text && (
-            <Switch options={VOICES} value={voice} onChange={setVoice} />
-          )}
-        </View>
-        <View style={styles.tools}>
+          <IconButton
+            icon={copied ? "tick" : "copy"}
+            color={copied ? "voice" : "quiet"}
+            label={copied ? "Copied" : newest ? "Copy" : `Copy the text from ${clock(createdAt)}`}
+            onPress={() => copy(written)}
+            accessibilityLiveRegion="polite"
+          />
           {opened && !run && (
-            <Button
-              icon={<Image source={AGAIN} tintColor={colors.ink} style={styles.icon} />}
+            <IconButton
+              icon="again"
+              label="Transcribe again"
               onPress={() => {
                 setVersion("new")
                 start(opened)
               }}
-            >
-              Transcribe again
-            </Button>
+            />
           )}
-          {take && !run && <ConfirmButton label="Delete" question="Delete for good" action={remove} />}
-          {unfold}
+          {take && !run && <ConfirmButton icon="trash" label="Delete" question="Delete for good" action={remove} />}
+          {canToggle && (
+            <IconButton
+              icon={open ? "fold" : "unfold"}
+              label={!newest ? "Close" : open ? "Show less" : "Show all"}
+              onPress={press}
+              accessibilityState={{ expanded: open }}
+              style={styles.fold}
+            />
+          )}
         </View>
-      </View>
+      </>
     )
   }
   return (
-    <View ref={place} collapsable={false}>
-      <Labelled label={label}>
-        <View style={[styles.beside, !wide && !newest && text !== null && styles.underTop]}>
-          {body()}
-          {wide && !newest && text !== null && copyButton}
-        </View>
-      </Labelled>
+    <View ref={place} collapsable={false} style={newest ? styles.newest : styles.older}>
+      <Labelled label={(wide || written === null) && when}>{body()}</Labelled>
     </View>
   )
 }
 
-const VOICES = [
-  { id: "written", name: "Written" },
-  { id: "said", name: "Said" },
-] as const
-/** In res/drawable. */
-const AGAIN = { uri: "ic_again" }
+/** The time, and small next to it how long someone talked. */
+function When(props: { at: number; day: boolean; durationMs: number | undefined; style: false | { marginTop: number } }) {
+  const { at, durationMs, style } = props
+  const name = day(at)
+  const time = props.day && name !== "Today" ? `${name} ${clock(at)}` : clock(at)
+  return (
+    <Words
+      size="small"
+      voice="firm"
+      color="quiet"
+      style={[styles.when, style]}
+      accessibilityLabel={durationMs === undefined ? time : `${time}, ${duration(durationMs)}`}
+    >
+      {time}
+      {durationMs !== undefined && `\u2003${shortDuration(durationMs)}`}
+    </Words>
+  )
+}
 
 /** The start of the take, or the part that was searched for in the voice it was found in. */
-function Preview({ text, found, query }: { text: string; found: ReturnType<typeof findInRecording>; query: string }) {
-  const part = found && excerpt(found, query, PREVIEW_LENGTH)
+function Preview({ text, take, query }: { text: string; take: OpenedRecording | null; query: string }) {
+  const found = query ? findInRecording(take ?? { text, raw: "" }, query) : null
+  if (!found) {
+    return (
+      <Words size="take" numberOfLines={2}>
+        {text.slice(0, PREVIEW_LENGTH)}
+      </Words>
+    )
+  }
+  const { before, match, after } = excerpt(found, query, PREVIEW_LENGTH)
+  const voice = found.voice === "said" ? { voice: "said", color: "voice" } as const : {}
   return (
-    <Words size="take" voice={found?.voice === "said" ? "said" : "plain"} numberOfLines={3}>
-      {part ? (
-        <>
-          {part.before}
-          <Words size="take" voice="strong" style={styles.match}>
-            {part.match}
-          </Words>
-          {part.after}
-        </>
-      ) : (
-        text.slice(0, PREVIEW_LENGTH)
-      )}
+    <Words size="take" {...voice} numberOfLines={2}>
+      {before}
+      <Words size="take" {...voice} style={styles.match}>
+        {match}
+      </Words>
+      {after}
     </Words>
   )
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  time: { fontVariant: ["tabular-nums"] },
-  // In a column of its own the time stands on the line of the text's first words, and so does the button.
-  besideLatest: { marginTop: 16 },
-  besideReading: { marginTop: 7 },
-  besideTake: { marginTop: 3 },
-  copyBeside: { marginTop: -11 },
+  newest: { marginBottom: 18 },
+  older: { marginTop: 8 },
+  when: { fontVariant: ["tabular-nums"], marginBottom: 6 },
+  // In a column of its own the time stands on the line of the text's first words.
+  beside: { marginTop: 4 },
   reading: { maxWidth: 580 },
   untidied: { marginTop: 12, maxWidth: 580 },
-  icon: { width: 20, height: 20 },
-  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 28, rowGap: 8, marginTop: 8 },
-  copy: { minWidth: 104 },
-  top: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    columnGap: 20,
-    minHeight: 48,
-  },
-  beside: { flexDirection: "row", gap: 24, alignItems: "flex-start" },
-  // The row above is as high as its button needs, which is more than the time in it does.
-  underTop: { marginTop: -8 },
-  preview: { minHeight: 48, paddingBottom: 16 },
+  // The first icon lines up with the text above it.
+  tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", marginTop: 10, marginLeft: -12 },
+  fold: { marginLeft: "auto", marginRight: -12 },
+  preview: { minHeight: 48, paddingVertical: 10, maxWidth: 580 },
   match: { backgroundColor: colors.edge },
 })

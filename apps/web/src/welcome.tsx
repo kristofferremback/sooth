@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { WhatDeletingDoes } from "./delete-account"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
-import { SaidOrWritten } from "./said-or-written"
+import { SaidText } from "./said-text"
 import { Screen } from "./ui"
 
 const EXAMPLE = {
@@ -54,9 +54,9 @@ export function Welcome({ expired }: { expired: boolean }) {
     <Screen title="Sooth turns the way you talk into the way you write">
       <div className="latest example">
         <p className="when">You say</p>
-        <SaidOrWritten {...EXAMPLE} said />
+        <SaidText {...EXAMPLE} />
         <p className="when">Sooth writes</p>
-        <SaidOrWritten {...EXAMPLE} said={false} />
+        <p className="text written">{EXAMPLE.text}</p>
       </div>
       <SignIn next={next} />
       <p className="inset quiet">

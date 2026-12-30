@@ -48,9 +48,8 @@ export function SetUp({ step, stuck, refresh }: { step: StepName; stuck: boolean
     <Step>
       <Title>Keep the bubble around</Title>
       <Words>
-        To save battery, Android may close Sooth and take the bubble away. To stop that, open the app’s settings, tap{" "}
-        <Words voice="strong">App battery usage</Words> or <Words voice="strong">Battery usage</Words>, and let Sooth run
-        in the background without limits.
+        To save battery, Android may close Sooth and take the bubble away. To stop that, open the app’s settings, tap “App
+        battery usage” or “Battery usage”, and let Sooth run in the background without limits.
       </Words>
       <View style={styles.buttons}>
         <Button primary onPress={() => Linking.openSettings()}>
@@ -129,7 +128,7 @@ function Accessibility() {
         server so that names are spelled right. It never reads password fields.
       </Words>
       <Words style={styles.next}>
-        In the settings, look for <Words voice="strong">Sooth bubble</Words> under Installed apps or Downloaded apps.
+        In the settings, look for “Sooth bubble” under Installed apps or Downloaded apps.
       </Words>
       <View style={styles.buttons}>
         <Button primary onPress={openAccessibility}>
@@ -146,8 +145,8 @@ function Stuck() {
     <Step key="stuck">
       <Title>The bubble has stopped working</Title>
       <Words>
-        Android has it switched on, but doesn’t let it do anything. Switch <Words voice="strong">Sooth bubble</Words> off and on
-        again, under Installed apps or Downloaded apps.
+        Android has it switched on, but doesn’t let it do anything. Switch “Sooth bubble” off and on again, under
+        Installed apps or Downloaded apps.
       </Words>
       <View style={styles.buttons}>
         <Button primary onPress={openAccessibility}>

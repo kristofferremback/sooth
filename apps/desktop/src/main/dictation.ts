@@ -309,7 +309,7 @@ export class Dictation implements Talks {
         return { text: "Sooth has given away all the free time it can this month, so this wasn’t written down." }
       case "transcription_unavailable": {
         const action = { label: "Open settings", run: () => this.around.openWindow("/settings") }
-        return { text: "The server can’t use the model you chose under Speech to text. Choose another.", action }
+        return { text: "The server can’t use the model you chose under Listens. Choose another.", action }
       }
       case "unauthorized":
       case "no_public_key":

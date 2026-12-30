@@ -5,11 +5,10 @@
 }
 
 .keys kbd {
-  padding: 3px 10px;
+  padding: 1px 9px;
+  border: 1px solid var(--edge);
   border-radius: 8px;
-  background: var(--edge);
   font: inherit;
-  font-weight: 600;
 }
 
 .setup {
@@ -28,13 +27,12 @@
   margin-top: 20px;
 }
 
-.setup ul {
-  padding: 0;
-  list-style: none;
-}
-
 .code {
   font-size: var(--text-title);
-  font-weight: 600;
+  font-weight: 280;
   letter-spacing: 0.06em;
+}
+
+.under > p + .tool {
+  margin: 8px 0 0 calc(-1 * var(--tool-inset));
 }

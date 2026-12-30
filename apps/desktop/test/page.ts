@@ -76,13 +76,13 @@ export class Page {
     return this.run((selector) => Boolean(document.querySelector<HTMLElement>(selector)?.offsetWidth), selector)
   }
 
-  /** A button or a link. */
+  /** A button or a link, by its label or the first line of its text. */
   async press(name: string): Promise<void> {
     await until(
       () =>
         this.run((name) => {
-          const all = [...document.querySelectorAll<HTMLElement>("button:enabled, a")]
-          const found = all.find((element) => element.innerText.trim() === name)
+          const all = [...document.querySelectorAll<HTMLElement>("button:enabled, a, summary")]
+          const found = all.find((element) => (element.ariaLabel ?? element.innerText.trim().split("\n")[0]) === name)
           found?.click()
           return Boolean(found)
         }, name),

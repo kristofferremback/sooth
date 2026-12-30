@@ -1,20 +1,22 @@
 import { ApiRequestError } from "@sooth/client"
 import { describeAllowance } from "@sooth/client/allowance"
+import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
+import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { when } from "@sooth/client/time"
 import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
-  DEVICE_KINDS,
   INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
   type SettingsPatch,
 } from "@sooth/protocol"
 import { useState, useSyncExternalStore, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
+import { Icon } from "./icon"
 import { useAddPasskey } from "./recovery-key"
-import { Link } from "./router"
+import { ButtonRow, Group, LinkRow, OpenableRow, Row } from "./row"
 import {
   ConfirmButton,
   CopyButton,
@@ -24,13 +26,10 @@ import {
   focusHeading,
   Loading,
   Screen,
-  Section,
   useBusy,
   useLoad,
   useNotice,
 } from "./ui"
-
-const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1)
 
 /** `live` is null in a browser without the recovery key. */
 export function SettingsScreen({ live }: { live: LiveAccount | null }) {
@@ -38,79 +37,52 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   const say = useNotice()
   const [busy, run] = useBusy()
   return (
-    <Screen title="Settings">
+    <Screen title="Settings" hideTitle>
       {live ? (
         <Choices live={live.settings} />
       ) : (
-        <Section title="Speech and tidy-up">
-          <p>These settings are locked, and this browser doesn’t have your key yet.</p>
-          <Link className="tool" href="/">
-            Unlock this browser
-          </Link>
-        </Section>
+        <Group title="Recovery key">
+          <LinkRow
+            icon="lock"
+            name="Unlock this browser"
+            about="How Sooth listens and writes is locked, and this browser doesn’t have your key yet."
+            href="/"
+          />
+        </Group>
       )}
-      {live && (
-        <Section title="Recovery key">
-          <p className="quiet">Opens your takes, words and settings anywhere. A password manager can keep it for you.</p>
-          <Link className="tool" href="/recovery-key">
-            Save your key
-          </Link>
-        </Section>
-      )}
-      <Devices />
-      <Section title="Apps">
-        <p className="quiet">Dictate on your computer or phone.</p>
-        <div className="tools">
-          <Link className="tool" href="/download">
-            Get the app
-          </Link>
-        </div>
-      </Section>
-      <Passkeys />
+      <Group title="Devices">
+        <Devices />
+        <LinkRow icon="download" name="Get the app" href="/download" />
+      </Group>
+      <Group title="Recovery key and passkeys">
+        {live && (
+          <LinkRow
+            icon="key"
+            name="Save your key"
+            about="It opens everything you’ve said, anywhere."
+            href="/recovery-key"
+          />
+        )}
+        <Passkeys />
+      </Group>
       {me.owner && <Invites />}
-      <Section title="Usage">
-        <p className="quiet">
-          {me.owner ? "What everyone has used, and what it cost." : "What you’ve used, and what it cost."}
-        </p>
-        {me.free && <p>{describeAllowance(me.free)}</p>}
-        <div className="tools">
-          <Link className="tool" href="/usage">
-            See usage
-          </Link>
-        </div>
-      </Section>
-      <Section title="Transparency">
-        <p className="quiet">What is stored, and who can read it.</p>
-        <div className="tools">
-          <Link className="tool" href="/transparency">
-            See who can see what
-          </Link>
-          <Link className="tool" href="/privacy">
-            Privacy policy
-          </Link>
-        </div>
-      </Section>
-      <Section title="Account">
-        <p>{me.email}</p>
-        <p className="quiet">
-          Signing out removes your recovery key from this browser. Coming back takes the key, a passkey or another
-          unlocked browser.
-        </p>
-        <div className="tools">
-          <button
-            className="tool"
-            disabled={busy}
-            onClick={() =>
-              run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
-            }
-          >
-            Sign out
-          </button>
-          <Link className="tool" href="/delete-account">
-            Delete account
-          </Link>
-        </div>
-      </Section>
+      <Group title="Usage and privacy">
+        <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
+        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
+        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+      </Group>
+      <Group title="Account">
+        <ButtonRow
+          icon="leave"
+          name="Sign out"
+          about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
+          disabled={busy}
+          onClick={() =>
+            run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
+          }
+        />
+        <LinkRow icon="trash" name="Delete account" href="/delete-account" />
+      </Group>
     </Screen>
   )
 }
@@ -124,55 +96,56 @@ export function Choices({ live }: { live: LiveSettings }) {
       (error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }),
     )
   return (
-    <>
+    <Group title="How Sooth writes">
       <Choice
-        title="Speech to text"
-        hint="Turns your voice into words."
+        icon="ear"
+        name="Listens"
         options={TRANSCRIPTION_MODELS}
         value={settings.transcriptionModel}
         onChange={(transcriptionModel) => change({ transcriptionModel })}
       />
       <Choice
-        title="Tidy-up model"
-        hint="Turns those words into proper writing."
+        icon="pen"
+        name="Writes"
         options={CLEANUP_MODELS}
         value={settings.cleanupModel}
         onChange={(cleanupModel) => change({ cleanupModel })}
       />
       <Choice
-        title="Tidy-up level"
+        icon="level"
+        name="Tidies up"
         options={CLEANUP_LEVELS}
         value={settings.cleanupLevel}
         onChange={(cleanupLevel) => change({ cleanupLevel })}
       />
       {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
-    </>
+    </Group>
   )
 }
 
 export function Choice<T extends string>(props: {
-  title: string
-  hint?: string
+  icon: IconName
+  name: string
   options: readonly { id: T; name: string; description?: string }[]
   value: T
   onChange: (value: T) => void
 }) {
-  const { title, hint, options, value, onChange } = props
+  const { icon, name: title, options, value, onChange } = props
   return (
-    <Section title={title}>
-      {hint && <p className="quiet">{hint}</p>}
+    <OpenableRow icon={icon} name={title} value={options.find(({ id }) => id === value)?.name}>
       <div role="radiogroup" aria-label={title}>
         {options.map(({ id, name, description }) => (
           <label key={id} className="option">
-            <input type="radio" name={title} checked={id === value} onChange={() => onChange(id)} />
-            <span>
+            <input className="unseen" type="radio" name={title} checked={id === value} onChange={() => onChange(id)} />
+            <span className="name">
               {name}
-              {description && <span className="quiet">{description}</span>}
+              {description && <span className="about">{description}</span>}
             </span>
+            <Icon name="tick" size={20} />
           </label>
         ))}
       </div>
-    </Section>
+    </OpenableRow>
   )
 }
 
@@ -181,11 +154,7 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
   const [busy, run] = useBusy()
   const cleanupInstructions = typed.trim()
   return (
-    <Section title="Your own instructions">
-      <p className="quiet">
-        These win over the tidy-up level. Name an app to only change how you sound there, like “In WhatsApp, write in
-        lowercase”.
-      </p>
+    <OpenableRow icon="note" name="Your instructions" value={cleanupInstructions === saved ? saved || "None" : "Not saved yet"}>
       <form
         className="instructions"
         onSubmit={(event) => {
@@ -199,6 +168,7 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
               {...field}
               rows={3}
               maxLength={INSTRUCTIONS_MAX_LENGTH}
+              placeholder="In WhatsApp, write in lowercase."
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
             />
@@ -208,7 +178,7 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
           Save instructions
         </button>
       </form>
-    </Section>
+    </OpenableRow>
   )
 }
 
@@ -227,25 +197,25 @@ export function Devices() {
     }
   }
   return (
-    <Section title="Devices">
+    <>
       {error ? <Failure error={error} retry={reload} /> : !devices && <Loading />}
-      {devices?.length === 0 && (
-        <p className="quiet">None yet. A device shows up here when you sign it in.</p>
-      )}
-      <ul className="rows">
-        {devices?.map(({ id, name, kind, lastUsedAt }) => (
-          <li key={id}>
-            <p>
-              {name}
-              <span className="quiet">
-                {capitalized(DEVICE_KINDS[kind])}, {lastUsedAt ? `last used ${when(lastUsedAt)}` : "not used yet"}
-              </span>
-            </p>
-            <ConfirmButton label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
-          </li>
-        ))}
-      </ul>
-    </Section>
+      {devices?.map(({ id, name, kind, lastUsedAt }) => (
+        <Row
+          key={id}
+          icon={DEVICE_ICONS[kind]}
+          name={name}
+          about={describeDevice(kind, lastUsedAt)}
+        >
+          <ConfirmButton
+            icon="close"
+            label="Remove"
+            question="Remove for good"
+            name={name}
+            action={() => remove(id)}
+          />
+        </Row>
+      ))}
+    </>
   )
 }
 
@@ -265,31 +235,32 @@ function Passkeys() {
     }
   }
   return (
-    <Section title="Passkeys">
-      <p className="quiet">Unlock your other browsers with your fingerprint, face or screen lock.</p>
+    <>
       {error ? <Failure error={error} retry={reload} /> : !passkeys && <Loading />}
-      <ul className="rows">
-        {passkeys?.map(({ id, name, createdAt }) => (
-          <li key={id}>
-            <p>
-              Made in {name}
-              <span className="quiet">{when(createdAt)}</span>
-            </p>
-            <ConfirmButton label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
-          </li>
-        ))}
-      </ul>
+      {passkeys?.map(({ id, name, createdAt }) => (
+        <Row key={id} icon="fingerprint" name={`Passkey made in ${name}`} about={when(createdAt)}>
+          <ConfirmButton
+            icon="close"
+            label="Remove"
+            question="Remove for good"
+            name={name}
+            action={() => remove(id)}
+          />
+        </Row>
+      ))}
       {key && (
-        <div className="tools">
-          <button className="tool" disabled={busy} onClick={add}>
-            Add a passkey
-          </button>
-        </div>
+        <ButtonRow
+          icon="add"
+          name="Add a passkey"
+          about="Opens other browsers with your fingerprint, face or screen lock."
+          disabled={busy}
+          onClick={add}
+        />
       )}
       <p className="problem" role="alert">
         {problem}
       </p>
-    </Section>
+    </>
   )
 }
 
@@ -326,41 +297,43 @@ function Invites() {
     }
   }
   return (
-    <Section title="Invites">
-      <p className="quiet">
-        Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
-      </p>
-      <form className="add" onSubmit={invite} noValidate>
-        <Field label="Their Google email" problem={problem}>
-          {(field) => (
-            <input
-              {...field}
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="off"
-            />
-          )}
-        </Field>
-        <button className="primary" disabled={busy}>
-          Invite
-        </button>
-      </form>
-      {error ? <Failure error={error} retry={reload} /> : !invites && <Loading />}
-      <ul className="rows">
-        {invites?.map(({ token, email, url, expiresAt }) => (
-          <li key={token}>
-            <p>
-              {email}
-              <span className="quiet">Works until {when(expiresAt).replace(/^on /, "")}</span>
-            </p>
-            <span className="tools">
-              <CopyButton text={url} label="Copy link" />
-              <ConfirmButton label="Remove" question="Remove for good" name={email} action={() => remove(token)} />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <Group title="Invites">
+      <OpenableRow icon="invite" name="Invite people">
+        <p className="quiet">
+          Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
+        </p>
+        <form className="add" onSubmit={invite} noValidate>
+          <Field label="Their Google email" problem={problem}>
+            {(field) => (
+              <input
+                {...field}
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="off"
+              />
+            )}
+          </Field>
+          <button className="primary" disabled={busy}>
+            Invite
+          </button>
+        </form>
+        {error ? <Failure error={error} retry={reload} /> : !invites && <Loading />}
+        <ul className="rows">
+          {invites?.map(({ token, email, url, expiresAt }) => (
+            <li key={token}>
+              <p>
+                {email}
+                <span className="about">Works until {when(expiresAt).replace(/^on /, "")}</span>
+              </p>
+              <span className="tools">
+                <CopyButton text={url} label="Copy link" />
+                <ConfirmButton label="Remove" question="Remove for good" name={email} action={() => remove(token)} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </OpenableRow>
+    </Group>
   )
 }

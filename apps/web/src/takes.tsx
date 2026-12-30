@@ -2,6 +2,7 @@ import { describeSearch, findInRecording } from "@sooth/client"
 import type { LiveAccount } from "@sooth/client/live-account"
 import { day } from "@sooth/client/time"
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Icon } from "./icon"
 import { Link } from "./router"
 import { useRuns } from "./run-again"
 import { TakeView } from "./take"
@@ -24,22 +25,23 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
 
   const found = query ? takes.filter(({ opened }) => opened && findInRecording(opened, query)) : takes
   const newest = query ? undefined : found[0]
-  const older = newest ? found.slice(1) : found
 
   if (status === "all" && !takes.length) return empty
   return (
-    <Screen title="Takes" hideTitle>
-      <input
-        ref={search}
-        className="search inset"
-        type="search"
-        aria-label="Search what you’ve said"
-        placeholder="Search what you’ve said"
-        value={typed}
-        onChange={(event) => setTyped(event.target.value)}
-        autoComplete="off"
-        spellCheck={false}
-      />
+    <Screen title="History" hideTitle>
+      <label className="search inset">
+        <Icon name="search" />
+        <input
+          ref={search}
+          type="search"
+          aria-label="Search what you’ve said"
+          placeholder="Search"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
       {query && (
         <p className="inset quiet" role="status">
           {describeSearch(found.length, takes.length, status)}
@@ -47,9 +49,8 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
       )}
       {/* One flat list, so that a take stays as it is when a newer one takes its place at the top. */}
       {found.flatMap((take, i) => {
-        const at = newest ? i - 1 : i
         const name = day(take.createdAt)
-        const startsDay = at === 0 || (at > 0 && day(older[at - 1]!.createdAt) !== name)
+        const startsDay = take !== newest && name !== day(found[i - 1]?.createdAt ?? Date.now())
         return [
           startsDay && (
             <h2 key={name} className="day inset">
@@ -94,7 +95,7 @@ function End({ onNear }: { onNear: () => void }) {
 
 export function NoTakes() {
   return (
-    <Screen title="Your takes will show up here">
+    <Screen title="What you say will show up here">
       <div className="inset">
         <p>
           <Link href="/download">Get Sooth for your computer</Link>, or tap the Sooth bubble on your phone and talk.

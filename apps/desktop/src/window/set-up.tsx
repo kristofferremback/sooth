@@ -1,4 +1,5 @@
-import { Screen, Section } from "@sooth/web/ui"
+import { OpenableRow } from "@sooth/web/row"
+import { Screen } from "@sooth/web/ui"
 import { useEffect } from "react"
 import { Keys, sooth, useDesktop } from "./desktop"
 
@@ -62,7 +63,7 @@ function HowToTalk() {
 
 export function NoTakes() {
   return (
-    <Screen title="Your takes will show up here">
+    <Screen title="What you say will show up here">
       <div className="inset">
         <HowToTalk />
       </div>
@@ -72,10 +73,11 @@ export function NoTakes() {
 
 export function ShortcutSetting() {
   const { capturing, prefs } = useDesktop()
-  useEffect(() => () => sooth.capture(false), [])
+  const stop = () => sooth.capture(false)
+  useEffect(() => stop, [])
   if (!useHasShortcut()) return null
   return (
-    <Section title="Shortcut">
+    <OpenableRow icon="keyboard" name="Shortcut" value={<Keys shortcut={prefs.shortcut} />} onClose={stop}>
       <HowToTalk />
       {capturing && <p role="status">Hold the keys you want, then let go. Esc keeps the one you have.</p>}
       <button className="tool" onClick={() => sooth.capture(!capturing)}>
@@ -84,6 +86,6 @@ export function ShortcutSetting() {
       {!prefs.shortcut.key && prefs.shortcut.modifiers.length === 1 && (
         <p className="quiet">Sooth also hears this key when you use it for something else.</p>
       )}
-    </Section>
+    </OpenableRow>
   )
 }

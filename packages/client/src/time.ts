@@ -41,8 +41,20 @@ export const monthName = format({ month: "long", year: "numeric" })
 
 export const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
 
+const wholeSeconds = (ms: number) => Math.max(1, Math.round(ms / 1000))
+
+/** `12s`, `2m 50s` or `1h 4m`. */
+export function shortDuration(ms: number): string {
+  const seconds = wholeSeconds(ms)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  const [amount, unit, rest, restUnit] =
+    minutes < 60 ? [minutes, "m", seconds % 60, "s"] : [Math.floor(minutes / 60), "h", minutes % 60, "m"]
+  return `${amount}${unit}` + (rest ? ` ${rest}${restUnit}` : "")
+}
+
 export function duration(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000))
+  const seconds = wholeSeconds(ms)
   if (seconds < 60) return count(seconds, "second")
   const minutes = Math.round(seconds / 60)
   if (minutes < 60) return count(minutes, "minute")

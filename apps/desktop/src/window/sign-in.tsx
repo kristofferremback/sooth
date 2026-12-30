@@ -25,7 +25,7 @@ export function SignIn() {
   return (
     <Screen title="Talk, and Sooth writes it for you">
       <div className="inset">
-        <p>Sign in with your browser. This computer then gets your words and settings, and your takes show up here.</p>
+        <p>Sign in with your browser. This computer then gets your words and settings.</p>
         <button className="primary" onClick={() => sooth.signIn()}>
           Sign in
         </button>

@@ -1,4 +1,5 @@
 import { ApiRequestError, TakeError } from "@sooth/client"
+import type { IconName } from "@sooth/client/icons"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
 import { WORDS_MAX } from "@sooth/protocol"
 import {
@@ -10,6 +11,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react"
+import { Icon } from "./icon"
 import { Stone } from "./stone"
 
 const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
@@ -140,11 +142,7 @@ const useTimeout = (active: boolean, ms: number, done: () => void) =>
     return () => clearTimeout(timer)
   }, [active])
 
-export function CopyButton({
-  text,
-  label = "Copy",
-  ...props
-}: { text: string; label?: string } & ComponentProps<"button">) {
+function useCopy(text: string) {
   const say = useNotice()
   const [copied, setCopied] = useState(false)
   useTimeout(copied, 2_000, () => setCopied(false))
@@ -153,20 +151,50 @@ export function CopyButton({
       () => setCopied(true),
       () => say({ text: "That couldn’t be copied. Select the text and copy it yourself.", failed: true }),
     )
+  return [copied, copy] as const
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, copy] = useCopy(text)
   return (
-    <button className="tool" {...props} onClick={copy}>
+    <button className="tool" onClick={copy}>
       <span aria-live="polite">{copied ? "Copied" : label}</span>
+    </button>
+  )
+}
+
+export function CopyIcon({ text }: { text: string }) {
+  const [copied, copy] = useCopy(text)
+  const label = copied ? "Copied" : "Copy"
+  return (
+    <button className={copied ? "tool only-icon done" : "tool only-icon"} title={label} onClick={copy}>
+      <Icon name={copied ? "tick" : "copy"} />
+      <span className="unseen" aria-live="polite">
+        {label}
+      </span>
+    </button>
+  )
+}
+
+/** The label is for who can't see the icon, and shows under the pointer. */
+export function IconButton({ icon, label, ...props }: { icon: IconName; label: string } & ComponentProps<"button">) {
+  return (
+    <button className="tool only-icon" title={label} aria-label={label} {...props}>
+      <Icon name={icon} />
     </button>
   )
 }
 
 /** Acts on the second press. A double click counts as one, and so does holding Enter. */
 export function ConfirmButton({
+  icon,
   label,
   question,
   name,
   action,
 }: {
+  /** In the place of the label, until it asks. */
+  icon?: IconName
   label: string
   question: string
   /** What it acts on, for screen readers. */
@@ -178,7 +206,8 @@ export function ConfirmButton({
   useTimeout(armed && !busy, 5_000, () => setArmed(false))
   return (
     <button
-      className={armed ? "tool danger" : "tool"}
+      className={armed ? "tool danger" : icon ? "tool only-icon" : "tool"}
+      title={icon && !armed ? label : undefined}
       disabled={busy}
       onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
       onClick={(event) => {
@@ -186,7 +215,10 @@ export function ConfirmButton({
         else if (event.detail < 2) void run(action).finally(() => setArmed(false))
       }}
     >
-      <span aria-live="polite">{armed ? question : label}</span>
+      {icon && !armed && <Icon name={icon} />}
+      <span className={icon && !armed ? "unseen" : undefined} aria-live="polite">
+        {armed ? question : label}
+      </span>
       {name && <span className="unseen"> {name}</span>}
     </button>
   )
@@ -222,7 +254,7 @@ export class CrashGuard extends Component<{ children: ReactNode }, { crashed: bo
     return (
       <main className="app">
         <h1>Sooth stopped working</h1>
-        <p>Your takes are safe on the server.</p>
+        <p>What you’ve said is safe on the server.</p>
         <button className="primary" onClick={() => location.reload()}>
           Reload
         </button>
