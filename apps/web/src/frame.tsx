@@ -24,6 +24,10 @@ export function Frame({ pathname, hasNav, children }: { pathname: string; hasNav
       <div className={hasNav ? "app has-nav" : "app"}>
         {hasNav ? (
           <nav>
+            <span className="brand" aria-hidden="true">
+              <Mark size={28} />
+              Sooth
+            </span>
             {PAGES.map(([path, name, icon]) => (
               <Link key={path} href={path} title={name} aria-current={path === pathname ? "page" : undefined}>
                 <Icon name={icon} />
