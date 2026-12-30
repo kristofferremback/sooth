@@ -1,7 +1,7 @@
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { useSession } from "@sooth/web/account"
-import { ButtonRow, Column, Group, ToggleRow } from "@sooth/web/row"
+import { ButtonRow, Group, ToggleRow } from "@sooth/web/row"
 import { Choice, Choices, Devices, SettingsList, UsageRow } from "@sooth/web/settings"
 import { useBusy } from "@sooth/web/ui"
 import type { ReactNode } from "react"
@@ -67,7 +67,7 @@ export function SettingsOffline({ children }: { children: ReactNode }) {
   return (
     <SettingsList>
       <SetUp />
-      <section className="group inset">{children}</section>
+      <section className="group hint">{children}</section>
       <ThisComputer />
       <SignOut />
     </SettingsList>
@@ -80,35 +80,31 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
   return (
     <SettingsList>
       <SetUp />
-      <Column>
-        <Group title="How Sooth writes">
-          <Choices live={live} />
-          <UsageRow free={me.free} />
-        </Group>
-        <ThisComputer />
-      </Column>
-      <Column>
-        <Group title="Recovery key and passkeys">
-          <ButtonRow icon="key" name="Recovery key and passkeys" onClick={() => sooth.openWeb("/settings")} />
-        </Group>
-        <Group title="Devices">
-          <Devices />
-        </Group>
-        <Group title="Privacy">
-          <ButtonRow icon="eye" name="Who can see what" onClick={() => sooth.openWeb("/transparency")} />
-          <ButtonRow icon="lock" name="Privacy policy" onClick={() => sooth.openWeb("/privacy")} />
-          <ButtonRow
-            icon="code"
-            name="The code"
-            about={source ? `This is Sooth ${version}, made from ${source.short}.` : `This is Sooth ${version}.`}
-            onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}
-          />
-        </Group>
-        <SignOut email={me.email} />
-        <Group title="Deleting your account">
-          <ButtonRow icon="trash" name="Delete account" onClick={() => sooth.openWeb("/delete-account")} />
-        </Group>
-      </Column>
+      <Group title="How Sooth writes">
+        <Choices live={live} />
+        <UsageRow free={me.free} />
+      </Group>
+      <ThisComputer />
+      <Group title="Recovery key and passkeys">
+        <ButtonRow icon="key" name="Recovery key and passkeys" onClick={() => sooth.openWeb("/settings")} />
+      </Group>
+      <Group title="Devices">
+        <Devices />
+      </Group>
+      <Group title="Privacy">
+        <ButtonRow icon="eye" name="Who can see what" onClick={() => sooth.openWeb("/transparency")} />
+        <ButtonRow icon="lock" name="Privacy policy" onClick={() => sooth.openWeb("/privacy")} />
+        <ButtonRow
+          icon="code"
+          name="The code"
+          about={source ? `This is Sooth ${version}, made from ${source.short}.` : `This is Sooth ${version}.`}
+          onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}
+        />
+      </Group>
+      <SignOut email={me.email} />
+      <Group title="Deleting your account">
+        <ButtonRow icon="trash" name="Delete account" onClick={() => sooth.openWeb("/delete-account")} />
+      </Group>
     </SettingsList>
   )
 }

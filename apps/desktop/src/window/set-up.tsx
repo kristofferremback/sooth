@@ -1,5 +1,5 @@
 import { OpenableRow } from "@sooth/web/row"
-import { Screen, StoneFoot } from "@sooth/web/ui"
+import { Beginning } from "@sooth/web/takes"
 import { useEffect } from "react"
 import { Keys, sooth, useDesktop } from "./desktop"
 
@@ -8,7 +8,7 @@ export function SetUp() {
   const { allowed, platform } = useDesktop()
   if (allowed.microphone && allowed.typing) return null
   return (
-    <section className="setup sheet" aria-label="Before you can dictate">
+    <section className="setup" aria-label="Before you can dictate">
       <ul>
         {!allowed.microphone && (
           <li>
@@ -63,17 +63,9 @@ function HowToTalk() {
 
 export function NoTakes() {
   return (
-    <Screen
-      title="What you say will show up here"
-      stone={
-        <>
-          <div className="texts">
-            <HowToTalk />
-          </div>
-          <StoneFoot />
-        </>
-      }
-    />
+    <Beginning>
+      <HowToTalk />
+    </Beginning>
   )
 }
 
@@ -81,6 +73,13 @@ export function ShortcutSetting() {
   const { capturing, prefs } = useDesktop()
   const stop = () => sooth.capture(false)
   useEffect(() => stop, [])
+  useEffect(() => {
+    if (!capturing) return
+    // It keeps the shortcut, and would close the row as well.
+    const escape = (event: KeyboardEvent) => event.key === "Escape" && event.stopPropagation()
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [capturing])
   if (!useHasShortcut()) return null
   return (
     <OpenableRow icon="keyboard" name="Shortcut" value={<Keys shortcut={prefs.shortcut} />} onClose={stop}>

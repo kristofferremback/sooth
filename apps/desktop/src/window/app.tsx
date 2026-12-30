@@ -6,7 +6,7 @@ import { SessionContext } from "@sooth/web/account"
 import { Frame } from "@sooth/web/frame"
 import { useLocation } from "@sooth/web/router"
 import { Takes } from "@sooth/web/takes"
-import { Failure, Loading, useLoad, useReturn } from "@sooth/web/ui"
+import { Failure, LoadingScreen, useLoad, useReturn } from "@sooth/web/ui"
 import { UsageScreen } from "@sooth/web/usage"
 import { Words } from "@sooth/web/words"
 import { useEffect, useMemo } from "react"
@@ -70,9 +70,9 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
   if (error) {
     const failure = <Failure error={error} retry={reload} />
     if (pathname === "/settings") return <SettingsOffline>{failure}</SettingsOffline>
-    return <main className="inset">{failure}</main>
+    return <main className="paper">{failure}</main>
   }
-  if (!data) return <Loading />
+  if (!data) return <LoadingScreen />
   const { me, privateKey, live } = data
   return (
     <SessionContext value={{ api, me }}>
