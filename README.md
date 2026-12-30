@@ -1,8 +1,9 @@
 # Sooth
 
 Sooth is a dictation app. You talk, it types: live words while you speak, and cleaned-up text when you stop. This
-repository has the server, its web app and a command line client. People sign in with a Google account: those an owner
-invited, or anyone when the server gives away an hour a month (`FREE_MONTHLY_USD`).
+repository has the server, its web app and a command line client. People sign in with Google, or with a code by email if
+the server has a WorkOS key: those an owner invited, or anyone when the server gives away an hour a month
+(`FREE_MONTHLY_USD`).
 
 - `apps/server`: the server
 - `apps/web`: the web app: recordings, words, settings, usage, devices and invites
@@ -70,7 +71,7 @@ cp .env.example .env    # then fill in OPENROUTER_API_KEY and at least one trans
 bun run dev
 ```
 
-Then open http://localhost:3000. There is no Google sign-in here, and reloading the page picks up changes to the web
+Then open http://localhost:3000. There is no sign-in here, and reloading the page picks up changes to the web
 app. In production the server serves what `bun run build` made. The tests need no keys, but they need Google Chrome:
 
 ```sh

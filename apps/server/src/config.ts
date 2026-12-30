@@ -11,6 +11,7 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().min(32).optional(),
   GOOGLE_CLIENT_ID: text.optional(),
   GOOGLE_CLIENT_SECRET: text.optional(),
+  WORKOS_API_KEY: text.optional(),
   OWNER_EMAILS: z.string().default(""),
   FREE_MONTHLY_USD: z.coerce.number().min(0).default(0),
   OPENROUTER_API_KEY: text,
@@ -31,7 +32,7 @@ export type BlobConfig =
   | { kind: "s3"; bucket: string; endpoint: string; region: string; accessKeyId: string; secretAccessKey: string }
   | { kind: "directory"; path: string }
 export type AuthConfig =
-  | { kind: "google"; sessionSecret: string; clientId: string; clientSecret: string }
+  | { kind: "google"; sessionSecret: string; clientId: string; clientSecret: string; workOsKey?: string }
   | { kind: "disabled" }
 
 export interface Config {
@@ -103,7 +104,7 @@ function parseAuth(env: Env, local: boolean, ownerEmails: string[]): AuthConfig 
       "Set SESSION_SECRET (32+ characters), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and OWNER_EMAILS",
     )
   }
-  return { kind: "google", sessionSecret, clientId, clientSecret }
+  return { kind: "google", sessionSecret, clientId, clientSecret, workOsKey: env.WORKOS_API_KEY }
 }
 
 function parseBlobs(env: Env, local: boolean): BlobConfig {

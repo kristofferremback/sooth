@@ -22,6 +22,11 @@ export interface FreeAllowance {
   renewsAt: number
 }
 
+export interface SignInWays {
+  /** Besides Google: a code that is sent to an email address. */
+  emailCode: boolean
+}
+
 export interface Me {
   id: string
   email: string

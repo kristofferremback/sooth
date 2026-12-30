@@ -1113,8 +1113,16 @@ label.row:has(:focus-visible) {
   margin-left: calc(-1 * var(--tool-inset));
 }
 
-.welcome > .primary {
+.sign-in {
   margin: 16px 0;
+}
+
+.sign-in > .add {
+  margin: 16px 0 0;
+}
+
+.sign-in > .tool {
+  margin: 4px 0 0 calc(-1 * var(--tool-inset));
 }
 
 .welcome a:not(.primary) {

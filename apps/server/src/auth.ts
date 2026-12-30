@@ -1,8 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol"
+import { z } from "zod"
 import type { AuthConfig, Config } from "./config"
 import type { Store } from "./db"
-import { HttpError } from "./http"
+import type { EmailCodes } from "./email-codes"
+import { HttpError, notFound, readBody } from "./http"
 import { hashSecret, newSecret } from "./ids"
 import { dropInvites } from "./invites"
 import type { Log } from "./log"
@@ -10,8 +12,12 @@ import { ensureUser, findUser, findUserId, type User } from "./users"
 
 const SESSION_COOKIE = "sooth_session"
 const STATE_COOKIE = "sooth_oauth"
+const CODE_COOKIE = "sooth_code"
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000
 const LAST_USED_THROTTLE_MS = 60_000
+
+const addressBody = z.object({ email: z.email().toLowerCase() })
+const codeBody = z.object({ code: z.string().regex(/^\d{6}$/) })
 
 export interface GoogleEndpoints {
   authorize: string
@@ -36,6 +42,8 @@ export class Auth {
     private readonly config: Config,
     private readonly store: Store,
     private readonly google: GoogleEndpoints,
+    /** Null when this server only knows Google. */
+    readonly emailCodes: EmailCodes | null,
     private readonly log: Log,
   ) {
     this.devEmail = config.auth.kind === "disabled" ? (config.ownerEmails[0] ?? "dev@localhost") : null
@@ -74,15 +82,19 @@ export class Auth {
     if (!user) throw new HttpError(401, "unauthorized", "Sign in first")
     // A socket is opened with a GET, and the browser lets every page do that.
     const reads = req.method === "GET" && !req.headers.has("upgrade")
-    if (!reads && req.headers.get("origin") !== this.config.baseUrl) {
-      throw new HttpError(403, "bad_origin", "Request came from another site")
-    }
+    if (!reads) this.requireOwnPage(req)
     // The cookie belongs to the whole browser, so it can change under a page that was opened by another account.
     const expected = req.headers.get(USER_HEADER) ?? new URL(req.url).searchParams.get(USER_PARAM)
     if (expected && expected !== user.id) {
       throw new HttpError(409, "account_changed", "Another account signed in in this browser")
     }
     return user
+  }
+
+  private requireOwnPage(req: Request): void {
+    if (req.headers.get("origin") !== this.config.baseUrl) {
+      throw new HttpError(403, "bad_origin", "Request came from another site")
+    }
   }
 
   login(next: string): Response {
@@ -112,16 +124,36 @@ export class Auth {
     if (!code || !state || params.get("state") !== state) {
       throw new HttpError(400, "bad_callback", "Sign-in expired. Try again.")
     }
-    const email = await this.googleEmail(code, auth)
+    const session = this.startSession(await this.googleEmail(code, auth), auth)
+    return redirect(this.nextPath(req), [session, this.cookie(STATE_COOKIE, "", 0)])
+  }
+
+  async sendCode(req: Request): Promise<Response> {
+    this.requireOwnPage(req)
+    const { email } = await readBody(req, addressBody)
+    if (!this.emailCodes) throw notFound("Signing in by email")
+    // The host in front of the server sets it, whatever the visitor sent.
+    const id = await this.emailCodes.send(email, req.headers.get("x-real-ip"))
+    return noContent([this.cookie(CODE_COOKIE, id, 600)])
+  }
+
+  async enterCode(req: Request): Promise<Response> {
+    this.requireOwnPage(req)
+    const { auth } = this.config
+    const { code } = await readBody(req, codeBody)
+    if (!this.emailCodes || auth.kind === "disabled") throw notFound("Signing in by email")
+    const email = this.emailCodes.check(readCookie(req, CODE_COOKIE) ?? "", code)
+    return noContent([this.startSession(email, auth), this.cookie(CODE_COOKIE, "", 0)])
+  }
+
+  /** The cookie for whoever has shown that this address is theirs. */
+  private startSession(email: string, auth: AuthConfig & { kind: "google" }): string {
     const userId = this.admit(email)
     if (!userId) {
       this.log("login_refused")
       throw new HttpError(403, "not_invited", `${email} isn’t invited to Sooth. Ask an owner to invite this address.`)
     }
-    return redirect(this.nextPath(req), [
-      this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000),
-      this.cookie(STATE_COOKIE, "", 0),
-    ])
+    return this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000)
   }
 
   /** Where the sign-in that `req` comes back from was headed. */
@@ -133,7 +165,7 @@ export class Auth {
 
   /** Also for a browser whose account was just deleted. */
   signedOut(): Response {
-    return new Response(null, { status: 204, headers: { "set-cookie": this.cookie(SESSION_COOKIE, "", 0) } })
+    return noContent([this.cookie(SESSION_COOKIE, "", 0)])
   }
 
   private async googleEmail(code: string, auth: AuthConfig & { kind: "google" }): Promise<string> {
@@ -219,9 +251,9 @@ function readCookie(req: Request, name: string): string | null {
   return null
 }
 
+const setCookies = (cookies: string[]) => cookies.map((cookie): [string, string] => ["set-cookie", cookie])
+const noContent = (cookies: string[]) => new Response(null, { status: 204, headers: setCookies(cookies) })
+
 export function redirect(location: string, cookies: string[] = []): Response {
-  return new Response(null, {
-    status: 302,
-    headers: [["location", location], ...cookies.map((cookie): [string, string] => ["set-cookie", cookie])],
-  })
+  return new Response(null, { status: 302, headers: [["location", location], ...setCookies(cookies)] })
 }

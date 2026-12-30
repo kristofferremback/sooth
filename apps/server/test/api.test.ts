@@ -54,6 +54,78 @@ test("should admit only owners, invited addresses and existing users when Google
   expect((await server.request("GET", "/api/invites", friend.cookie)).status).toBe(403)
 })
 
+test("should sign in the same account by Google and by a code that was sent to the address", async () => {
+  const server = new TestServer()
+  const owner = await server.createUser()
+  const ways = await server.request("GET", "/api/sign-in", null)
+  expect(await ways.json()).toEqual({ emailCode: true })
+  const flow = await server.askForCode("Owner@Example.com")
+  expect(server.workOs.emails).toEqual([{ to: OWNER, code: "100000" }])
+
+  const wrong = await server.enterCode(flow, "999999")
+  expect([wrong.status, await wrong.json()]).toMatchObject([400, { error: { code: "bad_code" } }])
+  expect(wrong.headers.getSetCookie()).toEqual([])
+  const session = (await server.enterCode(flow, "100000")).headers.getSetCookie()[0]!.split(";")[0]!
+  const me = (await (await server.request("GET", "/api/me", session)).json()) as Me
+  expect(me).toMatchObject({ id: owner.id, email: OWNER })
+  expect((await server.enterCode(flow, "100000")).status).toBe(400)
+  await server.workOs.isEmpty()
+  expect(JSON.stringify(server.logs)).not.toMatch(/owner@|100000|999999/i)
+
+  const stranger = await server.askForCode("stranger@example.com")
+  const refused = await server.enterCode(stranger, "100001")
+  expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "not_invited" } }])
+  expect(refused.headers.getSetCookie()).toEqual([])
+})
+
+test("should take a code only from the browser that asked for it, and only a few guesses", async () => {
+  const server = new TestServer()
+  const flow = await server.askForCode(OWNER)
+  expect((await server.enterCode("sooth_code=other", "100000")).status).toBe(400)
+  const elsewhere = { origin: "https://evil.example", cookie: flow }
+  for (const [path, body] of [["/api/sign-in", { code: "100000" }], ["/api/sign-in/code", { email: OWNER }]] as const) {
+    expect((await server.request("POST", path, null, body, elsewhere)).status).toBe(403)
+  }
+  for (let guess = 0; guess < 5; guess++) expect((await server.enterCode(flow, "999999")).status).toBe(400)
+  const late = await server.enterCode(flow, "100000")
+  expect(await late.json()).toMatchObject({ error: { code: "code_expired" } })
+})
+
+test("should end a code when its time is up or the server stops, and leave no address at WorkOS", async () => {
+  const server = new TestServer({ timing: { emailCodeMs: 50 } })
+  const flow = await server.askForCode(OWNER)
+  expect(server.workOs.users.size).toBe(1)
+  await server.workOs.isEmpty()
+  expect(await (await server.enterCode(flow, "100000")).json()).toMatchObject({ error: { code: "code_expired" } })
+
+  const patient = new TestServer()
+  await patient.askForCode(OWNER)
+  await patient.stop()
+  expect(patient.workOs.users.size).toBe(0)
+})
+
+test("should send an inbox and a visitor only a few codes a day, and say when WorkOS doesn't answer", async () => {
+  const server = new TestServer()
+  const ask = (email: string, visitor = "192.0.2.1") =>
+    server.request("POST", "/api/sign-in/code", null, { email }, { "x-real-ip": visitor })
+  expect((await ask("not an address")).status).toBe(400)
+  expect((await ask("someone@nowhere.invalid")).status).toBe(400)
+  server.workOs.status = 500
+  expect((await ask(OWNER)).status).toBe(502)
+  server.workOs.status = 200
+  for (let sent = 0; sent < 10; sent++) expect((await ask(`owner+${sent}@example.com`)).status).toBe(204)
+  expect((await ask(OWNER, "192.0.2.2")).status).toBe(429)
+  for (let sent = 0; sent < 10; sent++) expect((await ask(`friend${sent}@example.com`)).status).toBe(204)
+  expect((await ask("friend@example.com")).status).toBe(429)
+  expect((await ask("friend@example.com", "192.0.2.2")).status).toBe(204)
+})
+
+test("should only offer Google when there is no WorkOS key", async () => {
+  const server = new TestServer({}, { WORKOS_API_KEY: "" })
+  expect(await (await server.request("GET", "/api/sign-in", null)).json()).toEqual({ emailCode: false })
+  expect((await server.request("POST", "/api/sign-in/code", null, { email: OWNER })).status).toBe(404)
+})
+
 test("should refuse an address when its invite expired or was withdrawn", async () => {
   const server = new TestServer()
   const owner = await server.createUser()

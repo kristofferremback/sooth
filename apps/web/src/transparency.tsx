@@ -36,7 +36,11 @@ export function Transparency() {
             you chose. It’s told to only use companies that don’t collect what they get.
           </li>
         </ul>
-        <p>They don’t get your name or email address from Sooth. What they do with the rest is up to their terms.</p>
+        <p>Those don’t get your name or email address from Sooth. What they do with the rest is up to their terms.</p>
+        <p>
+          Whoever signs you in knows your email address and when you signed in: Google, or WorkOS if you ask for a code by
+          email. They get nothing else from Sooth.
+        </p>
       </Section>
       <Section title="Whoever runs this server">
         <ul className="points">

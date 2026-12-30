@@ -23,6 +23,8 @@ export interface Timing {
   shutdownMs: number
   /** How often a device asks whether its sign-in was approved. */
   devicePollMs: number
+  /** How long a code that was sent by email can be used. The email says how long that is. */
+  emailCodeMs: number
 }
 
 export const DEFAULT_TIMING: Timing = {
@@ -40,4 +42,5 @@ export const DEFAULT_TIMING: Timing = {
   keyRetryMs: 10_000,
   shutdownMs: 10_000,
   devicePollMs: 2_000,
+  emailCodeMs: 10 * 60 * 1000,
 }
