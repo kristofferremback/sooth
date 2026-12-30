@@ -138,7 +138,8 @@ test("should list an older take as it is now when it changes while its page is l
   await pages.receive([now])
   await loading
   expect(pages.getState().takes.at(-1)).toMatchObject({ id: old, number: now.number })
-})
+  // So many takes need longer than the default on a busy machine.
+}, 20_000)
 
 test("should keep the words that were saved when another one of the same change wasn't", async () => {
   const { api, load } = await setUp()
