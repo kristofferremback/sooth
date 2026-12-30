@@ -73,6 +73,10 @@ export interface Prefs {
   size: StoneSize
   /** Or only during a take. */
   alwaysShown: boolean
+  /** What is on the screen goes to the server with a take, so that it can be written to fit there. */
+  readScreen: boolean
+  /** "Paste here" puts what someone has copied in their text. It is only read then, and stays on this computer. */
+  pasteCopied: boolean
   /** On which display the stone is, and where on it, both ways from 0 to 1. Null until someone has moved it. */
   place: { display: number; x: number; y: number } | null
   /** The newest version that a notification was about. */
@@ -118,7 +122,7 @@ export interface WindowBridge {
   addKey(recoveryKey: string): Promise<boolean>
   allow(what: "microphone" | "typing"): void
   capture(on: boolean): void
-  setPrefs(patch: Pick<Prefs, "alwaysShown">): void
+  setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied">>): void
   setOpenAtLogin(on: boolean): void
   openWeb(path: string): void
 }

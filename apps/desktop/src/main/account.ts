@@ -3,7 +3,7 @@ import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
 import { accountKeys, LinkError, linkDevice, unlockAccount } from "@sooth/client/link-device"
 import { LiveAccount } from "@sooth/client/live-account"
-import type { Settings } from "@sooth/protocol"
+import type { LiveSettings } from "@sooth/client/live-settings"
 import { safeStorage } from "electron"
 import * as z from "zod"
 import type { DesktopState, SignedIn } from "../shared"
@@ -58,8 +58,8 @@ export class Account {
   }
 
   /** Waits for the server when it has never answered yet. */
-  async settings(): Promise<Settings | null> {
-    return this.live && (await this.live).settings.get()
+  async settings(): Promise<LiveSettings | null> {
+    return this.live && (await this.live).settings
   }
 
   /** The computer was asleep. */

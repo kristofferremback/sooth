@@ -1,7 +1,8 @@
-import { TakeClient, TakeError, type Api } from "@sooth/client"
+import { fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError, type Api } from "@sooth/client"
+import type { LiveSettings } from "@sooth/client/live-settings"
 import { findTerms } from "@sooth/client/screen-terms"
-import { CONTEXT_SELECTED_MAX, type CleanupOutcome, type Settings, type TakeContext } from "@sooth/protocol"
-import type { StoneView, Words } from "../shared"
+import { CONTEXT_SELECTED_MAX, type CleanupOutcome, type TakeContext } from "@sooth/protocol"
+import type { Prefs, StoneView, Words } from "../shared"
 import type { Screen } from "./helper"
 import { joinTo } from "./joining"
 import { log } from "./log"
@@ -14,6 +15,7 @@ const DONE_MS = 1_000
 const LATE_MS = 10_000
 
 const NOTHING_SAID = "No words in that recording."
+const NOTHING_COPIED = "There’s no copied text to paste."
 const NO_WORDS: Words = { settled: "", partial: "", tidied: null }
 
 interface Notice {
@@ -30,11 +32,14 @@ interface Surroundings {
   microphoneAllowed(): boolean | "ask"
   askForMicrophone(): void
   /** Null for someone who can't dictate yet. */
-  account(): { api: Api; settings: Promise<Settings | null> } | null
+  account(): { api: Api; settings: Promise<LiveSettings | null> } | null
+  prefs(): Prefs
   /** Resolves when the shortcut isn't held, whose keys would make something else of pasting. */
   shortcutReleased(): Promise<void>
   read(withTexts: boolean, withinMs: number): Promise<Screen>
   paste(text: string): Promise<boolean>
+  /** What someone has copied, or nothing when that isn't text. */
+  copied(): Promise<string>
   copy(text: string): void
   /** Tells that a text came late, or couldn't be typed, and copies it for whoever wants it. */
   notify(text: string): void
@@ -232,10 +237,11 @@ export class Dictation implements Talks {
 
   /** Until the server has saved it, or it is over in another way. */
   private async send(take: Take, account: NonNullable<ReturnType<Surroundings["account"]>>): Promise<void> {
-    const reading = this.around.read(true, CONTEXT_WITHIN_MS)
+    const { readScreen, pasteCopied } = this.around.prefs()
+    const reading = readScreen ? this.around.read(true, CONTEXT_WITHIN_MS) : null
     // Without the settings the names would be wrong, so an unreachable server holds up the take, but not the recording.
     const slow = setTimeout(() => this.change(take, { trouble: "unreachable" }), 3_000)
-    let known: [Screen, Settings | null] | null
+    let known: [Screen | null, LiveSettings | null] | null
     try {
       known = await Promise.race([Promise.all([reading, account.settings]), take.cancelled])
     } catch (error) {
@@ -245,29 +251,39 @@ export class Dictation implements Talks {
     }
     if (!known) return
     const [screen, settings] = known
-    const context = contextOf(screen)
+    const context = screen ? contextOf(screen) : undefined
+    const snippets = settings?.getSnippets() ?? []
     const client = new TakeClient(
       account.api,
-      { context, settings: settings ?? {} },
+      { context, settings: settings?.get() ?? {}, phrases: phrasesOf(snippets, pasteCopied) },
       {
         live: (settled, partial) => this.change(take, { words: { ...take.words, settled, partial }, trouble: null }),
-        tidied: (tidied) => this.change(take, { words: { ...take.words, tidied } }),
+        tidied: ({ text, covers }) => {
+          const tidied = { text: fillIn(text, snippets), covers }
+          this.change(take, { words: { ...take.words, tidied } })
+        },
         interrupted: (_, { code }) => this.change(take, { trouble: code }),
         limit: () => this.limit(take),
       },
     )
     take.connect(client)
     try {
-      const { text, cleanup } = await client.result
+      const { text: marked, cleanup } = await client.result
       this.waiting.delete(take)
-      if (text && !take.late) {
+      if (marked && !take.late) {
         await take.before
         // Someone who goes on right away gets this one before the next.
         await this.around.shortcutReleased()
       }
-      if (!text) this.tell({ text: NOTHING_SAID })
+      const copied = hasPasteMark(marked) ? await this.around.copied() : undefined
+      const text = fillIn(marked, snippets, copied)
+      if (!marked) this.tell({ text: NOTHING_SAID })
+      else if (!text.trim()) this.tell({ text: NOTHING_COPIED })
       else if (take.late || this.locked) this.around.notify(text)
-      else await this.type(text, replaceable(cleanup, context))
+      else {
+        const typed = await this.type(text, replaceable(cleanup, context))
+        if (typed && copied === "") this.tell({ text: `${NOTHING_COPIED} The rest is there.` })
+      }
       take.letNextGo()
       this.refresh()
       await client.done
@@ -276,7 +292,7 @@ export class Dictation implements Talks {
     }
   }
 
-  private async type(text: string, mayReplace: (selected: string) => boolean): Promise<void> {
+  private async type(text: string, mayReplace: (selected: string) => boolean): Promise<boolean> {
     const field = await this.around.read(false, CONTEXT_WITHIN_MS)
     // Whoever dictates doesn't dictate a password: the cursor moved there since.
     if (!field.secure && mayReplace(field.selected) && (await this.around.paste(joinTo(field, text)))) {
@@ -285,13 +301,16 @@ export class Dictation implements Talks {
         this.clearDone()
         this.refresh()
       }, DONE_MS)
-    } else if (this.take) {
+      return true
+    }
+    if (this.take) {
       // They wouldn't see it now, and a copy that nobody hears about only replaces what they had copied.
       this.around.notify(text)
     } else {
       this.around.copy(text)
       this.tell({ text: "Couldn’t type it here, so it’s copied. It’s also in Sooth." })
     }
+    return false
   }
 
   private failed(take: Take, error: unknown): void {
@@ -387,9 +406,10 @@ function contextOf({ app, before, after, selected, texts }: Screen): TakeContext
 
 /**
  * Only a model that saw the selected text can have told an order about it from a text that replaces it: "make this
- * shorter" may not take its place.
+ * shorter" may not take its place. Whoever doesn't let Sooth read the screen can't give one.
  */
-function replaceable(cleanup: CleanupOutcome, context: TakeContext): (selected: string) => boolean {
+function replaceable(cleanup: CleanupOutcome, context: TakeContext | undefined): (selected: string) => boolean {
   return (selected) =>
+    !context ||
     !selected.trim() || cleanup === "off" || (cleanup === "cleaned" && selected === context.selected)
 }

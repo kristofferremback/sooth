@@ -11,6 +11,7 @@ test.each([
   ["So", ", then", ", then"],
   ["So", "(perhaps)", " (perhaps)"],
   ["Så", "här", " här"],
+  ["Call", "+46 70", " +46 70"],
 ])("should put a space between %j and %j only where one belongs", (before, text, expected) => {
   expect(joinTo({ before, selected: "" }, text)).toBe(expected)
 })

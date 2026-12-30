@@ -147,8 +147,13 @@ function start(): void {
     askForMicrophone: () => void allow("microphone"),
     account: () => (account.signedIn?.recoveryKey ? { api: account.api(), settings: account.settings() } : null),
     shortcutReleased: () => press.released(),
+    prefs: prefs.get,
     read: (withTexts, withinMs) => helper.read(withTexts, withinMs),
     paste: (text) => helper.paste(text),
+    async copied() {
+      await helper.clipboardIsBack()
+      return clipboard.readText()
+    },
     copy: (text) => clipboard.writeText(text),
     notify: (text) => notify("Your text is ready", "Click to copy it.", () => clipboard.writeText(text)),
     openWindow: (path) => main.open(path),

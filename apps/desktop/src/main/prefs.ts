@@ -17,6 +17,8 @@ const schema = z.object({
     .default(DEFAULT_SHORTCUT),
   size: z.enum(["minimal", "small", "full"]).default("small"),
   alwaysShown: z.boolean().default(true),
+  readScreen: z.boolean().default(true),
+  pasteCopied: z.boolean().default(false),
   place: z.object({ display: z.number(), x: z.number(), y: z.number() }).nullable().default(null),
   toldVersion: z.string().nullable().default(null),
 })
