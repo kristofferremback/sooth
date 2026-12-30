@@ -52,9 +52,11 @@ export const useNotice = () => useContext(NoticeContext)
 /** For when the button that was pressed goes away with what it removed. */
 export const focusHeading = () => document.querySelector("h1")?.focus({ preventScroll: true })
 
-export const focusStone = () => document.querySelector<HTMLElement>(".held")?.focus({ preventScroll: true })
+/** The one beside or under the list. A text that is open in the list isn't one. */
+const stone = () => document.querySelector<HTMLElement>("main > .held")
+export const focusStone = () => stone()?.focus({ preventScroll: true })
 
-/** Gives the stone the focus when what had it is gone. */
+/** Gives the stone, or without one the page, the focus when what had it is gone. */
 export function useFocusStays() {
   const last = useRef<Node>(null)
   useEffect(() => {
@@ -63,7 +65,10 @@ export function useFocusStays() {
     return () => document.removeEventListener("focusin", focused)
   }, [])
   useEffect(() => {
-    if (document.activeElement === document.body && last.current?.isConnected === false) focusStone()
+    if (document.activeElement === document.body && last.current?.isConnected === false) {
+      if (stone()) focusStone()
+      else focusHeading()
+    }
   })
 }
 
@@ -79,8 +84,8 @@ let firstScreen = true
 
 /**
  * One page. Its heading takes the focus whenever it changes, except when the browser has just loaded it. A page with a
- * stone fills the window: the stone at the bottom holds what matters most, and the rest is above it. In a wide window
- * the stone can be `beside` it.
+ * stone fills the window: the stone at the bottom holds what matters most, and the rest is above it, ending at the stone
+ * or starting `fromTop`. In a wide window the stone can be `beside` it.
  */
 export function Screen({
   title,
@@ -88,6 +93,7 @@ export function Screen({
   mark,
   stone,
   beside = false,
+  fromTop = false,
   children,
 }: {
   title: string
@@ -95,6 +101,7 @@ export function Screen({
   mark?: ReactNode
   stone?: ReactNode
   beside?: boolean
+  fromTop?: boolean
   children?: ReactNode
 }) {
   useEffect(() => {
@@ -117,7 +124,7 @@ export function Screen({
     )
   }
   return (
-    <main className={beside ? "split beside" : "split"}>
+    <main className={`split${beside ? " beside" : ""}${fromTop ? " from-top" : ""}`}>
       {children && (
         <div className="sheet">
           <div className="lines-up">

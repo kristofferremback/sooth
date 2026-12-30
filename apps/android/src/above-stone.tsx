@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { StyleSheet, useWindowDimensions, View } from "react-native"
+import { StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native"
 import { colors, ColorsProvider, onStone, STONE, useWide } from "./look"
 import { NoticePlace } from "./notice"
 import { BehindStatusBar, useInsets } from "./ui"
@@ -22,12 +22,20 @@ export function AboveStone({ stone, children }: { stone: ReactNode; children: Re
         <BehindStatusBar color={colors.sheet} />
         <NoticePlace />
       </View>
-      {stone && (
-        <ColorsProvider value={onStone}>
-          <View style={[styles.held, wide ? styles.right : { maxHeight: height / 2 }]}>{stone}</View>
-        </ColorsProvider>
-      )}
+      {stone && <Stone style={wide ? styles.right : { maxHeight: height / 2 }}>{stone}</Stone>}
     </View>
+  )
+}
+
+/** Something to read and to do on the stone, in its colours. What is in it stays the same when the stone goes away. */
+export function Stone(props: { off?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const { off, style, children } = props
+  return (
+    <ColorsProvider value={off ? colors : onStone}>
+      <View collapsable={false} style={!off && [styles.stone, style]}>
+        {children}
+      </View>
+    </ColorsProvider>
   )
 }
 
@@ -43,7 +51,7 @@ const styles = StyleSheet.create({
   },
   narrow: { maxWidth: 420 },
   // Rounder above, as the mark is.
-  held: {
+  stone: {
     paddingTop: 16,
     paddingHorizontal: 20,
     paddingBottom: 6,

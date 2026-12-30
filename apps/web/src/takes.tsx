@@ -53,7 +53,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   const query = useDeferredValue(typed.trim())
   const say = useNotice()
   const wide = useWide()
-  /** What someone put in the stone, or waits for. Otherwise it has the newest text. */
+  /** What someone opened, or waits for. */
   const [chosenId, setChosenId] = useState<string | null>(() => [...runs.keys()][0] ?? null)
 
   useEffect(() => {
@@ -72,59 +72,60 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   const found = query ? takes.filter(({ opened }) => opened && findInRecording(opened, query)) : takes
   useEffect(() => {
     // What someone just said matters more, unless they wait for the one in the stone.
-    setChosenId((id) => (id !== null && runs.has(id) ? id : null))
+    if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
   }, [newest?.id, query])
-  const chosen = takes.find(({ id }) => id === chosenId)
-  // Without room for both, the stone makes way for what was found.
-  const held = chosen ?? (!query ? newest : wide ? found[0] : undefined)
-  const listed = !wide && !query && held === newest ? found.slice(1) : found
+  // Beside the list the stone always holds something. In the list it is what someone opened.
+  const held = takes.find(({ id }) => id === chosenId) ?? (wide ? (query ? found[0] : newest) : undefined)
 
-  const pressed = useRef<{ row: HTMLElement; top: number; byKey: boolean } | null>(null)
-  const press = (id: string, { currentTarget: row, detail }: MouseEvent<HTMLElement>) => {
-    pressed.current = { row, top: row.getBoundingClientRect().top, byKey: detail === 0 }
-    setChosenId(id === chosenId || (id === newest?.id && !query) ? null : id)
+  const pressed = useRef<{ entry: HTMLElement; top: number; byKey: boolean } | null>(null)
+  const press = (id: string, { currentTarget, detail }: MouseEvent<HTMLElement>) => {
+    // The second click of a double one can be on what moved there.
+    if (detail > 1) return
+    const entry = currentTarget.closest<HTMLElement>(".entry")!
+    pressed.current = { entry, top: entry.getBoundingClientRect().top, byKey: detail === 0 }
+    setChosenId(id === chosenId ? null : id)
   }
-  // The stone is as high as its text, and the row under the finger stays there when that changes.
+  // Another one that closes above it would move it away from the finger.
   useLayoutEffect(() => {
     if (!pressed.current) return
-    const { row, top, byKey } = pressed.current
+    const { entry, top, byKey } = pressed.current
     pressed.current = null
-    keepInPlace(row, top)
-    // It comes after the whole list.
-    if (byKey) focusStone()
+    keepInPlace(entry, top)
+    // Beside the list it comes after all of it.
+    if (byKey && wide) focusStone()
   }, [chosenId])
+  useEffect(() => document.querySelector(".entry.held")?.scrollIntoView({ block: "nearest" }), [wide])
   useFocusStays()
 
   if (status === "all" && !takes.length) return empty
+  const stone = held && (
+    <HeldTake
+      key={held.id}
+      take={held}
+      close={wide ? undefined : (event) => press(held.id, event)}
+      run={runs.get(held.id)}
+      start={(take) => {
+        setChosenId(held.id)
+        void start(take)
+      }}
+      stop={stop}
+      keep={keep}
+      drop={() => drop(held.id)}
+      remove={async () => {
+        await pages.remove(held.id)
+        setChosenId((id) => (id === held.id ? null : id))
+        say({ text: "Deleted", unseen: true })
+        focusHeading()
+      }}
+    />
+  )
   return (
     <Screen
       title="History"
       hideTitle
       beside
-      stone={
-        held ? (
-          <HeldTake
-            key={held.id}
-            take={held}
-            run={runs.get(held.id)}
-            start={(take) => {
-              setChosenId(held.id)
-              void start(take)
-            }}
-            stop={stop}
-            keep={keep}
-            drop={() => drop(held.id)}
-            remove={async () => {
-              await pages.remove(held.id)
-              setChosenId((id) => (id === held.id ? null : id))
-              say({ text: "Deleted", unseen: true })
-              focusHeading()
-            }}
-          />
-        ) : query ? null : (
-          <StoneFoot chewing={status !== "failed"} />
-        )
-      }
+      fromTop
+      stone={(wide && stone) || (takes.length || query ? null : <StoneFoot chewing={status !== "failed"} />)}
     >
       <Search field={field} typed={typed} type={setTyped} />
       {query && (
@@ -132,21 +133,25 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
           {describeSearch(found.length, takes.length, status)}
         </p>
       )}
-      {byDay(listed).map(([name, takes]) => (
+      {byDay(found).map(([name, takes]) => (
         <section key={name} aria-label={name}>
           <h2 className="day inset">{name}</h2>
-          <div className="lines-up">
-            {takes.map((take) => (
-              <TakeRow
-                key={take.id}
-                take={take}
-                query={query}
-                held={take === held}
-                run={runs.get(take.id)}
-                press={(event) => press(take.id, event)}
-              />
-            ))}
-          </div>
+          {takes.map((take) => {
+            const isOpen = !wide && take === held
+            return (
+              <div key={take.id} className={isOpen ? "entry held" : "entry"}>
+                <TakeRow
+                  take={take}
+                  query={query}
+                  opens={!wide}
+                  held={take === held}
+                  run={runs.get(take.id)}
+                  press={(event) => press(take.id, event)}
+                />
+                {isOpen && stone}
+              </div>
+            )
+          })}
         </section>
       ))}
       {status === "loading" && <Loading />}

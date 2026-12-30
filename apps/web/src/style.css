@@ -102,6 +102,8 @@ main {
 
 /* It ends at the stone, and is scrolled up from there. */
 .split > .sheet {
+  /* What is unseen in it would make the page itself scroll. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -114,6 +116,11 @@ main {
   flex: none;
   display: flex;
   flex-direction: column-reverse;
+}
+
+.from-top > .sheet,
+.from-top .lines-up {
+  flex-direction: column;
 }
 
 /* The app is the stone, opened. */
@@ -143,8 +150,15 @@ main {
 .texts {
   min-height: 0;
   overflow-y: auto;
+  /* Or a phone's browser reloads the page at the end. */
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--edge) transparent;
+}
+
+/* In the list all of it is there, and the list scrolls. */
+.entry .texts {
+  overflow: visible;
 }
 
 .texts > * + p,
@@ -719,6 +733,7 @@ textarea {
 .take {
   display: flex;
   gap: 10px;
+  width: calc(100% - 12px);
   min-height: var(--target);
   margin: 0 6px;
   padding: 8px;
@@ -726,12 +741,36 @@ textarea {
   text-align: left;
 }
 
-.take:hover {
-  background: var(--raised);
+/* A finger leaves it behind on what it pressed. */
+@media (hover: hover) {
+  .take:hover {
+    background: var(--raised);
+  }
 }
 
 .take[aria-pressed="true"] {
   background: var(--chosen);
+}
+
+/* The stone in the list. */
+.entry.held {
+  max-height: none;
+  margin: 4px 0;
+  padding: 4px 14px;
+  border-radius: 34px 34px 28px 28px / 40px 40px 28px 28px;
+}
+
+.entry.held > .take {
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+
+.take > .icon {
+  margin: 0 auto;
+  color: var(--quiet);
 }
 
 .take > time,

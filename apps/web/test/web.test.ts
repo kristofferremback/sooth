@@ -790,7 +790,7 @@ test("should make no key for another account than the one it is shown to", async
   await visitor.finish(/status of 409/)
 }, 20_000)
 
-test("should show takes in order when an earlier one is saved later, and put the one that is pressed in the stone", async () => {
+test("should show takes in order when an earlier one is saved later, and open the one that is pressed", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
@@ -820,17 +820,42 @@ test("should show takes in order when an earlier one is saved later, and put the
   await row.click()
   await stone.locator("del", { hasText: "zebra4" }).waitFor()
 
-  // Without room beside it, the newest text is in the stone only.
+  // Without room beside it, a text opens where it is in the list, and nothing is open before that.
   await page.setViewportSize({ width: 390, height: 780 })
-  await page.locator(".take", { hasText: "Something else." }).waitFor({ state: "detached" })
-  expect(await page.locator(".take").count()).toBe(3)
+  await stone.waitFor({ state: "detached" })
+  expect(await page.locator(".take").allInnerTexts()).toEqual(
+    ["Something else.", "ZEBRA3", "ZEBRA2", "ZEBRA1"].map((text) => expect.stringContaining(text)),
+  )
+  const entry = page.locator(".entry").nth(2)
+  const { y } = (await entry.boundingBox())!
   await row.click()
+  await entry.getByText("ZEBRA2").first().waitFor()
+  await entry.getByRole("button", { name: "Copy" }).waitFor()
+  // A finger on the text moves the list.
+  await page.setViewportSize({ width: 390, height: 400 })
+  await stone.locator(".written").hover()
+  await page.mouse.wheel(0, 60)
+  await page.waitForFunction(() => document.querySelector(".sheet")!.scrollTop > 0)
+  await page.setViewportSize({ width: 390, height: 780 })
+  // Only one is open, and the finger stays on the next one.
+  await page.locator(".take", { hasText: "ZEBRA1" }).click()
+  await page.locator(".entry.held", { hasText: "ZEBRA1" }).waitFor()
+  expect(await stone.count()).toBe(1)
+  expect((await entry.boundingBox())!.y).toBe(y)
+  // A tap on the text closes it, and so does its first line, which keeps the focus.
+  await stone.locator(".written").click()
+  await stone.waitFor({ state: "detached" })
+  await row.press("Enter")
+  await stone.waitFor()
+  await page.keyboard.press("Enter")
+  await stone.waitFor({ state: "detached" })
+  expect(await row.evaluate((row) => row === document.activeElement)).toBe(true)
+  // One that is being read stays open when there is a newer one.
+  await row.click()
+  server.openRouter.answer = () => completion("One more.")
+  await dictate(5)
+  await visitor.see("One more.")
   await stone.getByText("ZEBRA2").first().waitFor()
-  expect(await page.locator(".take").count()).toBe(4)
-  // Someone with a keyboard goes on in the stone, also when the row is gone.
-  await page.locator(".take", { hasText: "Something else." }).press("Enter")
-  expect(await stone.evaluate((stone) => stone === document.activeElement)).toBe(true)
-  expect(await page.locator(".take").count()).toBe(3)
   await page.getByRole("link", { name: "Words" }).click()
   await page.getByRole("link", { name: "Search" }).click()
   await page.locator("input[type=search]:focus").waitFor()

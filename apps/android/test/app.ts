@@ -224,6 +224,9 @@ test("should transcribe again and delete a take once the phone has the recovery 
     await phone.openApp()
     await phone.see(five)
     await giveRecoveryKey()
+    // Nothing is open until someone opens it.
+    await phone.seeGo(/^(zebra5 ?)+$/)
+    await phone.press(five)
     await phone.see(/^(zebra5 ?)+$/)
 
     provider.hears = 6
@@ -254,9 +257,9 @@ test("should transcribe again and delete a take once the phone has the recovery 
     await phone.see(six)
 
     const before = (await backend.recordings()).length
-    // Its row lets go of it, and the stone has the newest again.
-    await phone.press(six)
-    await phone.seeGo(/^(zebra7 ?)+$/)
+    // Opening one closes the other.
+    await phone.press(/^(ZEBRA8 ?)+$/)
+    await phone.seeGo(/^(zebra6 ?)+$/)
     await phone.press("Delete")
     await Bun.sleep(500)
     await phone.press("Delete for good")
@@ -279,7 +282,7 @@ test("should find a take by what was said, also one from another device", async 
   await phone.paste("zebra22")
   await phone.see("1 found")
   await phone.closeKeyboard()
-  // The same place puts it in the stone and takes it out again.
+  // The same place opens it and closes it again.
   await phone.press(written(21, 22))
   await phone.see("Copy")
   await phone.press(written(21, 22))

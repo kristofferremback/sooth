@@ -4,6 +4,7 @@ import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
 import { useEffect, useRef, useState, type MouseEvent } from "react"
+import { Icon } from "./icon"
 import { SaidText } from "./said-text"
 import { ConfirmButton, CopyIcon, explain, IconButton, StoneFoot, Switch, useBusy, useNotice } from "./ui"
 
@@ -20,19 +21,22 @@ const Length = ({ ms }: { ms: number }) => (
 
 const Clock = ({ at }: { at: number }) => <time dateTime={new Date(at).toISOString()}>{clock(at)}</time>
 
-/** A text in the list. `held` when the stone has it. */
+/** A text in the list. `held` when the stone has it, and one that `opens` is then the first line of the stone. */
 export function TakeRow(props: {
   take: Take
   query: string
+  opens: boolean
   held: boolean
   run: Run | undefined
   press: (event: MouseEvent<HTMLElement>) => void
 }) {
-  const { take, query, held, run, press } = props
+  const { take, query, opens, held, run, press } = props
   return (
-    <button className="take" aria-pressed={held} onClick={press}>
+    <button className="take" {...(opens ? { "aria-expanded": held } : { "aria-pressed": held })} onClick={press}>
       <Clock at={take.createdAt} />
-      {take.opened ? (
+      {opens && held ? (
+        <Icon name="fold" size={18} />
+      ) : take.opened ? (
         <Preview take={take.opened} query={query} />
       ) : (
         <span className="lines quiet">Can’t be opened</span>
@@ -65,6 +69,8 @@ type Version = (typeof VERSIONS)[number]["id"]
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
 export function HeldTake(props: {
   take: Take
+  /** When it is in the list, which says when it was said and how long it is. */
+  close: ((event: MouseEvent<HTMLElement>) => void) | undefined
   run: Run | undefined
   start: (take: OpenedRecording) => void
   stop: () => void
@@ -72,7 +78,7 @@ export function HeldTake(props: {
   drop: () => void
   remove: () => Promise<void>
 }) {
-  const { take, run, start, stop, keep, drop, remove } = props
+  const { take, close, run, start, stop, keep, drop, remove } = props
   const { opened, createdAt } = take
   const say = useNotice()
   const [version, setVersion] = useState<Version>("new")
@@ -88,7 +94,7 @@ export function HeldTake(props: {
     end.current!.querySelector<HTMLElement>("[aria-label='Transcribe again'], input:checked, button")?.focus()
   }, [state])
 
-  const when = (
+  const when = !close && (
     <>
       {day(createdAt) !== "Today" && `${day(createdAt)} `}
       <Clock at={createdAt} /> <Length ms={take.durationMs} />
@@ -114,7 +120,11 @@ export function HeldTake(props: {
   const shown = done && version === "new" ? done.result : opened
   return (
     <>
-      <div className={shown.text.length > LONG ? "texts long" : "texts"}>
+      {/* A shortcut for the finger: the button for it is the line above. */}
+      <div
+        className={shown.text.length > LONG ? "texts long" : "texts"}
+        onClick={close && ((event) => getSelection()?.isCollapsed !== false && close(event))}
+      >
         {shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
         <p className="text written">{shown.text}</p>
         {shown.cleanup === "failed" && (
