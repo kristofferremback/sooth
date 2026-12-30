@@ -2,31 +2,21 @@ import { describeSearch, findInRecording } from "@sooth/client/find"
 import { fillIn } from "@sooth/client/snippets"
 import type { Take, TakePagesState } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { AccessibilityInfo, AppState, FlatList, StyleSheet, View, type HostInstance } from "react-native"
-import { AboveStone, Stone } from "./above-stone"
+import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
+import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native"
 import { never, useConnection, useSnippets } from "./account"
 import type { Tab } from "./home"
 import { useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
+import { Columns, Held, Loading, Spot, StoneList } from "./one-stone"
+import { Row } from "./row"
 import { useRuns } from "./run-again"
 import { explain, openWeb, server } from "./server"
 import { SignOut } from "./settings"
 import { SignInButton, type SignIn } from "./sign-in"
 import { HeldTake, TakeRow, type Item } from "./take"
-import {
-  Button,
-  Failure,
-  Loading,
-  Problem,
-  StoneFoot,
-  Title,
-  useBack,
-  useInsets,
-  useMoment,
-  Words,
-} from "./ui"
+import { Button, Failure, Problem, Title, useBack, useMoment, Words } from "./ui"
 
 const COPIED_MS = 2_000
 
@@ -56,8 +46,11 @@ export function Takes(props: {
   visible: boolean
   choose: (tab: Tab) => void
   unlock: () => void
+  /** What someone opened, or waits for. */
+  openId: string | null
+  setOpenId: Dispatch<SetStateAction<string | null>>
 }) {
-  const { state, recent, signIn, search, visible, choose, unlock } = props
+  const { state, recent, signIn, search, visible, choose, unlock, setOpenId } = props
   const { account, error: notConnected, connect } = useConnection()
   const say = useNotice()
   const pages = account?.live?.takes
@@ -74,8 +67,6 @@ export function Takes(props: {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [isCopied, startCopied] = useMoment(COPIED_MS)
   const wide = useWide()
-  /** What someone opened, or waits for. */
-  const [chosenId, setChosenId] = useState<string | null>(null)
 
   const tryAgain = () => {
     if (pages?.getState().status === "failed") void pages.loadMore()
@@ -93,177 +84,140 @@ export function Takes(props: {
   const newest = items[0]
   useEffect(() => {
     // What someone just said matters more, unless they wait for the one in the stone.
-    if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
+    if (wide && visible) setOpenId((id) => (id !== null && runs.has(id) ? id : null))
   }, [newest?.id, query])
-  const chosen = items.find(({ id }) => id === chosenId)
-  // Beside the list the stone always holds something. In the list it is what someone opened.
-  const held = chosen ?? (wide && !searching && state.signedIn ? newest : undefined)
   const found = query
     ? items.filter(
-        ({ text, take }) =>
-          text !== null && findInRecording({ text: fill(text), raw: take?.opened?.raw ?? "" }, query),
+        ({ text, take }) => text !== null && findInRecording({ text: fill(text), raw: take?.opened?.raw ?? "" }, query),
       )
     : items
-  // Only when that changes what there is to see.
-  const closes = chosen && (wide ? chosen !== newest : found.includes(chosen))
-  useBack(visible && !!closes, () => setChosenId(null))
-
-  const list = useRef<FlatList<Item>>(null)
-  const sheet = useRef<HostInstance>(null)
-  const scrolled = useRef(0)
-  /** Again until it is there: the list only gets as long as what opened in it a few frames later. */
-  const scrollTo = (offset: number, tries = 15) => {
-    list.current?.scrollToOffset({ offset, animated: false })
-    requestAnimationFrame(() => {
-      if (tries && Math.abs(scrolled.current - offset) > 1) scrollTo(offset, tries - 1)
-    })
-  }
-  const entries = useRef(new Map<string, HostInstance>())
-  const pressed = useRef<{ entry: HostInstance; top: number } | null>(null)
-  const press = (id: string) => {
-    const entry = entries.current.get(id)!
-    pressed.current = { entry, top: entry.getBoundingClientRect().top }
-    setChosenId(id === chosenId ? null : id)
-  }
-  const { top: statusBar } = useInsets()
-  // It stays under the finger when another one closes above it, or moves until all of it can be seen.
-  useLayoutEffect(() => {
-    if (!pressed.current) return
-    const { entry, top } = pressed.current
-    pressed.current = null
-    const [now, room] = [entry.getBoundingClientRect(), sheet.current!.getBoundingClientRect()]
-    if (!now.height) return
-    const highest = room.top + statusBar + 8
-    const offset = scrolled.current + now.top - Math.max(highest, Math.min(top, room.bottom - now.height - 8))
-    scrollTo(Math.max(0, offset))
-  }, [chosenId])
 
   const locked = state.signedIn && !state.unlocked && !!account?.me.publicKey
-  const heldTake = held && (
-    <HeldTake
-      key={held.id}
-      item={held}
-      close={wide ? undefined : () => press(held.id)}
-      copied={isCopied && copiedId === held.id}
-      copy={(text) => {
-        NativeSooth.copy(text)
-        setCopiedId(held.id)
-        startCopied()
-      }}
-      run={runs.get(held.id)}
-      fill={fill}
-      start={(take) => {
-        setChosenId(held.id)
-        void start(take)
-      }}
-      stop={stop}
-      keep={keep}
-      drop={() => drop(held.id)}
-      remove={async () => {
-        try {
-          await pages!.remove(held.id)
-          setChosenId((id) => (id === held.id ? null : id))
-          await NativeSooth.changeRecentText(held.id, null)
-        } catch (error) {
-          return say({ text: explain(error), failed: true })
-        }
-        AccessibilityInfo.announceForAccessibility("Deleted")
-      }}
-    />
-  )
-  const stone =
-    wide && heldTake ? (
-      heldTake
-    ) : !state.signedIn ? (
-      <SignedOut unsent={state.unsentTakes} signIn={signIn} />
-    ) : searching ? null : locked ? (
-      <Locked unlock={unlock} />
-    ) : items.length ? null : status === "all" ? (
-      <Empty shown={state.bubbleShown} />
-    ) : (
-      <StoneFoot expression={status === "failed" ? "rest" : "chewing"} />
-    )
+  // The stone holds it as long as nothing else is open.
+  const first: Stands | null = !state.signedIn
+    ? { id: "signed-out", content: <SignedOut unsent={state.unsentTakes} signIn={signIn} /> }
+    : searching
+      ? null
+      : locked
+        ? { id: "locked", content: <Locked unlock={unlock} /> }
+        : !items.length && status === "all"
+          ? { id: "empty", content: <Empty shown={state.bubbleShown} /> }
+          : null
+  const rows: (Item | Stands)[] = first ? [first, ...found] : found
+  const chosen = visible ? rows.find(({ id }) => id === props.openId) : undefined
+  // Beside the list the stone always holds something. In the list it is what someone opened.
+  const held = visible ? (chosen ?? first ?? (wide && !searching ? newest : undefined)) : undefined
+  const closes = !!chosen && chosen !== first && !(wide && chosen === newest)
+  const close = () => setOpenId(null)
+  useBack(visible && closes, close)
 
+  const hold = (held: Item | Stands, order: number) =>
+    "content" in held ? (
+      <Held key={held.id} id={held.id} order={order} foot={false}>
+        {held.content}
+        <View style={styles.mouth}>
+          <Spot width={54} />
+        </View>
+      </Held>
+    ) : (
+      <HeldTake
+        key={held.id}
+        item={held}
+        order={order}
+        close={closes ? close : undefined}
+        copied={isCopied && copiedId === held.id}
+        copy={(text) => {
+          NativeSooth.copy(text)
+          setCopiedId(held.id)
+          startCopied()
+        }}
+        run={runs.get(held.id)}
+        fill={fill}
+        start={(take) => {
+          setOpenId(held.id)
+          void start(take)
+        }}
+        stop={stop}
+        keep={keep}
+        drop={() => drop(held.id)}
+        remove={async () => {
+          try {
+            await pages!.remove(held.id)
+            setOpenId((id) => (id === held.id ? null : id))
+            await NativeSooth.changeRecentText(held.id, null)
+          } catch (error) {
+            return say({ text: explain(error), failed: true })
+          }
+          AccessibilityInfo.announceForAccessibility("Deleted")
+        }}
+      />
+    )
   return (
-    <AboveStone stone={stone}>
-      <View ref={sheet} collapsable={false} style={styles.fill}>
-        <FlatList
-          ref={list}
-          data={found}
-          keyExtractor={({ id }) => id}
-          renderItem={({ item, index }) => {
-            const { id, createdAt } = item
-            const later = found[index - 1]
-            const isOpen = !wide && id === held?.id
-            return (
-              <>
-                {(!later || midnight(later.createdAt) !== midnight(createdAt)) && <DayHeading at={createdAt} />}
-                <View
-                  collapsable={false}
-                  ref={(entry) => {
-                    if (!entry) return
-                    entries.current.set(id, entry)
-                    return () => void entries.current.delete(id)
-                  }}
-                >
-                  <Stone off={!isOpen} style={styles.opened}>
-                    <TakeRow
-                      item={item}
-                      query={query}
-                      opens={!wide}
-                      held={id === held?.id}
-                      run={runs.get(id)}
-                      fill={fill}
-                      press={() => press(id)}
-                    />
-                    {isOpen && heldTake}
-                  </Stone>
-                </View>
-              </>
-            )
-          }}
-          extraData={[held, wide, copiedId, isCopied, query, status, runs, snippets]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          onScroll={({ nativeEvent }) => (scrolled.current = nativeEvent.contentOffset.y)}
-          scrollEventThrottle={16}
-          onEndReached={() => status === "more" && void pages?.loadMore()}
-          onEndReachedThreshold={1}
-          ListHeaderComponent={
-            <View style={{ paddingTop: statusBar }}>
-              {state.signedIn && state.lateTakes > 0 && (
-                <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
-                  {recordings(state.lateTakes)} {state.lateTakes === 1 ? "is" : "are"} waiting to be sent.
-                </Words>
-              )}
-              {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
-              {locked && wide && held && (
-                <View style={styles.line}>
-                  <Locked unlock={unlock} />
-                </View>
-              )}
-              {query !== "" && (
-                <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
-                  {describeSearch(found.length, items.length, status)}
-                </Words>
-              )}
-            </View>
-          }
-          ListFooterComponent={
-            <View style={styles.end}>
-              {!state.signedIn && (
-                <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
-              )}
-              {status === "loading" && items.length > 0 && <Loading />}
-              {pages && status === "failed" && <Failure error={error} retry={pages.loadMore} />}
-              {state.signedIn && !account && notConnected !== null && <Failure error={notConnected} retry={connect} />}
-            </View>
-          }
-        />
-      </View>
-    </AboveStone>
+    <Columns held={held && hold(held, rows.indexOf(held))}>
+      <StoneList
+        items={rows}
+        openId={held?.id ?? null}
+        visible={visible}
+        press={(id) => setOpenId((open) => (id === open && !wide ? null : id))}
+        renderAbove={(item, index) => {
+          if ("content" in item) return null
+          const later = rows[index - 1]
+          const isFirst = !later || "content" in later || midnight(later.createdAt) !== midnight(item.createdAt)
+          return isFirst && <DayHeading at={item.createdAt} />
+        }}
+        renderRow={(item, press) =>
+          "content" in item ? (
+            <Row icon={item.id === "empty" ? "stone" : "lock"} name={NAMES[item.id]} onPress={press} />
+          ) : (
+            <TakeRow
+              item={item}
+              query={query}
+              held={item.id === held?.id}
+              run={runs.get(item.id)}
+              fill={fill}
+              press={press}
+            />
+          )
+        }
+        renderHeld={hold}
+        extraData={[held, copiedId, isCopied, query, status, runs, snippets]}
+        keyboardDismissMode="on-drag"
+        onEndReached={() => status === "more" && void pages?.loadMore()}
+        onEndReachedThreshold={1}
+        header={
+          <>
+            {state.signedIn && state.lateTakes > 0 && (
+              <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
+                {recordings(state.lateTakes)} {state.lateTakes === 1 ? "is" : "are"} waiting to be sent.
+              </Words>
+            )}
+            {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
+            {query !== "" && (
+              <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
+                {describeSearch(found.length, items.length, status)}
+              </Words>
+            )}
+          </>
+        }
+        footer={
+          <View style={styles.end}>
+            {!state.signedIn && <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />}
+            {status === "loading" && <Loading />}
+            {pages && status === "failed" && <Failure error={error} retry={pages.loadMore} />}
+            {state.signedIn && !account && notConnected !== null && <Failure error={notConnected} retry={connect} />}
+          </View>
+        }
+      />
+    </Columns>
   )
 }
+
+/** What there is to do first. */
+interface Stands {
+  id: "signed-out" | "locked" | "empty"
+  content: ReactNode
+}
+const NAMES = { "signed-out": "You’re signed out", locked: "Your older texts are locked", empty: "How it works" }
 
 /** Only made for what is on the screen: finding the words for a date is slow. */
 function DayHeading({ at }: { at: number }) {
@@ -276,10 +230,12 @@ function DayHeading({ at }: { at: number }) {
 
 function SignedOut({ unsent, signIn }: { unsent: number; signIn: SignIn }) {
   return (
-    <View style={styles.message}>
+    <View>
       <Title>You’re signed out</Title>
       <Words textBreakStrategy="balanced">
-        {unsent ? `Sign in again to use the bubble and to send ${recordings(unsent)}.` : "Sign in again to use the bubble."}
+        {unsent
+          ? `Sign in again to use the bubble and to send ${recordings(unsent)}.`
+          : "Sign in again to use the bubble."}
       </Words>
       <Problem>{signIn.problem}</Problem>
       <SignInButton signIn={signIn} />
@@ -310,19 +266,12 @@ function Empty({ shown }: { shown: boolean }) {
           ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap the checkmark. Sooth types what you meant."
           : "The bubble is switched off. Switch it on in Settings, and it appears when you tap a text field."}
       </Words>
-      <StoneFoot />
     </>
   )
 }
 
 /** The server doesn't take a recording as things are. The bubble has said the same. */
-function Refused({
-  refusal: { text, action, path },
-  choose,
-}: {
-  refusal: Refusal
-  choose: (tab: Tab) => void
-}) {
+function Refused({ refusal: { text, action, path }, choose }: { refusal: Refusal; choose: (tab: Tab) => void }) {
   const isHere = path === "/settings"
   const [problem, setProblem] = useState<string | null>(null)
   return (
@@ -344,11 +293,9 @@ function Refused({
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
   end: { paddingHorizontal: 14, paddingBottom: 8 },
-  opened: { marginVertical: 4, paddingTop: 4, paddingHorizontal: 14, borderTopLeftRadius: 34, borderTopRightRadius: 34 },
-  day: { marginTop: 10, paddingHorizontal: 14 },
+  day: { paddingTop: 12, paddingBottom: 4, paddingHorizontal: 14 },
   line: { paddingHorizontal: 14, paddingVertical: 8 },
-  why: { gap: 10, paddingBottom: 8 },
-  message: { paddingBottom: 14 },
+  why: { gap: 14 },
+  mouth: { alignItems: "center", marginTop: 26 },
 })

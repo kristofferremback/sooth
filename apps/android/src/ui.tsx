@@ -10,8 +10,8 @@ import {
 } from "react"
 import {
   AccessibilityInfo,
+  Animated,
   BackHandler,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StatusBar,
@@ -32,7 +32,8 @@ import {
 import type { IconName } from "@sooth/client/icons"
 import { Icon } from "./icon"
 import { colors, sizes, useColors, useWide, voices, type Color } from "./look"
-import { Mark, Mouth, type Expression } from "./mark"
+import { Mark, type Expression } from "./mark"
+import { Spot } from "./one-stone"
 import { explain } from "./server"
 
 export function Words({
@@ -45,6 +46,14 @@ export function Words({
   const colors = useColors()
   return <Text {...props} style={[sizes[size], voices[voice], { color: colors[color] }, style]} />
 }
+
+/** The corners of what can be pressed: worn like the stone, and rounder above. */
+export const pebble = (above: number, under: number): ViewStyle => ({
+  borderTopLeftRadius: above,
+  borderTopRightRadius: above + 2,
+  borderBottomRightRadius: under + 1,
+  borderBottomLeftRadius: under,
+})
 
 const UNDER_STONE = 28
 
@@ -91,21 +100,8 @@ export function InsetsProvider({ children }: { children: ReactNode }) {
 
 export const useInsets = () => useContext(InsetsContext)
 
-/** Screens above `bar`, if there is one, which has the system's lower bar for itself. The keyboard comes over it. */
-export function AboveBar({ bar, children }: { bar: ReactNode; children: ReactNode }) {
-  const insets = useInsets()
-  return (
-    <>
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-        <InsetsContext value={bar ? { ...insets, bottom: 0 } : insets}>{children}</InsetsContext>
-      </KeyboardAvoidingView>
-      {bar}
-    </>
-  )
-}
-
-export function BehindStatusBar({ color }: { color: string }) {
-  return <View style={[styles.behindStatusBar, { backgroundColor: color, height: useInsets().top }]} />
+export function BehindStatusBar() {
+  return <View style={[styles.behindStatusBar, { height: useInsets().top }]} />
 }
 
 /** It scrolls under the system's bars, but only the lower one is see-through. */
@@ -121,43 +117,33 @@ export function Screen({ children, contentContainerStyle, ...props }: ScrollView
       >
         {children}
       </ScrollView>
-      <BehindStatusBar color={colors.ground} />
+      <BehindStatusBar />
     </View>
   )
 }
 
-/** For a sheet that isn't a long list. Its end is what someone sees first, right above the stone. */
-export function LowScroll({ children }: { children: ReactNode }) {
-  const { top } = useInsets()
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
-  const atEnd = useRef(true)
-  const stay = () => {
-    if (atEnd.current) scroll.current?.scrollToEnd({ animated: false })
-  }
-  return (
-    <ScrollView
-      ref={scroll}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.lowContent, { paddingTop: top + 8 }]}
-      onContentSizeChange={stay}
-      onLayout={stay}
-      scrollEventThrottle={16}
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-        atEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 8
-      }}
-    >
-      {children}
-    </ScrollView>
-  )
-}
+/** How tall it is, with the room over it. */
+export const FOOT = 62
 
 /** The lower edge of the stone: something about what it holds, its mouth, and what can be done with it. */
-export function StoneFoot(props: { expression?: Expression; children?: ReactNode; tools?: ReactNode }) {
-  const { expression, children, tools } = props
+export function StoneFoot(props: {
+  close?: () => void
+  /** What that does, when it is more than closing. */
+  closes?: string
+  children?: ReactNode
+  tools?: ReactNode
+}) {
+  const { close, closes = "Close", children, tools } = props
   return (
     <View style={styles.foot}>
-      <View style={styles.mouth} pointerEvents="none">
-        <Mouth expression={expression} />
+      <View style={styles.mouth} pointerEvents="box-none">
+        {close ? (
+          <Press style={styles.close} onPress={close} accessibilityRole="button" accessibilityLabel={closes}>
+            <Spot width={54} />
+          </Press>
+        ) : (
+          <Spot width={54} />
+        )}
       </View>
       <View style={styles.about}>{children}</View>
       <View style={styles.tools}>{tools}</View>
@@ -202,6 +188,9 @@ export function Step({ expression, children }: { expression?: Expression; childr
 }
 
 /** Fades under the finger, and has a ring when a keyboard or a switch gets to it. Android's own mark is too faint. */
+/** For a row in a list with the stone. It still counts as pressed when the stone moves it from under the finger. */
+export const MAY_MOVE = { top: 2_000, bottom: 2_000 }
+
 export function Press({
   style,
   ...props
@@ -238,9 +227,9 @@ export function Button({
     <Press
       accessibilityRole="button"
       {...props}
-      style={[styles.button, primary ? [styles.primary, { backgroundColor: colors.primary }] : styles.tool, style]}
+      style={[styles.button, { backgroundColor: primary ? colors.primary : colors.raised }, style]}
     >
-      <Words voice="firm" color={primary ? "onPrimary" : "ink"} style={primary && styles.centred}>
+      <Words voice="firm" color={primary ? "onPrimary" : "ink"} style={styles.centred}>
         {children}
       </Words>
     </Press>
@@ -335,35 +324,30 @@ export function ConfirmButton({
   )
 }
 
-/** One of a few, next to each other. */
+/** One of a few, next to each other on the stone. Its mouth goes to the one that is chosen. */
 export function Switch<T extends string>(props: {
-  /** What it is about, when nothing on the screen says so. */
-  label?: string
-  options: readonly { id: T; name: string; description?: string }[]
+  label: string
+  options: readonly { id: T; name: string }[]
   value: T
   onChange: (value: T) => void
 }) {
   const colors = useColors()
   return (
-    <View
-      style={[styles.switch, { backgroundColor: colors.raised }]}
-      accessibilityRole="radiogroup"
-      accessibilityLabel={props.label}
-    >
-      {props.options.map(({ id, name, description }) => {
+    <View style={styles.switch} accessibilityRole="radiogroup" accessibilityLabel={props.label}>
+      {props.options.map(({ id, name }) => {
         const checked = id === props.value
         return (
           <Press
             key={id}
-            style={[styles.option, checked && { backgroundColor: colors.primary }]}
+            style={[styles.option, checked && { backgroundColor: colors.hollow }]}
             onPress={() => props.onChange(id)}
             accessibilityRole="radio"
             accessibilityState={{ checked }}
-            accessibilityHint={description}
           >
-            <Words voice="firm" color={checked ? "onPrimary" : "ink"}>
+            <Words voice="firm" color={checked ? "ink" : "quiet"}>
               {name}
             </Words>
+            <View style={styles.sign}>{checked && <Spot width={24} />}</View>
           </Press>
         )
       })}
@@ -390,8 +374,7 @@ export function Input({ style, ...props }: TextInputProps & { ref?: Ref<Componen
         sizes.ui,
         voices.plain,
         styles.input,
-        { color: colors.ink, borderColor: focused ? colors.voice : colors.edge },
-        props.multiline && styles.inputBox,
+        { color: colors.ink, backgroundColor: colors.hollow, borderColor: focused ? colors.voice : colors.hollow },
         style,
       ]}
     />
@@ -402,7 +385,7 @@ export function Field({ label, problem, ...props }: TextInputProps & { label: st
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   return (
     <View style={styles.field}>
-      <Words size="small" voice="firm" color="quiet" onPress={() => input.current?.focus()}>
+      <Words size="small" voice="firm" color="quiet" style={styles.fieldName} onPress={() => input.current?.focus()}>
         {label}
       </Words>
       <Input ref={input} accessibilityLabel={label} {...props} />
@@ -429,12 +412,16 @@ export function Failure({ error, retry }: { error: unknown; retry: () => unknown
   )
 }
 
-export function Loading() {
-  return (
-    <View style={styles.loading} accessible accessibilityLabel="Loading">
-      <Mark size={36} expression="chewing" />
-    </View>
-  )
+/** Goes to `toValue` whenever that changes. */
+export function useAnimated(toValue: number, timing: Omit<Animated.TimingAnimationConfig, "toValue">): Animated.Value {
+  const value = useRef(new Animated.Value(toValue)).current
+  useEffect(() => {
+    // React Native animates also when the system's "remove animations" is on.
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) =>
+      still ? value.setValue(toValue) : Animated.timing(value, { ...timing, toValue }).start(),
+    )
+  }, [toValue])
+  return value
 }
 
 /** Runs instead of leaving the app, while `active`. */
@@ -453,7 +440,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   ground: { backgroundColor: colors.ground },
   content: { flexGrow: 1 },
-  behindStatusBar: { position: "absolute", top: 0, left: 0, right: 0 },
+  behindStatusBar: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: colors.ground },
   title: { marginBottom: 12, maxWidth: 560 },
   room: { flexGrow: 1 },
   stone: { position: "absolute", bottom: UNDER_STONE, left: 0 },
@@ -461,32 +448,31 @@ const styles = StyleSheet.create({
   besideStone: { flex: 1, maxWidth: 520 },
   columns: { flexDirection: "row", gap: 24 },
   label: { width: 120 },
-  lowContent: { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 8 },
-  foot: { flexDirection: "row", alignItems: "center", minHeight: 48 },
-  mouth: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  foot: { flexDirection: "row", alignItems: "center", minHeight: FOOT - 14, marginTop: 14, marginLeft: -14 },
+  mouth: { ...StyleSheet.absoluteFill, left: 14, alignItems: "center", justifyContent: "center" },
+  close: { height: 48, paddingHorizontal: 12, justifyContent: "center", ...pebble(28, 20) },
   // It leaves the middle to the mouth.
-  about: { width: "50%", paddingRight: 26 },
-  tools: { flex: 1, flexDirection: "row", justifyContent: "flex-end", marginRight: -12 },
-  button: { minHeight: 48, justifyContent: "center", borderRadius: 28 },
-  primary: { paddingHorizontal: 24, paddingVertical: 8, alignSelf: "flex-start" },
-  // The text lines up with what is above it, and the finger has room on both sides.
-  tool: { minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, marginHorizontal: -12, alignSelf: "flex-start" },
+  about: { width: "50%", paddingLeft: 22, paddingRight: 30 },
+  tools: { flex: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center" },
+  button: {
+    minHeight: 46,
+    justifyContent: "center",
+    alignSelf: "flex-start",
+    paddingHorizontal: 22,
+    paddingVertical: 8,
+    ...pebble(26, 20),
+  },
   danger: { backgroundColor: colors.danger },
-  icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24 },
+  icon: { width: 44, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24 },
   pressed: { opacity: 0.7 },
   focused: { outlineWidth: 2, outlineOffset: 2 },
   centred: { textAlign: "center" },
-  switch: { flexDirection: "row", padding: 3, borderRadius: 24 },
-  option: { flex: 1, minHeight: 42, alignItems: "center", justifyContent: "center", borderRadius: 21 },
-  input: {
-    minHeight: 48,
-    paddingVertical: 10,
-    paddingHorizontal: 0,
-    borderBottomWidth: 1,
-  },
-  inputBox: { paddingHorizontal: 16, borderWidth: 1, borderRadius: 16 },
+  switch: { flexDirection: "row", marginHorizontal: -14 },
+  option: { flex: 1, minHeight: 62, alignItems: "center", justifyContent: "center", gap: 6, ...pebble(26, 20) },
+  sign: { height: 8 },
+  input: { minHeight: 48, paddingVertical: 11, paddingHorizontal: 18, borderWidth: 1, ...pebble(23, 17) },
   field: { gap: 6 },
+  fieldName: { paddingLeft: 18 },
   problem: { marginTop: 12 },
   failure: { marginTop: 24, gap: 4 },
-  loading: { marginTop: 24, minHeight: 48 },
 })

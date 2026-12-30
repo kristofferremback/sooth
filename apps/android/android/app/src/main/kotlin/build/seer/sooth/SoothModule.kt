@@ -194,6 +194,11 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun copy(text: String) = copyText(context, text)
 
+    override fun getFlightMoment(flight: Double): Double {
+        val (id, moment) = Stage.shown
+        return if (id == flight.toInt()) moment.toDouble() else 0.0
+    }
+
     private fun isGranted(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -248,7 +253,7 @@ class SoothPackage : BaseReactPackage() {
         if (name == NativeSoothSpec.NAME) SoothModule(reactContext) else null
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<in Nothing, in Nothing>> =
-        listOf(StoneManager())
+        listOf(StoneManager(), StageManager(), CellManager())
 
     override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
         mapOf(

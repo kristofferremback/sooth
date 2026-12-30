@@ -6,96 +6,146 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, INSTRUCTIONS_MAX_LENGTH, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
-import { useEffect, useState, type ReactNode } from "react"
-import { ScrollView, StyleSheet, View } from "react-native"
-import { AboveStone } from "./above-stone"
-import { useConnection, useSettings, type Account } from "./account"
+import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
+import { StyleSheet, View } from "react-native"
+import { never, useConnection, type Account } from "./account"
 import { Icon } from "./icon"
+import { useColors } from "./look"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
-import { Group, Row, ToggleRow, UnderRow } from "./row"
+import { Columns, Held, Loading, Spot, StoneList } from "./one-stone"
+import { Row, ToggleRow } from "./row"
 import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { Button, ConfirmButton, Failure, Field, Loading, Press, useConfirm, useInsets, Words } from "./ui"
+import { ConfirmButton, Failure, Field, IconButton, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
+/** Something in the list, and what the stone holds when it is open. */
+interface Item {
+  id: string
+  /** The first of those about the same. */
+  begins?: boolean
+  row: (press: () => void) => ReactNode
+  held?: (order: number) => ReactNode
+}
+
 /** What is changed often comes first, and what takes something away last. */
-export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; signIn: SignIn; unlock: () => void }) {
+export function SettingsScreen(props: {
+  state: SoothState
+  signIn: SignIn
+  unlock: () => void
+  openId: string | null
+  setOpenId: Dispatch<SetStateAction<string | null>>
+  /** The instructions that someone hasn't saved. Null when they are as they were. */
+  note: string | null
+  setNote: Dispatch<SetStateAction<string | null>>
+}) {
+  const { state, signIn, unlock, openId, setOpenId, note, setNote } = props
   const { account, error, connect } = useConnection()
-  const { top } = useInsets()
   const live = account?.live?.settings
-  return (
-    <AboveStone>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: top + 8, paddingBottom: 8 }}>
-        <Group>
-          {live ? (
-            <Choices live={live} />
-          ) : (
-            <View style={styles.instead}>
-              {account && !state.unlocked ? (
-                <NeedsKey what="Your settings" unlock={unlock} />
-              ) : error ? (
-                <Failure error={error} retry={connect} />
-              ) : (
-                <Loading />
-              )}
-            </View>
-          )}
-          <ToggleRow icon="stone" name="Bubble" on={state.bubbleShown} change={NativeSooth.setBubbleShown} />
-          <ToggleRow
-            icon="screen"
-            name="Read the screen"
-            about="To spell names as they’re written there, go on with your sentence and change text you’ve selected."
-            on={state.readScreen}
-            change={NativeSooth.setReadScreen}
-          />
-          <ToggleRow
-            icon="paste"
-            name="Paste what you’ve copied"
-            about="Where you say “paste here”, without sending it to the server."
-            on={state.pasteCopied}
-            change={NativeSooth.setPasteCopied}
-          />
+  const close = () => setOpenId(null)
+  const choices = useChoices({ live, openId, close, typed: note, type: setNote })
+
+  const instead = !live && (
+    <View style={styles.instead}>
+      {account && !state.unlocked ? (
+        <NeedsKey what="Your settings" unlock={unlock} />
+      ) : error ? (
+        <Failure error={error} retry={connect} />
+      ) : (
+        <Loading />
+      )}
+    </View>
+  )
+  const items: Item[] = [
+    ...(choices ?? [{ id: "instead", row: () => instead }]),
+    {
+      id: "bubble",
+      begins: true,
+      row: () => <ToggleRow icon="stone" name="Bubble" on={state.bubbleShown} change={NativeSooth.setBubbleShown} />,
+    },
+    {
+      id: "screen",
+      row: () => (
+        <ToggleRow
+          icon="screen"
+          name="Read the screen"
+          about="To spell names as they’re written there, go on with your sentence and change text you’ve selected."
+          on={state.readScreen}
+          change={NativeSooth.setReadScreen}
+        />
+      ),
+    },
+    {
+      id: "paste",
+      row: () => (
+        <ToggleRow
+          icon="paste"
+          name="Paste what you’ve copied"
+          about="Where you say “paste here”, without sending it to the server."
+          on={state.pasteCopied}
+          change={NativeSooth.setPasteCopied}
+        />
+      ),
+    },
+    {
+      id: "usage",
+      row: () => (
+        <>
           <WebRow icon="usage" name="Usage" url={`${server}/usage`} />
           {account?.me.free && (
             <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
               {describeAllowance(account.me.free)}
             </Words>
           )}
-        </Group>
-        <Group>
-          <WebRow icon="key" name="Recovery key and passkeys" url={`${server}/settings`} />
-        </Group>
-        {account && (
-          <Group>
-            <Devices account={account} />
-            {account.me.owner && <WebRow icon="invite" name="Invite people" url={`${server}/settings`} />}
-          </Group>
-        )}
-        <Group>
-          <WebRow icon="eye" name="Who can see what" url={`${server}/transparency`} />
-          <WebRow icon="lock" name="Privacy policy" url={`${server}/privacy`} />
-          <WebRow icon="code" name="The code" value={version?.short} url={version?.url ?? SOURCE_URL} />
-        </Group>
-        <Group>
-          <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
-        </Group>
-        <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} />
-      </ScrollView>
-    </AboveStone>
+        </>
+      ),
+    },
+    {
+      id: "key",
+      begins: true,
+      row: () => <WebRow icon="key" name="Recovery key and passkeys" url={`${server}/settings`} />,
+    },
+    ...(account ? [{ id: "devices", begins: true, row: () => <Devices account={account} /> }] : []),
+    ...(account?.me.owner
+      ? [{ id: "invite", row: () => <WebRow icon="invite" name="Invite people" url={`${server}/settings`} /> }]
+      : []),
+    {
+      id: "transparency",
+      begins: true,
+      row: () => <WebRow icon="eye" name="Who can see what" url={`${server}/transparency`} />,
+    },
+    { id: "privacy", row: () => <WebRow icon="lock" name="Privacy policy" url={`${server}/privacy`} /> },
+    {
+      id: "code",
+      row: () => <WebRow icon="code" name="The code" value={version?.short} url={version?.url ?? SOURCE_URL} />,
+    },
+    {
+      id: "sign-out",
+      begins: true,
+      row: () => <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />,
+    },
+    { id: "delete", row: () => <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} /> },
+  ]
+  const open = items.find(({ id }) => id === openId)
+  useBack(!!open, close)
+  return (
+    <Columns held={open?.held?.(items.indexOf(open))}>
+      <StoneList
+        items={items}
+        openId={open ? openId : null}
+        press={(id) => setOpenId((open) => (open === id ? null : id))}
+        renderAbove={({ begins }) => begins && <View style={styles.gap} />}
+        renderRow={({ row }, press) => row(press)}
+        renderHeld={({ held }, order) => held?.(order)}
+        initialNumToRender={items.length}
+        header={null}
+        footer={null}
+      />
+    </Columns>
   )
-}
-
-function useChange(live: LiveSettings) {
-  const say = useNotice()
-  return (patch: SettingsPatch) =>
-    live
-      .change(patch)
-      // The server may have refused a recording because of what was chosen before.
-      .then(() => NativeSooth.retryHeld())
-      .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
 }
 
 const version = sourceVersion(commit)
@@ -122,170 +172,191 @@ export function SignOut({
   )
 }
 
-function Choices({ live }: { live: LiveSettings }) {
-  const settings = useSettings(live)
-  const save = useChange(live)
-  const [open, setOpen] = useState<string | null>(null)
-  const row = (name: string) => ({
-    name,
-    open: open === name,
-    toggle: () => setOpen((open) => (open === name ? null : name)),
-  })
-  const change = (patch: SettingsPatch) => {
-    setOpen(null)
-    return save(patch)
+/** Null while there is nothing to choose for. */
+function useChoices(props: {
+  live: LiveSettings | undefined
+  openId: string | null
+  close: () => void
+  /** Instructions. */
+  typed: string | null
+  type: Dispatch<SetStateAction<string | null>>
+}): Item[] | null {
+  const { live, openId, close, typed, type } = props
+  const settings = useSyncExternalStore(live?.subscribe ?? never, live?.get ?? (() => null))
+  const say = useNotice()
+  if (!live || !settings) return null
+  /** Whether it was saved. */
+  const change = async (patch: SettingsPatch): Promise<boolean> => {
+    try {
+      await live.change(patch)
+    } catch (error) {
+      say({ text: `That wasn’t saved. ${explain(error)}`, failed: true })
+      return false
+    }
+    // The server may have refused a recording because of what was chosen before.
+    NativeSooth.retryHeld()
+    return true
   }
-  return (
-    <>
-      <Choice
-        {...row("Listens")}
-        icon="ear"
-        options={TRANSCRIPTION_MODELS}
-        value={settings.transcriptionModel}
-        onChange={(transcriptionModel) => void change({ transcriptionModel })}
-      />
-      <Choice
-        {...row("Writes")}
-        icon="pen"
-        options={CLEANUP_MODELS}
-        value={settings.cleanupModel}
-        onChange={(cleanupModel) => void change({ cleanupModel })}
-      />
-      <Choice
-        {...row("Tidies up")}
-        icon="tidy"
-        options={CLEANUP_LEVELS.toReversed()}
-        value={settings.cleanupLevel}
-        // It stays open, to show what that does.
-        onChange={(cleanupLevel) => void save({ cleanupLevel })}
-      >
-        <View style={styles.example}>
-          <Words size="small" voice="firm" color="quiet">
-            For example
-          </Words>
-          <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[settings.cleanupLevel]} />
-          <Words voice="written" accessibilityLiveRegion="polite">
-            {EXAMPLE.text[settings.cleanupLevel]}
-          </Words>
-        </View>
-      </Choice>
-      {settings.cleanupLevel !== "off" && (
-        <Instructions {...row("Your instructions")} saved={settings.cleanupInstructions} change={change} />
-      )}
-    </>
-  )
+
+  const choice = <T extends string>(
+    named: Named,
+    options: readonly Option<T>[],
+    value: T,
+    onChange: (value: T) => void,
+    example?: ReactNode,
+  ): Item => ({
+    id: named.id,
+    row: (press) => (
+      <Opens {...named} value={options.find(({ id }) => id === value)?.name} open={openId === named.id} press={press} />
+    ),
+    held: (order) => (
+      <Held key={named.id} id={named.id} order={order} foot={false} close={close}>
+        <Name {...named} close={close} />
+        <Options label={named.name} options={options} value={value} onChange={onChange} />
+        {example}
+      </Held>
+    ),
+  })
+  const { transcriptionModel, cleanupModel, cleanupLevel, cleanupInstructions } = settings
+  const note: Named = { id: "note", icon: "note", name: "Your instructions" }
+  const edited = typed !== null && typed.trim() !== cleanupInstructions
+  return [
+    choice(
+      { id: "ear", icon: "ear", name: "Listens" },
+      TRANSCRIPTION_MODELS,
+      transcriptionModel,
+      (to) => void change({ transcriptionModel: to }),
+    ),
+    choice(
+      { id: "pen", icon: "pen", name: "Writes" },
+      CLEANUP_MODELS,
+      cleanupModel,
+      (to) => void change({ cleanupModel: to }),
+    ),
+    choice(
+      { id: "tidy", icon: "tidy", name: "Tidies up" },
+      CLEANUP_LEVELS.toReversed(),
+      cleanupLevel,
+      (to) => void change({ cleanupLevel: to }),
+      <View style={styles.example}>
+        <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[cleanupLevel]} />
+        <Words voice="written" accessibilityLiveRegion="polite">
+          {EXAMPLE.text[cleanupLevel]}
+        </Words>
+      </View>,
+    ),
+    ...(cleanupLevel === "off"
+      ? []
+      : [
+          {
+            id: note.id,
+            row: (press: () => void) => (
+              <Opens
+                {...note}
+                value={edited ? "Not saved yet" : cleanupInstructions || "None"}
+                open={openId === note.id}
+                press={press}
+              />
+            ),
+            held: (order: number) => (
+              <Held key={note.id} id={note.id} order={order} foot close={close}>
+                <Name {...note} close={close} />
+                <Field
+                  label="How should your text turn out?"
+                  problem={null}
+                  multiline
+                  maxLength={INSTRUCTIONS_MAX_LENGTH}
+                  placeholder="In WhatsApp, write in lowercase."
+                  value={typed ?? cleanupInstructions}
+                  onChangeText={(text) => type(text === cleanupInstructions ? null : text)}
+                  autoCapitalize="sentences"
+                  style={styles.instructions}
+                />
+                <StoneFoot
+                  close={close}
+                  tools={
+                    <IconButton
+                      icon="tick"
+                      color="ink"
+                      label="Save instructions"
+                      disabled={!edited}
+                      onPress={async () => {
+                        close()
+                        const saved = await change({ cleanupInstructions: typed!.trim() })
+                        // Someone may have gone on writing.
+                        if (saved) type((now) => (now === typed ? null : now))
+                      }}
+                    />
+                  }
+                />
+              </Held>
+            ),
+          },
+        ]),
+  ]
 }
 
-interface Openable {
-  name: string
-  open: boolean
-  toggle: () => void
-}
-
-function Instructions({
-  name,
-  open,
-  toggle,
-  saved,
-  change,
-}: Openable & { saved: string; change: (patch: SettingsPatch) => Promise<void> }) {
-  const [typed, setTyped] = useState(saved)
-  const cleanupInstructions = typed.trim()
-  return (
-    <>
-      <Row
-        icon="note"
-        name={name}
-        value={open ? null : cleanupInstructions === saved ? saved || "None" : "Not saved yet"}
-        onPress={toggle}
-        accessibilityState={{ expanded: open }}
-      />
-      {open && (
-        <UnderRow>
-          <Field
-            label="How should your text turn out?"
-            problem={null}
-            multiline
-            maxLength={INSTRUCTIONS_MAX_LENGTH}
-            placeholder="In WhatsApp, write in lowercase."
-            value={typed}
-            onChangeText={setTyped}
-            autoCapitalize="sentences"
-            style={styles.instructions}
-          />
-          <Button
-            primary
-            style={styles.save}
-            disabled={cleanupInstructions === saved}
-            onPress={() => void change({ cleanupInstructions })}
-          >
-            Save instructions
-          </Button>
-        </UnderRow>
-      )}
-    </>
-  )
-}
-
-function Choice<T extends string>({
-  icon,
-  name,
-  open,
-  toggle,
-  options,
-  value,
-  onChange,
-  children,
-}: Openable & {
+interface Named {
+  id: string
   icon: IconName
-  options: readonly { id: T; name: string; description?: string }[]
+  name: string
+}
+
+interface Option<T> {
+  id: T
+  name: string
+  description?: string
+}
+
+function Opens({ icon, name, value, open, press }: Named & { value?: string; open: boolean; press: () => void }) {
+  return <Row icon={icon} name={name} value={value} onPress={press} accessibilityState={{ expanded: open }} />
+}
+
+/** What the stone lies on, at its top. */
+function Name({ icon, name, close }: Named & { close: () => void }) {
+  return (
+    <Press style={styles.name} onPress={close} accessibilityRole="button" accessibilityLabel={`${name}, close`}>
+      <Icon name={icon} size={20} />
+      <Words color="quiet">{name}</Words>
+    </Press>
+  )
+}
+
+/** The stone's mouth is at the one that is chosen. */
+function Options<T extends string>(props: {
+  label: string
+  options: readonly Option<T>[]
   value: T
   onChange: (value: T) => void
-  /** What the choice does. */
-  children?: ReactNode
 }) {
+  const { label, options, value, onChange } = props
+  const { hollow } = useColors()
   return (
-    <>
-      <Row
-        icon={icon}
-        name={name}
-        value={open ? null : options.find(({ id }) => id === value)?.name}
-        onPress={toggle}
-        accessibilityState={{ expanded: open }}
-      />
-      {open && (
-        <UnderRow>
-          <View accessibilityRole="radiogroup" accessibilityLabel={name}>
-            {options.map(({ id, name, description }) => {
-              const checked = id === value
-              return (
-                <Press
-                  key={id}
-                  style={styles.option}
-                  onPress={() => onChange(id)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked }}
-                >
-                  <View style={styles.fill}>
-                    <Words color={checked ? "ink" : "quiet"}>{name}</Words>
-                    {description && (
-                      <Words size="small" voice="firm" color="quiet">
-                        {description}
-                      </Words>
-                    )}
-                  </View>
-                  {/* Its place is kept, so that no line breaks elsewhere when someone chooses. */}
-                  <View style={!checked && styles.unseen}>
-                    <Icon name="tick" color="voice" size={20} />
-                  </View>
-                </Press>
-              )
-            })}
-          </View>
-          {children}
-        </UnderRow>
-      )}
-    </>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.options}>
+      {options.map(({ id, name, description }) => {
+        const checked = id === value
+        return (
+          <Press
+            key={id}
+            style={[styles.option, checked && { backgroundColor: hollow }]}
+            onPress={() => onChange(id)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked }}
+          >
+            <View style={styles.fill}>
+              <Words color={checked ? "ink" : "quiet"}>{name}</Words>
+              {description && (
+                <Words size="small" voice="firm" color="quiet">
+                  {description}
+                </Words>
+              )}
+            </View>
+            {/* Its place is kept, so that no line breaks elsewhere when someone chooses. */}
+            <View style={styles.sign}>{checked && <Spot width={24} />}</View>
+          </Press>
+        )
+      })}
+    </View>
   )
 }
 
@@ -357,13 +428,39 @@ function WebRow({ icon, name, value, url }: { icon: IconName; name: string; valu
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  example: { gap: 4, marginTop: 8 },
+  gap: { height: 16 },
+  name: {
+    flexDirection: "row",
+    alignSelf: "center",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    marginTop: -14,
+  },
+  options: { marginHorizontal: -14 },
+  sign: { width: 24 },
+  example: { paddingTop: 14, paddingHorizontal: 4 },
   instead: { paddingHorizontal: 14, paddingVertical: 8 },
   // Under the name above it.
   allowance: { marginTop: -8, paddingLeft: 48, paddingRight: 14, paddingBottom: 8 },
   instructions: { minHeight: 96, textAlignVertical: "top" },
-  save: { marginTop: 8 },
-  unseen: { opacity: 0 },
-  option: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48, paddingVertical: 6 },
-  device: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48, paddingLeft: 14, paddingVertical: 4 },
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 48,
+    paddingHorizontal: 18,
+    paddingVertical: 7,
+    ...pebble(25, 20),
+  },
+  device: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 48,
+    paddingLeft: 14,
+    paddingRight: 6,
+    paddingVertical: 4,
+  },
 })

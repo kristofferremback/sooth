@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native"
 import { useConnection } from "./account"
 import NativeSooth from "./NativeSooth"
 import { explain, openWeb, server } from "./server"
+import { useUnder } from "./one-stone"
 import { Button, Failure, Field, Problem, Screen, Title, useBack, Words } from "./ui"
 
 /** In the place of what this phone can't open yet. */
@@ -55,7 +56,7 @@ export function Unlock({ close }: { close: () => void }) {
     }
   }
   return (
-    <Screen contentContainerStyle={styles.low}>
+    <Screen contentContainerStyle={[styles.low, { paddingBottom: useUnder() + 16 }]}>
       <Title>Enter your recovery key</Title>
       <Words style={styles.why}>
         What you’ve said, your words and your settings are locked with the key you saved when you first signed in on the

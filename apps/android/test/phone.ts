@@ -190,8 +190,10 @@ export class Phone {
     throw new Error(`Timed out waiting for ${name}: ${JSON.stringify(last.flatMap(({ names }) => names))}`)
   }
 
+  /** Once it lies still: rows move out of the stone's way. */
   async press(name: string | RegExp): Promise<void> {
-    const { at } = await this.see(name)
+    let { at } = await this.see(name)
+    for (let before = ""; before !== at.join(); { at } = await this.see(name)) before = at.join()
     await this.shell(`input tap ${at[0]} ${at[1]}`)
   }
 
