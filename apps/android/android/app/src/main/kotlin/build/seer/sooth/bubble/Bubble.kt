@@ -68,6 +68,8 @@ sealed interface BubbleState {
 interface BubbleActions {
     fun start()
 
+    fun openMenu()
+
     fun finish()
 
     fun cancel()
@@ -111,7 +113,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     /** At rest it is only there for someone who types: with a field for words in use and the keyboard open. */
     private val wanted: Boolean
-        get() = state !is BubbleState.Rest || !hidden && fieldFocused && keyboardTop != null
+        get() = state !is BubbleState.Rest || !hidden && typing
+    private val typing: Boolean
+        get() = fieldFocused && keyboardTop != null
+    private val menuOpen: Boolean
+        get() = (state as? BubbleState.Noticing)?.notice?.isMenu == true
 
     fun show(next: BubbleState) {
         val old = state
@@ -154,13 +160,18 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     fun fieldFocused(focused: Boolean) {
         if (fieldFocused == focused) return
         fieldFocused = focused
-        place()
+        typingChanged()
     }
 
     fun keyboard(top: Int?) {
         if (keyboardTop == top) return
         keyboardTop = top
-        place()
+        typingChanged()
+    }
+
+    /** The menu goes with the stone it belongs to. What has something to tell stays. */
+    private fun typingChanged() {
+        if (!typing && menuOpen) actions.closeNotice() else place()
     }
 
     /** Switched off in the app. */
@@ -175,6 +186,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     /** Another orientation or text size: everything is made anew, as it was. */
     fun recreate() {
+        if (menuOpen) actions.closeNotice()
         remove()
         // Known again in a moment. On the turned screen it would push the stone somewhere else.
         keyboardTop = null
@@ -215,9 +227,23 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun createStone() = Stone(context, look, motion).apply {
         contentDescription = context.getString(R.string.stone_start)
         setOnClickListener { once(actions::start) }
+        setOnLongClickListener {
+            val atRest = state is BubbleState.Rest && typing
+            if (atRest) actions.openMenu()
+            atRest
+        }
+        var held = false
+        val hold = Runnable { held = performLongClick() }
         setOnTouchListener { _, event ->
             val moved = drag.follow(event)
-            if (!moved && event.actionMasked == MotionEvent.ACTION_UP && !drag.beyondSlop(event)) performClick()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                held = false
+                postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+            } else if (event.actionMasked != MotionEvent.ACTION_MOVE || drag.beyondSlop(event)) {
+                removeCallbacks(hold)
+            }
+            val lifted = event.actionMasked == MotionEvent.ACTION_UP
+            if (lifted && !moved && !held && !drag.beyondSlop(event)) performClick()
             true
         }
         accessibilityDelegate = AsButton
@@ -300,7 +326,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         say(
             when {
                 cancelled -> context.getString(R.string.state_cancelled)
-                state is BubbleState.Noticing -> state.notice.text
+                state is BubbleState.Noticing -> state.notice.text ?: state.notice.action?.label
                 else -> stone.stateDescription
             },
         )
@@ -474,17 +500,20 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val panel = panel ?: return
         val gap = look.dp(GAP_DP)
         val room = if (stoneOnRight) stoneX - gap - free.left else free.right - stoneX - stoneSize - gap
-        val width = minOf(look.dp(PANEL_DP), room)
+        val notice = (state as? BubbleState.Noticing)?.notice
         panel.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(
+                minOf(look.dp(PANEL_DP), room),
+                if (notice?.isMenu == true) View.MeasureSpec.AT_MOST else View.MeasureSpec.EXACTLY,
+            ),
             View.MeasureSpec.makeMeasureSpec(free.height(), View.MeasureSpec.AT_MOST),
         )
+        val width = panel.measuredWidth
         val at = panel.layoutParams as? LayoutParams ?: layoutParams("Sooth panel", width, 0)
         at.width = width
         at.height = panel.measuredHeight
         at.x = if (stoneOnRight) stoneX - gap - width else stoneX + stoneSize + gap
-        val copied = (state as? BubbleState.Noticing)?.notice?.copied == true
-        val bottom = free.bottom - if (copied) look.dp(CLIPBOARD_PREVIEW_DP) else 0
+        val bottom = free.bottom - if (notice?.copied == true) look.dp(CLIPBOARD_PREVIEW_DP) else 0
         at.y = (stoneY + (stoneSize - at.height) / 2).coerceIn(free.top, maxOf(free.top, bottom - at.height))
         if (panel.parent != null) return windows.updateViewLayout(panel, at)
         windows.addView(panel, at)

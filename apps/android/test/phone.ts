@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import type { DeviceStart } from "@sooth/protocol"
 
-const APP = "build.seer.sooth"
+export const APP = "build.seer.sooth"
 const FIELDS = "build.seer.sooth.fields"
 const SERVICE = `${APP}/${APP}.BubbleService`
 const LISTENER = `${APP}/${APP}.TestListener`
@@ -136,6 +136,11 @@ export class Phone {
   async tap(target: Target, times = 1): Promise<void> {
     const at = await this.whereRests(target)
     await this.shell(Array(times).fill(`input tap ${at.join(" ")}`).join(" & "))
+  }
+
+  async hold(target: Target): Promise<void> {
+    const at = (await this.whereRests(target)).join(" ")
+    await this.shell(`input swipe ${at} ${at} 800`)
   }
 
   async drag(target: Target, dx: number, dy: number): Promise<void> {
