@@ -161,7 +161,8 @@ don't lose the key.
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a -PsoothSigning=/path/to/signing.properties
 ```
 
-Google Play takes a bundle instead: the same command with `bundleRelease`, from a commit that wasn't uploaded before.
+Google Play takes a bundle instead, which every Android release sends it. By hand it's the same command with
+`bundleRelease`, from a commit that wasn't uploaded before.
 
 The workflow "Signed Android app" builds and signs both on GitHub. To check that an APK came out of it, and from which
 commit:
@@ -180,12 +181,20 @@ bun run --cwd ../ test:device
 
 ## Releases
 
-Publish a release on GitHub with a new tag such as `v1.2.3` on `main`. The workflow "Release" builds and signs the apps
-with that version and attaches them. Until then it marks the release as a pre-release, so that sooth.seer.build/download
-keeps offering the one before. If something fails, run the failed jobs again within a day, or all of them later.
+Publish a release on GitHub with a new tag on `main`. The desktop app and the Android app have versions of their own:
 
-The desktop app asks its server a few times a day whether there is a newer version, and says so once. Google Play gets
-its `sooth.aab` by hand.
+- `v1.2.3` is the desktop app, for Mac and Linux.
+- `android-v1.2.3` is the Android app.
+
+The workflow "Release" builds and signs the app with that version and attaches the files. If something fails, run the
+failed jobs again within a day, or all of them later.
+
+A desktop release stays a pre-release until its files are there, so that sooth.seer.build/download keeps offering the one
+before. The desktop app asks its server a few times a day whether there is a newer version, and says so once.
+
+An Android release stays a pre-release for good, because the download page and the desktop app follow GitHub's latest
+release. The workflow also sends its `sooth.aab` to the internal test on Google Play, from where Play Console can take it
+further. It signs in to Google as this repository, so there is no key to keep.
 
 ## Deployment
 

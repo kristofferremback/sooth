@@ -1,6 +1,6 @@
 name: Release
 
-# Publishing one on GitHub is all it takes, with a tag such as v1.2.3.
+# Publishing one on GitHub is all it takes: v1.2.3 for the desktop app, android-v1.2.3 for the Android app.
 on:
   release:
     types: [published]
@@ -20,21 +20,27 @@ jobs:
     permissions:
       contents: write
     outputs:
+      app: ${{ steps.version.outputs.app }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      # Until its files are there, so that everyone still gets the one before.
+      # A desktop release until its files are there, so that everyone still gets the one before. An Android one always:
+      # the download page and the desktop app follow GitHub's latest release, which a pre-release can't be.
       - run: gh release edit "$TAG" --prerelease
       - id: version
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::The tag has to look like v1.2.3, and this one is $TAG"
+          if [[ ! "$TAG" =~ ^(android-)?v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::The tag has to look like v1.2.3 or android-v1.2.3, and this one is $TAG"
             exit 1
           fi
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          app=desktop
+          [[ -z "${BASH_REMATCH[1]}" ]] || app=android
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "version=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
 
   # Inheriting is the only way for them to get the keys of their own environments. The repository itself has no secrets.
   desktop:
     needs: version
+    if: needs.version.outputs.app == 'desktop'
     uses: ./.github/workflows/desktop-release.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -46,6 +52,7 @@ jobs:
 
   android:
     needs: version
+    if: needs.version.outputs.app == 'android'
     uses: ./.github/workflows/android-release.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -55,8 +62,8 @@ jobs:
       id-token: write
       attestations: write
 
-  publish:
-    needs: [desktop, android]
+  desktop-files:
+    needs: desktop
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -64,9 +71,46 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: sooth-*
-          merge-multiple: true
-      - run: gh release upload "$TAG" sooth.dmg sooth.deb sooth.apk sooth.aab --clobber
+          name: sooth-desktop
+      - run: gh release upload "$TAG" sooth.dmg sooth.deb --clobber
       # Unless it was meant to stay one.
       - if: ${{ !github.event.release.prerelease }}
         run: gh release edit "$TAG" --prerelease=false --latest
+
+  android-files:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sooth-android
+      - run: gh release upload "$TAG" sooth.apk sooth.aab --clobber
+
+  # Only to the internal test. Who gets it after that is decided in Play Console.
+  google-play:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Google lets this environment in, and only Android releases can use it.
+    environment: google-play
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sooth-android
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/805507089550/locations/global/workloadIdentityPools/github/providers/sooth
+          service_account: play-upload@sooth-seer-build.iam.gserviceaccount.com
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.google.outputs.credentials_file_path }}
+          packageName: build.seer.sooth
+          releaseFiles: sooth.aab
+          tracks: internal
+          status: completed
