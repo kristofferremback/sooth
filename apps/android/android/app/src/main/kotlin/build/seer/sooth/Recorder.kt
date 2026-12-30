@@ -15,12 +15,6 @@ import build.seer.sooth.take.TakeStart
 import java.io.Closeable
 import java.io.IOException
 import kotlin.concurrent.thread
-import kotlin.math.log10
-import kotlin.math.sqrt
-
-/** The quietest and loudest speech that the bubble's mouth tells apart, in dB below full scale. */
-private const val QUIET_DB = -52f
-private const val LOUD_DB = -18f
 
 /** 16 kHz mono s16le, recording from when it was made. */
 interface AudioInput : Closeable {
@@ -73,6 +67,7 @@ class Recorder(
     private val openInput: () -> AudioInput,
     private val file: TakeFile,
     private val start: TakeStart,
+    /** With how loud someone talks, from 0 to 1. */
     private val onFrame: (level: Float) -> Unit,
     /** The file has all of it. With an error, all until then. */
     private val onEnd: (Exception?) -> Unit,
@@ -96,10 +91,11 @@ class Recorder(
         openInput().use { input ->
             file.create(start)
             val frame = ByteArray(FRAME_BYTES)
+            val voice = Voice()
             while (!stopping && file.length < MAX_TAKE_BYTES) {
                 input.read(frame)
                 file.append(frame, frame.size)
-                onFrame(level(frame))
+                onFrame(voice.level(frame))
             }
         }
         null
@@ -108,16 +104,4 @@ class Recorder(
     } finally {
         file.close()
     }
-}
-
-/** From 0 for silence to 1 for loud speech. */
-private fun level(frame: ByteArray): Float {
-    var sum = 0.0
-    for (i in frame.indices step 2) {
-        val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
-        sum += (sample * sample).toDouble()
-    }
-    val rms = sqrt(sum / (frame.size / 2)).toFloat()
-    val db = 20 * log10(rms.coerceAtLeast(1f) / Short.MAX_VALUE)
-    return ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).coerceIn(0f, 1f)
 }
