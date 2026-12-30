@@ -17,7 +17,6 @@ import type {
   RecordingPage,
   RecordingSummary,
   RequestKind,
-  SignInWays,
 } from "@sooth/protocol"
 // By itself, so that the Android app doesn't have to load the schemas.
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
@@ -58,7 +57,6 @@ export class Api {
   /** Of the apps that can be downloaded. */
   latestVersion = () => this.json<LatestVersion>("GET", "/api/latest-version")
 
-  signInWays = () => this.json<SignInWays>("GET", "/api/sign-in")
   /** To this address. The browser that asked is the only one that can use it. */
   sendCode = (email: string) => this.request("POST", "/api/sign-in/code", { email })
   /** Signs the browser in. */

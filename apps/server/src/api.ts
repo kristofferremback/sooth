@@ -10,7 +10,6 @@ import {
   PIECE_ID,
   type LatestVersion,
   type Me,
-  type SignInWays,
 } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
@@ -102,7 +101,8 @@ export function createApiRoutes(deps: {
         }
         return Response.json(me)
       }),
-      DELETE: browser((_req, user) => {
+      DELETE: browser(async (_req, user) => {
+        await auth.deleteAtWorkOs(user)
         deleteUser(store, user)
         deps.deleted(user.id)
         log("account_deleted")
@@ -130,7 +130,6 @@ export function createApiRoutes(deps: {
       GET: async () => Response.json({ version: await deps.latestVersion() } satisfies LatestVersion),
     },
     "/api/sign-in": {
-      GET: () => Response.json({ emailCode: auth.emailCodes !== null } satisfies SignInWays),
       POST: (req) => auth.enterCode(req),
     },
     "/api/sign-in/code": {

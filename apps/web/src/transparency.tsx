@@ -39,13 +39,14 @@ export function Transparency() {
         </ul>
         <p>Those don’t get your name or email address from Sooth. What they do with the rest is up to their terms.</p>
         <p>
-          Whoever signs you in knows your email address and when you signed in: Google, or WorkOS if you ask for a code by
-          email. They get nothing else from Sooth.
+          WorkOS signs you in, so it knows your email address and when you signed in. If you use Google, Google knows that
+          too, and WorkOS gets the name and picture you have there. They get nothing else from Sooth.
         </p>
       </Section>
       <Section title="Whoever runs this server">
         <ul className="points">
           <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
+          <li>The name and picture you have at Google, if you sign in with it.</li>
           <li>How many words you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
           <li>

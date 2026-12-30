@@ -129,6 +129,10 @@ test("should delete an account with everything in it but what it cost", async ()
   expect((await server.request("DELETE", "/api/me", stranger.token)).status).toBe(401)
   expect((await server.request("DELETE", "/api/me", null)).status).toBe(401)
 
+  server.workOs.status = 500
+  expect((await server.request("DELETE", "/api/me", stranger.cookie)).status).toBe(502)
+  expect((await server.request("GET", "/api/me", stranger.cookie)).status).toBe(200)
+  server.workOs.status = 200
   const gone = await server.request("DELETE", "/api/me", stranger.cookie)
   expect(gone.status).toBe(204)
   expect(gone.headers.getSetCookie()[0]).toStartWith("sooth_session=;")
@@ -143,6 +147,7 @@ test("should delete an account with everything in it but what it cost", async ()
   const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'").all()
   const rows = JSON.stringify(tables.map(({ name }) => db.query(`SELECT * FROM ${name}`).all()))
   db.close()
+  expect([...server.workOs.users.keys()]).toEqual(["owner@example.com"])
   expect(rows).toContain(owner.id)
   expect(rows).not.toContain(stranger.id)
   expect(rows).not.toContain(STRANGER)

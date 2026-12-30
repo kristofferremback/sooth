@@ -9,9 +9,8 @@ const envSchema = z.object({
   DATA_DIR: text.default("./data"),
   AUTH_DISABLED: flag,
   SESSION_SECRET: z.string().min(32).optional(),
-  GOOGLE_CLIENT_ID: text.optional(),
-  GOOGLE_CLIENT_SECRET: text.optional(),
   WORKOS_API_KEY: text.optional(),
+  WORKOS_CLIENT_ID: text.optional(),
   OWNER_EMAILS: z.string().default(""),
   FREE_MONTHLY_USD: z.coerce.number().min(0).default(0),
   OPENROUTER_API_KEY: text,
@@ -32,8 +31,7 @@ export type BlobConfig =
   | { kind: "s3"; bucket: string; endpoint: string; region: string; accessKeyId: string; secretAccessKey: string }
   | { kind: "directory"; path: string }
 export type AuthConfig =
-  | { kind: "google"; sessionSecret: string; clientId: string; clientSecret: string; workOsKey?: string }
-  | { kind: "disabled" }
+  { kind: "workos"; sessionSecret: string; apiKey: string; clientId: string } | { kind: "disabled" }
 
 export interface Config {
   /** Origin only, without a trailing slash. */
@@ -98,13 +96,11 @@ function parseAuth(env: Env, local: boolean, ownerEmails: string[]): AuthConfig 
     if (!local) throw new ConfigError("AUTH_DISABLED is for local development and can't be used with an https BASE_URL")
     return { kind: "disabled" }
   }
-  const { SESSION_SECRET: sessionSecret, GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env
-  if (!sessionSecret || !clientId || !clientSecret || !ownerEmails.length) {
-    throw new ConfigError(
-      "Set SESSION_SECRET (32+ characters), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and OWNER_EMAILS",
-    )
+  const { SESSION_SECRET: sessionSecret, WORKOS_API_KEY: apiKey, WORKOS_CLIENT_ID: clientId } = env
+  if (!sessionSecret || !apiKey || !clientId || !ownerEmails.length) {
+    throw new ConfigError("Set SESSION_SECRET (32+ characters), WORKOS_API_KEY, WORKOS_CLIENT_ID and OWNER_EMAILS")
   }
-  return { kind: "google", sessionSecret, clientId, clientSecret, workOsKey: env.WORKOS_API_KEY }
+  return { kind: "workos", sessionSecret, apiKey, clientId }
 }
 
 function parseBlobs(env: Env, local: boolean): BlobConfig {

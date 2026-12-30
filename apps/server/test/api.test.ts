@@ -57,8 +57,6 @@ test("should admit only owners, invited addresses and existing users when Google
 test("should sign in the same account by Google and by a code that was sent to the address", async () => {
   const server = new TestServer()
   const owner = await server.createUser()
-  const ways = await server.request("GET", "/api/sign-in", null)
-  expect(await ways.json()).toEqual({ emailCode: true })
   const flow = await server.askForCode("Owner@Example.com")
   expect(server.workOs.emails).toEqual([{ to: OWNER, code: "100000" }])
 
@@ -69,13 +67,14 @@ test("should sign in the same account by Google and by a code that was sent to t
   const me = (await (await server.request("GET", "/api/me", session)).json()) as Me
   expect(me).toMatchObject({ id: owner.id, email: OWNER })
   expect((await server.enterCode(flow, "100000")).status).toBe(400)
-  await server.workOs.isEmpty()
+  expect([...server.workOs.users]).toEqual([[OWNER, true]])
   expect(JSON.stringify(server.logs)).not.toMatch(/owner@|100000|999999/i)
 
   const stranger = await server.askForCode("stranger@example.com")
   const refused = await server.enterCode(stranger, "100001")
   expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "not_invited" } }])
   expect(refused.headers.getSetCookie()).toEqual([])
+  expect(server.workOs.users.size).toBe(1)
 })
 
 test("should take a code only from the browser that asked for it, and only a few guesses", async () => {
@@ -91,7 +90,7 @@ test("should take a code only from the browser that asked for it, and only a few
   expect(await late.json()).toMatchObject({ error: { code: "code_expired" } })
 })
 
-test("should end a code when its time is up or the server stops, and leave no address at WorkOS", async () => {
+test("should end a code when its time is up or the server stops, and leave no unproven address at WorkOS", async () => {
   const server = new TestServer({ timing: { emailCodeMs: 50 } })
   const flow = await server.askForCode(OWNER)
   expect(server.workOs.users.size).toBe(1)
@@ -99,9 +98,33 @@ test("should end a code when its time is up or the server stops, and leave no ad
   expect(await (await server.enterCode(flow, "100000")).json()).toMatchObject({ error: { code: "code_expired" } })
 
   const patient = new TestServer()
-  await patient.askForCode(OWNER)
+  await patient.createUser()
+  for (const email of [OWNER, "someone@example.com"]) await patient.askForCode(email)
+  const early = await patient.googleLogin("someone@example.com")
+  expect([early.status, await early.json()]).toMatchObject([403, { error: { code: "unverified_email" } }])
   await patient.stop()
-  expect(patient.workOs.users.size).toBe(0)
+  expect([...patient.workOs.users.keys()]).toEqual([OWNER])
+})
+
+test("should let someone use their newest code after an older one has expired", async () => {
+  const server = new TestServer({ timing: { emailCodeMs: 400 } })
+  await server.askForCode(OWNER)
+  await Bun.sleep(250)
+  const newest = await server.askForCode(OWNER)
+  await Bun.sleep(250)
+  expect((await server.enterCode(newest, "100001")).status).toBe(204)
+})
+
+test("should only let someone back in from WorkOS whom Google signed in and whose address is proven", async () => {
+  const server = new TestServer()
+  server.workOs.method = "Password"
+  const password = await server.googleLogin(OWNER)
+  expect([password.status, password.headers.getSetCookie()]).toEqual([502, []])
+
+  server.workOs.method = "GoogleOAuth"
+  server.workOs.users.set(OWNER, false)
+  expect((await server.googleLogin(OWNER)).status).toBe(403)
+  await server.workOs.isEmpty()
 })
 
 test("should send an inbox and a visitor only a few codes a day, and say when WorkOS doesn't answer", async () => {
@@ -118,12 +141,6 @@ test("should send an inbox and a visitor only a few codes a day, and say when Wo
   for (let sent = 0; sent < 10; sent++) expect((await ask(`friend${sent}@example.com`)).status).toBe(204)
   expect((await ask("friend@example.com")).status).toBe(429)
   expect((await ask("friend@example.com", "192.0.2.2")).status).toBe(204)
-})
-
-test("should only offer Google when there is no WorkOS key", async () => {
-  const server = new TestServer({}, { WORKOS_API_KEY: "" })
-  expect(await (await server.request("GET", "/api/sign-in", null)).json()).toEqual({ emailCode: false })
-  expect((await server.request("POST", "/api/sign-in/code", null, { email: OWNER })).status).toBe(404)
 })
 
 test("should refuse an address when its invite expired or was withdrawn", async () => {
