@@ -67,13 +67,24 @@ export function Privacy() {
       <Section title="Who else gets data">
         <ul className="points">
           <li>
-            The speech company gets the sound, your words and names from the screen. Today that’s{" "}
-            <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>.
+            The speech company whose model you chose gets the sound, your words and names from the screen. That’s one of{" "}
+            <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>,{" "}
+            <a href="https://deepgram.com/privacy">Deepgram</a>,{" "}
+            <a href="https://www.assemblyai.com/legal/privacy-policy">AssemblyAI</a> and{" "}
+            <a href="https://soniox.com/policies/privacy-policy">Soniox</a>. Today only ElevenLabs is switched on.
           </li>
           <li>
-            <a href="https://openrouter.ai/privacy">OpenRouter</a> gets the text, your words and instructions, and what
-            was read from the screen. It passes them to the company behind the model you chose, and we tell it to use
-            only companies that don’t collect user data. If you turn tidy-up off, none of this is sent.
+            The company that runs the tidy-up model you chose gets the text, your words and instructions, and what was
+            read from the screen. For GPT that’s <a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, and
+            for Claude it’s <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, or for either of them{" "}
+            <a href="https://cloud.google.com/terms/cloud-privacy-notice">Google</a>,{" "}
+            <a href="https://aws.amazon.com/privacy">Amazon</a> or{" "}
+            <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft</a>, who run them too.
+          </li>
+          <li>
+            <a href="https://openrouter.ai/privacy">OpenRouter</a> passes all that on and picks which of those companies
+            it goes to, so it gets it too. We tell it to use only companies that don’t collect user data. If you turn
+            tidy-up off, none of this is sent.
           </li>
           <li>
             <a href="https://railway.com/legal/privacy">Railway</a> runs the server, and{" "}
@@ -94,8 +105,9 @@ export function Privacy() {
           </li>
         </ul>
         <p>
-          Sooth doesn’t give the speech company or OpenRouter your name or email address. Some of these companies handle
-          data outside the EU, including in the US, and how long they keep it is up to their own terms.
+          Sooth doesn’t give the speech company, OpenRouter or the companies behind it your name or email address. Some
+          of these companies handle data outside the EU, including in the US, and how long they keep it is up to their
+          own terms.
         </p>
       </Section>
       <Section title="How long we keep it">
