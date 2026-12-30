@@ -4,7 +4,6 @@ import { DEVICE_KINDS, type DeviceRequest } from "@sooth/protocol"
 import { useEffect, useState, type SubmitEvent } from "react"
 import { useAccount } from "./account"
 import { forgetLinkKey, linkKeyFor } from "./link-key"
-import { Mark } from "./mark"
 import { MakeKey, Unlock } from "./recovery-key"
 import { Link, navigate, useLocation } from "./router"
 import { explain, Failure, Field, Loading, Screen, useBusy, useLoad } from "./ui"
@@ -84,7 +83,7 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
     return (
       <Unlock publicKey={me.publicKey} gives={`Once it does, it can unlock your ${place} too.`}>
         {!isBrowser && (
-          <p className="apart">
+          <p>
             <button className="tool" onClick={() => setWithoutKey(true)}>
               Continue without unlocking
             </button>
@@ -119,7 +118,7 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
           Only allow it if your {place} shows this code:
         </p>
         <p className="key">{request.userCode}</p>
-        <p className="warning">
+        <p>
           {isBrowser && !handsOver
             ? "The code alone can’t unlock it. Open the link that it shows, or scan its picture."
             : "If you didn’t start this, press Deny."}
@@ -161,14 +160,7 @@ function Answered({ request, allowed }: Answer) {
   const isBrowser = request.kind === "browser"
   const place = isBrowser ? "other browser" : DEVICE_KINDS[request.kind]
   return (
-    <Screen
-      title={request.kind === "android" ? "Go back to the Sooth app" : `Go back to your ${place}`}
-      mark={
-        <div className="inset">
-          <Mark expression="written" size={88} />
-        </div>
-      }
-    >
+    <Screen title={request.kind === "android" ? "Go back to the Sooth app" : `Go back to your ${place}`}>
       <p className="inset">
         <bdi>“{request.name}”</bdi> is {isBrowser ? "unlocked" : "connected"}.
       </p>

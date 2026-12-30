@@ -17,7 +17,7 @@ import { Link, useLocation } from "./router"
 import { SettingsScreen } from "./settings"
 import { NoTakes, Takes } from "./takes"
 import { Transparency } from "./transparency"
-import { Failure, Loading, Screen, useReturn } from "./ui"
+import { Failure, LoadingScreen, Screen, useReturn } from "./ui"
 import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
 import { Words } from "./words"
@@ -63,17 +63,17 @@ export function App() {
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">
-          <p className="inset">The address may be mistyped, or the page has moved.</p>
-          <Link className="primary inset" href="/">
+          <p>The address may be mistyped, or the page has moved.</p>
+          <Link className="primary" href="/">
             Go to your history
           </Link>
         </Screen>
       )
     }
-    if (state.kind === "loading") return <Loading />
+    if (state.kind === "loading") return <LoadingScreen first />
     if (state.kind === "failed") {
       return (
-        <main className="inset">
+        <main className="paper">
           <Failure error={state.error} retry={load} />
         </main>
       )
@@ -98,7 +98,8 @@ export function App() {
     )
   }
 
-  const hasNav = state.kind === "signedIn" && state.me.publicKey !== null
+  const isUnknown = needsAccount && state.kind === "loading" && !signInError
+  const hasNav = isUnknown ? null : state.kind === "signedIn" && state.me.publicKey !== null
   return (
     <Frame pathname={pathname} hasNav={hasNav}>
       {page()}
@@ -129,9 +130,9 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
     if (pathname === "/words") return <Words settings={live.settings} />
     return <Takes live={live} privateKey={key.identity.privateKey} empty={<NoTakes />} />
   }
-  if (!error) return <Loading />
+  if (!error) return <LoadingScreen />
   return (
-    <main className="inset">
+    <main className="paper">
       <Failure error={error} retry={retry} />
     </main>
   )

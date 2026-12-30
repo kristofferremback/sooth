@@ -5,7 +5,6 @@ import { day } from "@sooth/client/time"
 import {
   useDeferredValue,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -17,19 +16,10 @@ import { SEARCH } from "./frame"
 import { Icon } from "./icon"
 import { Link } from "./router"
 import { useRuns } from "./run-again"
-import { HeldTake, TakeRow } from "./take"
-import {
-  Failure,
-  focusHeading,
-  focusStone,
-  keepInPlace,
-  Loading,
-  Screen,
-  StoneFoot,
-  useFocusStays,
-  useNotice,
-  useWide,
-} from "./ui"
+import { HeldRow, Held, useWide } from "./one-stone"
+import { leaveHeld } from "./row"
+import { HeldTake, TakeRow, type TakeRowProps } from "./take"
+import { Failure, focusHeading, focusHeld, ListScreen, Loading, StoneFoot, Title, useNotice } from "./ui"
 
 /** Newest first, like the takes. */
 function byDay(takes: Take[]): [string, Take[]][] {
@@ -75,33 +65,28 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
     ? takes.filter(({ opened }) => opened && findInRecording({ raw: opened.raw, text: fill(opened.text) }, query))
     : takes
   useEffect(() => {
-    // What someone just said matters more, unless they wait for the one in the stone.
+    // What someone just said matters more, unless they wait for the one that the stone holds.
     if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
   }, [newest?.id, query])
-  // Beside the list the stone always holds something. In the list it is what someone opened.
-  const held = takes.find(({ id }) => id === chosenId) ?? (wide ? (query ? found[0] : newest) : undefined)
+  // Beside the list the stone always holds a text. In the list it is what someone opened.
+  const held = found.find(({ id }) => id === chosenId) ?? (wide ? found[0] : undefined)
 
-  const pressed = useRef<{ entry: HTMLElement; top: number; byKey: boolean } | null>(null)
-  const press = (id: string, { currentTarget, detail }: MouseEvent<HTMLElement>) => {
+  const press = (id: string, { detail }: MouseEvent<HTMLElement>) => {
     // The second click of a double one can be on what moved there.
     if (detail > 1) return
     // The arrows chose it already.
-    if (wide && detail === 0 && id === held?.id) return focusStone()
-    const entry = currentTarget.closest<HTMLElement>(".entry")!
-    pressed.current = { entry, top: entry.getBoundingClientRect().top, byKey: detail === 0 }
-    setChosenId(id === chosenId ? null : id)
+    if (wide && detail === 0 && id === held?.id) return focusHeld()
+    byKey.current = wide && detail === 0
+    setChosenId(!wide && id === chosenId ? null : id)
   }
-  // Another one that closes above it would move it away from the finger.
-  useLayoutEffect(() => {
-    if (!pressed.current) return
-    const { entry, top, byKey } = pressed.current
-    pressed.current = null
-    keepInPlace(entry, top)
-    // Beside the list it comes after all of it.
-    if (byKey && wide) focusStone()
+  const byKey = useRef(false)
+  // Beside the list it comes after all of it.
+  useEffect(() => {
+    if (byKey.current) focusHeld()
+    byKey.current = false
   }, [chosenId])
-  useEffect(() => document.querySelector(".entry.held")?.scrollIntoView({ block: "nearest" }), [wide])
-  useFocusStays()
+  // In some browsers it returns a promise, which is no way to clean up an effect.
+  useEffect(() => void document.querySelector(".entry .on")?.scrollIntoView({ block: "nearest" }), [wide])
   useEffect(() => {
     const keyed = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
@@ -112,6 +97,8 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
         field.current?.focus()
       } else if (event.key === "Escape" && inSearch && typed) {
         setTyped("")
+      } else if (event.key === "Escape" && !wide && held) {
+        close()
       } else if (wide && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         // Elsewhere the arrows scroll.
         if (!inSearch && target !== document.body && !(target as Element).matches("h1, .take")) return
@@ -127,14 +114,18 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
     }
     document.addEventListener("keydown", keyed)
     return () => document.removeEventListener("keydown", keyed)
-  }, [wide, typed])
+  }, [wide, typed, held])
+
+  const close = () => {
+    leaveHeld({ current: document.querySelector<HTMLElement>(".take.on") })
+    setChosenId(null)
+  }
 
   if (status === "all" && !takes.length) return empty
-  const stone = held && (
+  const inStone = held && (
     <HeldTake
-      key={held.id}
       take={held}
-      close={wide ? undefined : (event) => press(held.id, event)}
+      close={wide ? undefined : close}
       run={runs.get(held.id)}
       fill={fill}
       start={(take) => {
@@ -153,58 +144,60 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
     />
   )
   return (
-    <Screen
-      title="History"
-      hideTitle
-      beside
-      fromTop
-      stone={(wide && stone) || (takes.length || query ? null : <StoneFoot chewing={status !== "failed"} />)}
-    >
-      <Search field={field} typed={typed} type={setTyped} />
+    <ListScreen title="History" top={<Search field={field} typed={typed} type={setTyped} />}>
       {query && (
-        <p className="inset small" role="status">
+        <p className="small" role="status">
           {describeSearch(found.length, takes.length, status)}
         </p>
       )}
       {byDay(found).map(([name, takes]) => (
         <section key={name} aria-label={name}>
-          <h2 className="day inset">{name}</h2>
-          {takes.map((take) => {
-            const isOpen = !wide && take === held
-            return (
-              <div key={take.id} data-id={take.id} className={isOpen ? "entry held" : "entry"}>
-                <TakeRow
-                  take={take}
-                  query={query}
-                  opens={!wide}
-                  held={take === held}
-                  run={runs.get(take.id)}
-                  fill={fill}
-                  press={(event) => press(take.id, event)}
-                />
-                {isOpen && stone}
-              </div>
-            )
-          })}
+          <h2 className="day">{name}</h2>
+          {takes.map((take) => (
+            <Entry
+              key={take.id}
+              take={take}
+              query={query}
+              opens={!wide}
+              held={take === held}
+              run={runs.get(take.id)}
+              fill={fill}
+              press={(event) => press(take.id, event)}
+              close={wide ? undefined : close}
+            >
+              {inStone}
+            </Entry>
+          ))}
         </section>
       ))}
       {status === "loading" && <Loading />}
-      {status === "failed" && (
-        <div className="inset">
-          <Failure error={error} retry={loadMore} />
-        </div>
-      )}
+      {status === "failed" && <Failure error={error} retry={loadMore} />}
       {status === "more" && !query && <End onNear={loadMore} />}
-    </Screen>
+    </ListScreen>
   )
 }
 
-/** In a narrow window it is a button beside the navigation, and covers that when it is used. */
+function Entry({ close, children, ...props }: TakeRowProps & { close: (() => void) | undefined; children: ReactNode }) {
+  const { take, held, opens } = props
+  const row = useRef<HTMLButtonElement>(null)
+  return (
+    <div className="entry" data-id={take.id}>
+      <TakeRow row={row} {...props} />
+      {held && (
+        <HeldRow row={row} label="In the stone" close={close} tapCloses takesFocus={opens}>
+          {children}
+        </HeldRow>
+      )}
+    </div>
+  )
+}
+
+/** In a narrow window it is a button beside the dock, and grows over that, up to the stone, when it is used. */
 function Search(props: { field: RefObject<HTMLInputElement | null>; typed: string; type: (text: string) => void }) {
   const { field, typed, type } = props
   return (
     <search className="search">
-      <Icon name="search" size={22} />
+      <Icon name="search" />
       <input
         ref={field}
         type="search"
@@ -237,7 +230,7 @@ function End({ onNear }: { onNear: () => void }) {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => entry!.isIntersecting && onNear(), {
-      root: end.current!.closest(".sheet"),
+      root: end.current!.closest(".list"),
       rootMargin: "800px",
     })
     observer.observe(end.current!)
@@ -246,30 +239,35 @@ function End({ onNear }: { onNear: () => void }) {
   return <div ref={end} />
 }
 
+/** Before there is anything, the stone holds how to begin. */
+export function Beginning({ children }: { children: ReactNode }) {
+  return (
+    <main className="alone">
+      <Held>
+        <Title>What you say will show up here</Title>
+        <div className="texts">{children}</div>
+        <StoneFoot />
+      </Held>
+    </main>
+  )
+}
+
 export function NoTakes() {
   return (
-    <Screen
-      title="What you say will show up here"
-      stone={
-        <>
-          <div className="texts">
-            <p>
-              <Link href="/download">Get Sooth for your computer</Link>, or tap the Sooth bubble on your phone and talk.
-            </p>
-            <p>From a terminal, with the sooth command installed:</p>
-            <ol className="steps">
-              <li>
-                Connect it with <b>sooth login --server {location.origin}</b>
-              </li>
-              <li>Record yourself talking, on your phone or computer</li>
-              <li>
-                Give it the recording with <b>sooth transcribe memo.m4a</b>
-              </li>
-            </ol>
-          </div>
-          <StoneFoot />
-        </>
-      }
-    />
+    <Beginning>
+      <p>
+        <Link href="/download">Get Sooth for your computer</Link>, or tap the Sooth bubble on your phone and talk.
+      </p>
+      <p>From a terminal, with the sooth command installed:</p>
+      <ol className="steps">
+        <li>
+          Connect it with <b>sooth login --server {location.origin}</b>
+        </li>
+        <li>Record yourself talking, on your phone or computer</li>
+        <li>
+          Give it the recording with <b>sooth transcribe memo.m4a</b>
+        </li>
+      </ol>
+    </Beginning>
   )
 }

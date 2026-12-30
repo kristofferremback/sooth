@@ -1,11 +1,11 @@
 import type { IconName } from "@sooth/client/icons"
 import { useEffect, useState, type ReactNode } from "react"
 import { Icon } from "./icon"
-import { Mark } from "./mark"
+import { Perch, WithStone } from "./one-stone"
 import { Link } from "./router"
 import { NoticeContext, type Notice } from "./ui"
 
-/** In the navigation. */
+/** In the navigation. The last one is also where the pages are that aren't in it. */
 export const PAGES = [
   ["/", "History", "history"],
   ["/words", "Words", "words"],
@@ -15,43 +15,64 @@ export const PAGES = [
 /** The history, with the cursor in its search field. */
 export const SEARCH = "/#search"
 
-/** What is around every page: the navigation, for someone who is signed in, and what the app has to say. */
-export function Frame({ pathname, hasNav, children }: { pathname: string; hasNav: boolean; children: ReactNode }) {
+/**
+ * What is around every page: the navigation, for someone who is signed in, and what the app has to say. As long as
+ * nobody knows whether they are, `hasNav` is null.
+ */
+export function Frame({
+  pathname,
+  hasNav,
+  children,
+}: {
+  pathname: string
+  hasNav: boolean | null
+  children: ReactNode
+}) {
   const [notice, setNotice] = useState<Notice | null>(null)
   useEffect(() => setNotice(null), [pathname])
+  const here = PAGES.find(([path]) => path === pathname) ?? PAGES.at(-1)!
   return (
     <NoticeContext value={setNotice}>
-      <div className={hasNav ? "app has-nav" : "app"}>
-        {hasNav ? (
+      <WithStone className={hasNav ? "app has-nav" : "app"} at={pathname}>
+        {hasNav && (
           <nav>
+            <svg className="dock" aria-hidden="true">
+              <path />
+            </svg>
             <span className="brand" aria-hidden="true">
-              <Mark size={28} />
               Sooth
             </span>
             {PAGES.map(([path, name, icon]) => (
-              <Link key={path} href={path} title={name} aria-current={path === pathname ? "page" : undefined}>
+              <Link
+                key={path}
+                className={path === here[0] ? "tab here" : "tab"}
+                href={path}
+                aria-current={path === pathname ? "page" : undefined}
+              >
                 <Icon name={icon} />
-                <span className="unseen">{name}</span>
+                <span>{name}</span>
               </Link>
             ))}
             {pathname !== "/" && (
-              <Link className="find" href={SEARCH} title="Search">
-                <Icon name="search" size={22} />
+              <Link className="find" href={SEARCH}>
+                <Icon name="search" />
                 <span className="unseen">Search</span>
               </Link>
             )}
+            <Perch />
           </nav>
-        ) : (
+        )}
+        {hasNav === false && (
           <header>
-            <Link className="brand" href="/" aria-label="Sooth">
-              <Mark size={28} />
-              <span>Sooth</span>
+            <Link className="brand" href="/">
+              Sooth
             </Link>
+            <Perch />
           </header>
         )}
         <div className="page">{children}</div>
         <NoticeBar notice={notice} close={() => setNotice(null)} />
-      </div>
+      </WithStone>
     </NoticeContext>
   )
 }

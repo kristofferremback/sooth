@@ -1,14 +1,15 @@
 * {
   box-sizing: border-box;
   margin: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
+  background: var(--ground);
 }
 
 body {
-  background: var(--ground);
   color: var(--ink);
   font:
     300 var(--text-ui) / 22px Commissioner,
@@ -38,6 +39,7 @@ button:disabled {
 
 a {
   color: inherit;
+  text-underline-offset: 3px;
 }
 
 ul,
@@ -47,8 +49,8 @@ ol {
 }
 
 :focus-visible {
-  outline: 1.5px solid var(--ink);
-  outline-offset: 3px;
+  outline: 2px solid var(--light);
+  outline-offset: 2px;
 }
 
 h1:focus,
@@ -59,15 +61,14 @@ h1:focus,
 /* The window: the navigation at the edge, and the page in the rest. */
 
 .app {
+  position: relative;
+  isolation: isolate;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
-  padding: 0 max(var(--gap), env(safe-area-inset-right)) calc(var(--gap) + env(safe-area-inset-bottom))
-    max(var(--gap), env(safe-area-inset-left));
 }
 
-.app:has(> .page > .split) {
+.app:has(.split) {
   height: 100dvh;
 }
 
@@ -77,121 +78,154 @@ h1:focus,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
 }
 
 main {
   flex: 1;
-  min-height: 0;
-}
-
-.sheet {
   min-width: 0;
-  padding: 28px 20px 40px;
-  border-radius: 26px;
-  background: var(--sheet);
-  scrollbar-width: thin;
-  scrollbar-color: var(--edge) transparent;
-}
-
-.split {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-}
-
-/* It ends at the stone, and is scrolled up from there. */
-.split > .sheet {
-  /* What is unseen in it would make the page itself scroll. */
-  position: relative;
-  flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column-reverse;
-  overflow-y: auto;
-  padding: 8px 0;
 }
 
-.lines-up {
+header {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px 0;
+}
+
+.brand {
   display: flex;
-  flex-direction: column-reverse;
-}
-
-.from-top > .sheet,
-.from-top .lines-up {
-  flex-direction: column;
-}
-
-/* The app is the stone, opened. */
-.held {
-  flex: none;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  max-height: 50dvh;
-  margin-top: auto;
-  padding: 18px 20px 6px;
-  border-radius: 40px 40px 34px 34px / 46px 46px 32px 32px;
-  background: var(--stone);
-  color: var(--ink);
-  overflow: clip;
-}
-
-.held > .primary {
-  align-self: start;
-  margin: 10px 0 6px;
-}
-
-.held:first-child {
-  max-height: 100%;
-}
-
-.texts {
-  min-height: 0;
-  overflow-y: auto;
-  /* Or a phone's browser reloads the page at the end. */
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--edge) transparent;
-}
-
-/* In the list all of it is there, and the list scrolls. */
-.entry .texts {
-  overflow: visible;
-}
-
-.texts > * + p,
-.texts > * + ol {
-  margin-top: 8px;
-}
-
-.texts > .written {
-  font-size: var(--text-held);
-  line-height: 1.27;
-}
-
-.texts.long > .written {
+  align-items: center;
+  min-height: var(--target);
   font-size: var(--text-reading);
-  line-height: 1.32;
+  text-decoration: none;
+}
+
+/* The one stone. The first drawing is all of it but the mouth, and what it holds goes between the two. */
+
+.drawing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.app > .drawing:first-child {
+  z-index: -1;
+}
+
+.app > .drawing {
+  z-index: 3;
+}
+
+.over {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.stone {
+  fill: var(--stone);
+}
+
+.mouth {
+  fill: none;
+  stroke: var(--on-stone);
+  stroke-linecap: round;
+}
+
+.perch {
+  position: relative;
+  display: block;
+}
+
+header .perch {
+  width: 38px;
+  height: 40px;
+}
+
+.holder {
+  position: relative;
+  isolation: isolate;
+}
+
+.holder > .drawing:first-child {
+  z-index: -1;
+}
+
+/* As large as the stone. */
+.held {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 36px 32px 12px;
+  color: var(--ink);
+}
+
+.mouth-place {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  translate: -50% 0;
+  width: 54px;
+  height: 16px;
+}
+
+/* For a finger it is larger than what is drawn there. */
+button.mouth-place::after {
+  content: "";
+  position: absolute;
+  inset: -16px -12px;
+}
+
+.close-unseen:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.close-unseen {
+  align-self: center;
 }
 
 .foot {
   position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 48px;
+  min-height: 62px;
+  margin-top: auto;
+  padding-top: 14px;
 }
 
-/* Only the mouth: the stone it belongs to is the one around it. */
-.mouth-place {
-  --stone: transparent;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  translate: -50% -68%;
-  pointer-events: none;
+.foot > .only-icon:first-child {
+  margin-left: -4px;
+}
+
+.foot > .only-icon:last-child,
+.foot > .tools {
+  margin-right: -6px;
+}
+
+.foot > .tools {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin-left: auto;
+}
+
+.foot .only-icon {
+  color: var(--ink);
 }
 
 .when {
@@ -207,281 +241,300 @@ main {
   margin-left: 4px;
 }
 
-.foot .tools {
-  flex-wrap: nowrap;
-  gap: 0;
-  margin: 0 -10px 0 auto;
+/* Where the mouth has no room beside the tools, it is above them. */
+@container (max-width: 300px) {
+  .foot:has(> .tools) {
+    padding-top: 42px;
+
+    > .when {
+      max-width: none;
+    }
+
+    > .mouth-place {
+      top: 14px;
+    }
+  }
 }
 
-.foot .only-icon {
-  width: 42px;
-  color: var(--ink);
+.held .texts {
+  min-height: 0;
+}
+
+.held > .end {
+  flex: none;
+  margin-top: auto;
+}
+
+.held .texts > * + p,
+.held .texts > * + ol,
+.held .texts > * + .primary,
+.held .texts > * + .tool {
+  margin-top: 10px;
+}
+
+.held .texts > .said + .written {
+  margin-top: 14px;
+}
+
+.held .texts > .written {
+  font-size: var(--text-held);
+  line-height: 1.27;
+}
+
+.held .texts.long > .written {
+  font-size: var(--text-reading);
+  line-height: 1.37;
 }
 
 .choice {
   display: grid;
-  gap: 10px;
-  margin-top: 12px;
-  padding-bottom: 10px;
+  gap: 8px;
+  margin-top: 14px;
 }
 
-.choice > div:last-child {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-}
-
-.unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  user-select: none;
-}
-
-header {
-  display: flex;
-  flex: none;
-  padding: 4px 14px 0;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--target);
-  text-decoration: none;
-  font-size: var(--text-reading);
-  font-variation-settings: var(--axes-written);
-}
-
-.has-nav {
-  padding-bottom: calc(80px + env(safe-area-inset-bottom));
-}
-
-nav {
-  position: fixed;
-  z-index: 1;
-  inset: auto calc(74px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
-    calc(12px + env(safe-area-inset-left));
-  height: 54px;
+.choice > .tools {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 4px;
-  border-radius: 27px;
-  background: var(--chosen);
+  grid-template-columns: 1fr 1fr;
 }
 
-nav a {
-  display: grid;
-  place-items: center;
-  border-radius: 23px;
-  color: #aeb8ca;
+.choice button {
+  padding-inline: 8px;
 }
 
-nav a:hover {
-  color: var(--ink);
+/* A page of rows. */
+
+.split {
+  position: relative;
 }
 
-nav [aria-current] {
-  background: var(--here);
-  color: var(--on-stone);
-}
-
-/* The same button on a page that has nothing to search. */
-nav .find {
-  position: absolute;
-  right: -62px;
-  width: 54px;
-  height: 54px;
-  border-radius: 27px;
-  background: var(--chosen);
-}
-
-.search {
-  position: fixed;
-  z-index: 2;
-  inset: auto calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) auto;
-  width: 54px;
-  height: 54px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-left: 16px;
-  border-radius: 27px;
-  background: var(--chosen);
-  color: #aeb8ca;
-  overflow: hidden;
-}
-
-.search > .icon {
-  pointer-events: none;
-}
-
-.search input {
+.list {
   position: absolute;
   inset: 0;
-  width: 100%;
-  border: 0;
-  padding: 0 48px 0 50px;
-  background: none;
-  color: transparent;
-  outline: 0;
-  cursor: pointer;
+  isolation: isolate;
+  overflow-y: auto;
+  /* Or a phone's browser reloads the page at its start. */
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 10px 6px 110px;
+  scroll-padding: 12px 0 110px;
 }
 
-.search input:placeholder-shown:not(:focus)::placeholder {
-  color: transparent;
+.list > .drawing:first-child {
+  z-index: 2;
 }
 
-.search:focus-within,
-.search:has(input:not(:placeholder-shown)) {
-  width: auto;
-  left: calc(12px + env(safe-area-inset-left));
+.list .held {
+  z-index: 3;
 }
 
-.search input:focus,
-.search input:not(:placeholder-shown) {
-  color: var(--ink);
-  cursor: text;
+.list > .drawing:last-child {
+  z-index: 4;
 }
 
-.search:has(:focus-visible) {
-  outline: 1.5px solid var(--quiet);
+.from-end .lines {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
 }
 
-.search .only-icon {
-  position: relative;
-  margin-left: auto;
+.from-end .lines > * {
+  flex: none;
 }
 
-::-webkit-search-cancel-button {
+.column {
+  display: contents;
+}
+
+.column > .perch,
+nav > .perch {
   display: none;
 }
 
-main > p,
-main form,
-main .inset > p {
-  max-width: 34em;
+.entry {
+  position: relative;
 }
 
-.split .inset {
-  padding-inline: 14px;
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 22px;
+  text-align: left;
+  text-decoration: none;
 }
 
-h1,
-h2 {
-  font-weight: 280;
-  font-variation-settings: var(--axes-written);
+label.row {
+  cursor: pointer;
 }
 
-h1 {
-  font-size: var(--text-title);
-  line-height: 1.27;
-  margin-bottom: 10px;
-  max-width: 24em;
-  text-wrap: balance;
+.row:focus-visible,
+.row:has(:focus-visible) {
+  outline-offset: -2px;
 }
 
-.split .sheet h1 {
-  padding-inline: 14px;
+.row > * {
+  transition: opacity 0.16s;
 }
 
-.lines-up:has(> h1:not(.unseen)) {
-  flex-direction: column;
-  padding-block: 20px 8px;
+.row > .icon {
+  color: var(--voice);
 }
 
-h2 {
-  font-size: var(--text-reading);
-  line-height: 1.32;
-  margin-bottom: 8px;
+.row > .name {
+  flex: 1;
+  min-width: 0;
 }
 
-.quiet {
+.row > .value {
+  flex: 0 1 auto;
+  max-width: 55%;
+  overflow: hidden;
   color: var(--quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.small {
+.row > .only-icon {
+  margin: -8px -12px -8px 0;
+}
+
+.about {
+  display: block;
   color: var(--quiet);
   font-size: var(--text-small);
   font-weight: 350;
   line-height: 18px;
-}
-
-/* The two voices */
-
-.said {
-  color: var(--voice);
-  font-weight: 260;
-  font-variation-settings: var(--axes-said);
-}
-
-.written {
-  font-weight: 290;
-  font-variation-settings: var(--axes-written);
-}
-
-.text {
-  white-space: pre-wrap;
   text-wrap: pretty;
 }
 
-.text.said {
-  font-size: var(--text-said);
-  line-height: 1.33;
+.group + .group,
+section + .words,
+.hint + .words {
+  margin-top: 18px;
 }
 
-.text del {
-  color: var(--struck);
-  text-decoration: line-through 1px;
-  /* Leaves the space at the end of a line out of the line-through. */
-  white-space: normal;
+.hint {
+  padding: 10px 14px;
 }
 
-/* The mark */
+/* What the stone holds of a row is where that is. */
+.held.of-row {
+  position: absolute;
+  inset: 0 0 auto;
+}
 
-.mark {
-  flex: none;
+.row-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: var(--target);
+  margin: -26px 0 6px;
+}
+
+.held .row {
+  min-height: 44px;
+  padding: 6px 4px;
+}
+
+/* Fields and buttons */
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field label {
+  padding-left: 18px;
+  color: var(--quiet);
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.field input,
+.field textarea {
   display: block;
+  width: 100%;
+  min-height: var(--target);
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 20px 23px 18px 21px / 25px 24px 15px 16px;
+  background: var(--field);
+  /* Any smaller, and an iPhone zooms in on it. */
+  font-size: 16px;
 }
 
-.stone {
-  fill: var(--stone);
+.field input:focus-visible,
+.field textarea:focus-visible {
+  outline-offset: 0;
 }
 
-.mouth {
-  fill: none;
-  stroke: var(--on-stone);
-  stroke-width: 8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.icon {
-  flex: none;
+textarea {
   display: block;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  resize: none;
+  field-sizing: content;
 }
 
-/* Most loading is over before anyone needs to be told about it. */
-.loading {
-  animation: appear 0s 0.4s both;
+.field textarea {
+  max-height: 34dvh;
 }
 
-@keyframes appear {
-  from {
-    visibility: hidden;
-  }
+::placeholder {
+  color: var(--quiet);
+  opacity: 1;
 }
 
-/* Controls */
+.problem {
+  color: var(--danger);
+}
+
+.problem:empty {
+  display: none;
+}
+
+.field > .problem {
+  padding-left: 18px;
+}
+
+.key {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.field .short {
+  width: 11em;
+}
+
+/* The button is on the field's row, whatever the label and the problem take. */
+.add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 6px;
+}
+
+.add .field {
+  display: contents;
+}
+
+.add label,
+.add .problem {
+  grid-column: 1 / -1;
+}
+
+.add > button {
+  grid-area: 2 / 2;
+  align-self: start;
+}
+
+.secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
 
 .primary,
 .tool {
@@ -489,42 +542,33 @@ h2 {
   align-items: center;
   justify-content: center;
   min-height: var(--target);
-  border-radius: 99px;
+  padding: 0 24px 1px;
+  border-radius: 24px 27px 23px 25px / 29px 28px 17px 18px;
+  background: var(--pebble);
   font-weight: 360;
   text-decoration: none;
 }
 
 .primary {
-  background: var(--primary);
-  color: var(--on-primary);
-  padding: 0 22px;
+  background: var(--light);
+  color: var(--on-light);
 }
 
 .primary:disabled {
   opacity: 0.75;
 }
 
-.tool {
-  padding: 0 var(--tool-inset);
-}
-
 .only-icon {
   flex: none;
   width: var(--target);
   padding: 0;
+  border-radius: 50% / 58% 58% 42% 42%;
+  background: none;
   color: var(--quiet);
-}
-
-.only-icon:hover {
-  color: var(--ink);
 }
 
 .done {
   color: var(--voice) !important;
-}
-
-.tool:not(.only-icon, .asks):hover {
-  background: var(--raised);
 }
 
 .asks,
@@ -537,160 +581,128 @@ h2 {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
-  color: var(--ink);
 }
 
 .tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
+  gap: 6px;
+}
+
+/* One of a few. The stone's mouth is at it, and it lies deeper. */
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 18px;
+  border-radius: 24px 26px 22px 25px / 30px 29px 18px 19px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.option:has(:checked) {
+  background: var(--field);
+  color: var(--ink);
+}
+
+.option:has(:focus-visible) {
+  outline: 2px solid var(--light);
+}
+
+.option > .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.option > .mouth-place {
+  position: static;
+  flex: none;
+  translate: none;
+  width: 24px;
+  height: 7px;
 }
 
 .switch {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  padding: 3px;
-  border-radius: 24px;
-  background: var(--raised);
 }
 
-.switch label {
-  display: grid;
-  place-items: center;
-  min-height: 40px;
-  border-radius: 21px;
-  font-weight: 350;
-  cursor: pointer;
+.chooses {
+  padding: 36px 20px 30px;
 }
 
-.switch label:has(:checked) {
-  background: var(--primary);
-  color: var(--on-primary);
+.example {
+  padding: 16px 18px 0;
 }
 
-.switch label:has(:focus-visible) {
-  outline: 1.5px solid var(--ink);
-  outline-offset: 3px;
+.example .written {
+  margin-top: 5px;
+  font-size: 17px;
+  line-height: 23px;
 }
 
-.field {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
+.toggle {
+  flex: none;
+  position: relative;
+  width: 56px;
+  height: 32px;
+  border-radius: 17px 18px 16px 17px / 20px 19px 13px 13px;
+  background: #0c1220;
 }
 
-.field label {
-  color: var(--quiet);
-  font-size: var(--text-small);
+.toggle::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 23px;
+  height: 24px;
+  border-radius: 50% / 60% 60% 40% 40%;
+  background: var(--off);
+  transition:
+    translate 0.28s cubic-bezier(0.3, 1.35, 0.5, 1),
+    background 0.2s;
 }
 
-.field input,
-.field textarea {
-  min-height: 48px;
-  width: 100%;
-  padding: 10px 0;
-  border: 0;
-  border-bottom: 1px solid var(--quiet);
-  border-radius: 0;
-  background: none;
+:checked ~ .toggle::before {
+  translate: 25px 0;
+  background: var(--light);
 }
 
-/* Its line is what lights up. */
-.field input:focus-visible {
-  outline: 0;
-  border-color: var(--ink);
-  box-shadow: 0 1px 0 var(--ink);
-}
-
-textarea {
+.icon {
+  flex: none;
   display: block;
-  resize: none;
-  field-sizing: content;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.field textarea {
-  padding: 12px 16px;
-  border: 1px solid var(--quiet);
-  border-radius: 16px;
-}
-
-.field textarea:focus-visible {
-  outline-offset: -1px;
-}
-
-::placeholder {
-  color: var(--quiet);
-  opacity: 1;
-}
-
-.problem {
-  color: var(--danger);
-}
-
-.field .problem:empty {
-  display: none;
-}
-
-.key {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-}
-
-.field .short {
-  width: 11em;
-}
-
-.secret {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-/* The button is on the field's row, whatever the label and the problem take. */
-.add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 8px;
-}
-
-.add .field {
-  display: contents;
-}
-
-.add label,
-.add .problem {
-  grid-column: 1 / -1;
-}
-
-.add .primary {
-  grid-area: 2 / 2;
-  align-self: start;
-  min-height: 48px;
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  user-select: none;
 }
 
 .notice {
   position: fixed;
-  z-index: 3;
-  inset: auto 12px calc(14px + env(safe-area-inset-bottom));
+  z-index: 13;
+  inset: calc(10px + env(safe-area-inset-top)) 12px auto;
   display: flex;
   justify-content: center;
   pointer-events: none;
-}
-
-.has-nav > .notice {
-  bottom: calc(80px + env(safe-area-inset-bottom));
-}
-
-/* It doesn't cover what someone may want to press next. */
-.sheet + .held {
-  anchor-name: --stone;
-}
-
-.has-nav:has(.sheet + .held) > .notice {
-  bottom: calc(anchor(--stone top) + 8px);
 }
 
 .notice p:not(.unseen) {
@@ -699,10 +711,10 @@ textarea {
   gap: 20px;
   min-height: 48px;
   max-width: 34em;
-  padding: 4px 22px;
-  border: 1px solid var(--edge);
-  border-radius: 24px;
-  background: var(--raised);
+  padding: 6px 22px 7px;
+  border-radius: 24px 27px 23px 25px / 29px 28px 20px 21px;
+  background: var(--pebble);
+  box-shadow: 0 0 0 3px var(--ground);
   pointer-events: auto;
 }
 
@@ -718,78 +730,110 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 8px 16px;
 }
 
-.failure .tool {
-  margin-left: calc(-1 * var(--tool-inset));
+.list .failure {
+  padding: 10px 14px;
+}
+
+/* What is read */
+
+h1,
+h2 {
+  font-weight: 280;
+  font-variation-settings: var(--axes-written);
+}
+
+h1 {
+  margin-bottom: 12px;
+  font-size: var(--text-title);
+  line-height: 1.27;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: var(--text-reading);
+  line-height: 1.32;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+.small {
+  color: var(--quiet);
+  font-size: var(--text-small);
+  font-weight: 350;
+  line-height: 18px;
+}
+
+.said {
+  color: var(--voice);
+  font-weight: 260;
+  font-variation-settings: var(--axes-said);
+}
+
+.written {
+  font-weight: 280;
+  font-variation-settings: var(--axes-written);
+}
+
+.text {
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+
+.text.said {
+  font-size: var(--text-said);
+  line-height: 1.36;
+}
+
+del {
+  text-decoration: line-through 1px;
+}
+
+.text del {
+  color: var(--struck);
+  /* Leaves the space at the end of a line out of the line-through. */
+  white-space: normal;
+}
+
+mark {
+  background: var(--edge);
+  color: inherit;
 }
 
 /* History */
 
-.take {
-  display: flex;
-  gap: 10px;
-  width: calc(100% - 12px);
-  min-height: var(--target);
-  margin: 0 6px;
-  padding: 8px;
-  border-radius: 18px;
-  text-align: left;
-}
-
-/* A finger leaves it behind on what it pressed. */
-@media (hover: hover) {
-  .take:hover {
-    background: var(--raised);
-  }
-}
-
-.take[aria-pressed="true"] {
-  background: var(--chosen);
-}
-
-/* The stone in the list. */
-.entry.held {
-  max-height: none;
-  margin: 4px 0;
-  padding: 4px 14px;
-  border-radius: 34px 34px 28px 28px / 40px 40px 28px 28px;
-}
-
-.entry.held > .take {
-  align-items: center;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  background: none;
-}
-
-.take > .icon {
-  margin: 0 auto;
-  color: var(--quiet);
-}
-
-.take > time,
-.take > .length,
 .day {
+  padding: 12px 14px 4px;
+  font-variation-settings: var(--axes-ui);
+}
+
+.day,
+.take > time,
+.take > .length {
   color: var(--quiet);
   font-size: var(--text-small);
   font-weight: 350;
   font-variant-numeric: tabular-nums;
 }
 
+.take > time {
+  flex: none;
+  width: 40px;
+}
+
+.take > .length {
+  flex: none;
+}
+
 .take > .run {
   color: var(--voice);
 }
 
-.take > time {
-  flex: none;
-  width: 42px;
-  white-space: nowrap;
-}
-
-.lines {
+.take > .lines {
   flex: 1;
   min-width: 0;
   display: -webkit-box;
@@ -798,14 +842,32 @@ textarea {
   overflow: hidden;
 }
 
-.day {
-  margin: 10px 0 0;
-  font-variation-settings: var(--axes-ui);
+.search {
+  color: var(--quiet);
+  background: var(--pebble);
 }
 
-mark {
-  background: var(--edge);
-  color: inherit;
+.search input {
+  outline: 0;
+  border: 0;
+  background: none;
+}
+
+.search:has(:focus-visible) {
+  outline: 2px solid var(--light);
+}
+
+.search .only-icon {
+  position: relative;
+  margin-left: auto;
+}
+
+::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search + .list > .lines > .small {
+  padding: 6px 14px 0;
 }
 
 /* Words */
@@ -813,64 +875,11 @@ mark {
 .words {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 4px;
 }
 
-.snippets {
-  margin-top: 4px;
-}
-
-.snippet {
-  display: grid;
-  width: calc(100% - 12px);
-  min-height: 48px;
-  align-content: center;
-  margin: 0 6px;
-  padding: 5px 9px;
-  border-radius: 18px;
-  text-align: left;
-}
-
-@media (hover: hover) {
-  .snippet:hover {
-    background: var(--raised);
-  }
-}
-
-.snippet > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.snippet > .quiet {
-  font-size: var(--text-small);
-  line-height: 18px;
-}
-
-.snippet[aria-pressed="true"] {
-  background: var(--chosen);
-}
-
-.snippet-form {
-  display: grid;
-  gap: 10px;
-  max-width: none !important;
-}
-
-.snippet-form .field textarea {
-  max-height: 30dvh;
-  padding: 10px 0;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-
-.snippet-form .bar {
-  margin-top: -4px;
-}
-
-.words li {
+.words > li {
   max-width: 100%;
 }
 
@@ -878,21 +887,20 @@ mark {
   display: flex;
   align-items: center;
   max-width: 100%;
-  min-height: 42px;
-  padding-left: 15px;
-  border-radius: 21px;
+  min-height: 44px;
+  padding: 0 0 1px 17px;
   user-select: none;
   -webkit-touch-callout: none;
   touch-action: manipulation;
 }
 
 .word:not(.asks, [aria-checked="true"]) {
-  background: var(--raised);
+  background: var(--pebble);
 }
 
 .word[aria-checked="true"] {
-  background: #a9c2f5;
-  color: #0c1a35;
+  background: var(--light);
+  color: var(--on-light);
 }
 
 /* As wide in every state, so that no word moves. */
@@ -900,18 +908,14 @@ mark {
 .word > .end {
   flex: none;
   width: 40px;
-  height: 42px;
+  height: 43px;
   display: grid;
   place-items: center;
-  border-radius: 21px;
+  border-radius: 50% / 58% 58% 42% 42%;
 }
 
 .word:not(.asks) > button {
   color: var(--quiet);
-}
-
-.word > button:hover {
-  color: var(--ink);
 }
 
 .word.asks > button {
@@ -925,199 +929,77 @@ mark {
   border-radius: 50%;
 }
 
-.bar {
+.words > .last {
+  flex: 1 1 215px;
+}
+
+.add-word > form {
   display: flex;
   align-items: center;
-  max-width: none !important;
-  min-height: 48px;
-  margin: -8px -10px 2px 0;
+  min-height: 44px;
+  padding-left: 17px;
+  border-radius: 22px 26px 20px 24px / 26px 25px 15px 16px;
+  background: var(--field);
 }
 
-.bar > p {
-  flex: 1;
-  font-size: var(--text-reading);
+.last .add-word > form {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-.bar > .only-icon:not(.asks) {
-  color: var(--ink);
+.add-word > form:has(textarea:focus-visible) {
+  outline: 2px solid var(--light);
 }
 
-.bar > .only-icon:first-child {
-  margin: 0 4px 0 -12px;
-}
-
-.bar textarea {
+.add-word textarea {
   flex: 1;
   min-width: 0;
-  min-height: 48px;
   max-height: 30dvh;
-  padding: 11px 0;
+  padding: 0;
   border: 0;
-  background: none;
   outline: 0;
-  font-size: var(--text-reading);
-  line-height: 26px;
+  background: none;
 }
 
-.held > .problem:not(:empty) {
-  margin-bottom: 8px;
+.add-word > .problem {
+  padding: 6px 17px;
+}
+
+.snippet-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 14px;
+}
+
+.picked > .held {
+  padding: 14px 26px 4px;
+  text-align: center;
+}
+
+.picked .foot {
+  min-height: 52px;
+  padding-top: 0;
+}
+
+.picked .mouth-place {
+  top: 16px;
 }
 
 /* Settings */
 
-.group {
-  padding-block: 4px;
-}
-
-/* The ground shows between them. */
-.group + .group,
-.column + .column > .group:first-child {
-  border-top: var(--gap) solid var(--ground);
-}
-
-.group:not(:has(.row, .primary, .failure, .loading)) {
-  display: none;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 48px;
-  padding: 4px 14px;
-  text-align: left;
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  button.row:hover,
-  a.row:hover,
-  label.row:hover,
-  summary.row:hover {
-    background: var(--raised);
-  }
-}
-
-.group :focus-visible {
-  outline-offset: -2px;
-}
-
-label.row {
-  cursor: pointer;
-}
-
-.row > .icon {
-  width: 20px;
-  height: 20px;
-  color: var(--voice);
-}
-
-.row > .only-icon {
-  margin-right: -12px;
-}
-
-.row > .only-icon .icon {
-  width: 18px;
-  height: 18px;
-}
-
-.row > .name,
-.option > .name {
-  flex: 1;
-  min-width: 0;
-}
-
-.about {
-  display: block;
-  color: var(--quiet);
-  font-size: var(--text-small);
-  font-weight: 350;
-  line-height: 18px;
-  text-wrap: pretty;
-}
-
-.value {
-  max-width: 50%;
-  overflow: hidden;
-  color: var(--quiet);
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-summary::-webkit-details-marker {
-  display: none;
-}
-
-[open] > summary > .value {
-  visibility: hidden;
-}
-
-.under {
-  padding: 2px 14px 12px 48px;
-}
-
-.group > .problem:not(:empty),
-.group > .failure,
-.group > .loading {
-  padding: 4px 14px;
-}
-
-.option {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 48px;
-  padding: 6px 0;
-  color: var(--quiet);
-  cursor: pointer;
-}
-
-.option:hover,
-.option:has(:checked) {
-  color: var(--ink);
-}
-
-.option:has(:focus-visible),
-label.row:has(:focus-visible) {
-  outline: 1.5px solid var(--ink);
-  outline-offset: 3px;
-}
-
-.option .icon {
-  color: var(--voice);
-  visibility: hidden;
-}
-
-.option :checked ~ .icon {
-  visibility: visible;
-}
-
-.example {
-  display: grid;
-  gap: 4px;
-  max-width: 34em;
-  margin-top: 10px;
+.held .add,
+.held .tools:not(.foot *) {
+  margin-top: 12px;
 }
 
 .instructions {
   display: grid;
   gap: 12px;
-  justify-items: start;
 }
 
-.instructions .field {
-  width: 100%;
-}
-
-.under .add {
-  margin: 14px 0 8px;
+.instructions > .primary {
+  justify-self: start;
 }
 
 .rows li {
@@ -1125,48 +1007,37 @@ label.row:has(:focus-visible) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0 16px;
-  padding: 6px 0;
-}
-
-.rows .tools {
-  margin-left: calc(-1 * var(--tool-inset));
+  gap: 4px 16px;
+  padding: 8px 0;
 }
 
 /* Pages to read, and to fill in */
 
+.paper {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 16px 20px 28px;
+}
+
+.has-nav .paper {
+  padding-bottom: 116px;
+}
+
 .setting {
-  display: grid;
-  gap: 4px 24px;
-  max-width: 48em;
   margin-top: 24px;
 }
 
 .setting h2 {
-  margin: 0;
-  font-size: var(--text-ui);
-  font-variation-settings: var(--axes-ui);
+  margin-bottom: 4px;
 }
 
-.setting > div > * {
-  max-width: 34em;
-}
-
-.setting > div > p + .tool {
-  margin: 8px 0 0 calc(-1 * var(--tool-inset));
-}
-
-.setting > div > p + .primary {
-  margin-top: 12px;
-}
-
-.setting > div > * + p,
-.setting > div > * + .points {
-  margin-top: 12px;
+.setting > div > * + *,
+.prose > * + * {
+  margin-top: 10px;
 }
 
 .points {
-  margin: 0;
   padding-left: 1.1em;
   list-style: disc;
 }
@@ -1175,174 +1046,26 @@ label.row:has(:focus-visible) {
   margin-top: 6px;
 }
 
-.prose {
-  margin-block: 16px 12px;
-}
-
-.prose > * + * {
-  margin-top: 8px;
-}
-
-.prose + .tools {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
 .usage {
-  max-width: 34em;
   margin-top: 20px;
-}
-
-.usage h2 {
-  margin: 0;
 }
 
 .usage .cost {
   font-variant-numeric: tabular-nums;
 }
 
-.usage ~ p {
-  margin-top: 20px;
-}
-
-.usage ~ .tools {
-  margin-top: 8px;
-}
-
-.usage ~ .tools > .tool:first-child {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
-.sign-in {
-  margin: 16px 0;
-}
-
-.sign-in > .add {
-  margin: 16px 0 0;
-}
-
-.sign-in > .tool {
-  margin: 4px 0 0 calc(-1 * var(--tool-inset));
-}
-
-.welcome a:not(.primary) {
-  display: inline-flex;
-  margin-right: 20px;
-}
-
-a.primary.inset {
-  margin-top: 16px;
-}
-
-main > .inset > .mark {
-  margin-bottom: 20px;
-}
-
-p.key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
-  margin: 16px 0 12px;
-  font-size: var(--text-reading);
-}
-
-p.name {
-  margin-bottom: 12px;
-}
-
-p.warning {
-  margin-bottom: 20px;
-}
-
-p.key + .tools {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
-.tools + .primary {
-  margin-top: 20px;
-}
-
-.inset > .primary + .tool {
-  display: block;
-  margin: 8px 0 0 calc(-1 * var(--tool-inset));
-}
-
-.inset > p + .primary,
-.inset > p + .tools {
-  margin-top: 20px;
-}
-
-.inset > form > .tool,
-.inset > .apart > .tool {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
-.inset > .problem + .tool {
-  margin: 12px 0 0 calc(-1 * var(--tool-inset));
-}
-
-.link {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px 28px;
-  max-width: 34em;
-  margin-top: 24px;
-}
-
-.link > div {
-  flex: 1 1 240px;
-}
-
-.link .key {
-  margin: 12px 0;
-}
-
-.link .tool {
-  margin-left: calc(-1 * var(--tool-inset));
-}
-
-.qr {
-  flex: none;
-  width: 200px;
-  height: 200px;
-  border-radius: 12px;
-  /* Many cameras only find a dark code on a light ground. */
-  background: var(--ink);
-  fill: var(--ground);
-}
-
-main .inset > .key {
-  max-width: 24em;
-}
-
-form.inset > p,
-.inset > form {
-  margin-bottom: 24px;
-}
-
-.inset > form {
-  margin-top: 20px;
-}
-
-form:not(.add) > .primary,
-form > .tools {
-  margin-top: 16px;
-}
-
-.apart {
-  margin-top: 28px;
-}
-
 .steps {
   counter-reset: step;
-  margin-top: 20px;
 }
 
 .steps li {
   counter-increment: step;
-  display: block;
-  padding-left: 28px;
   position: relative;
-  margin-bottom: 12px;
+  padding-left: 28px;
+}
+
+.steps li + li {
+  margin-top: 8px;
 }
 
 .steps li::before {
@@ -1356,358 +1079,774 @@ form > .tools {
   font-weight: 400;
 }
 
-/* Phones have one column, so there it isn't one of its own. */
-.column {
-  display: contents;
+/* One under the other. */
+.paper > * + p,
+.paper > * + form,
+.inset:not(.tools) > * + * {
+  margin-top: 12px;
 }
 
-nav .brand,
-.only-wide {
-  display: none;
+.paper > * + .sign-in,
+.paper > * + .tools,
+.paper > * + .primary,
+.paper > * + .prose,
+.inset > * + form,
+.inset > * + .tools,
+.inset > * + .primary,
+.inset > * + .link {
+  margin-top: 20px;
 }
 
-@media (min-width: 760px) {
-  .app {
-    /* Further apart than this, things no longer belong together. */
-    max-width: 1640px;
-    margin: auto;
-    padding-top: var(--gap);
+.inset > .primary:has(+ .tool),
+.inset > .tool {
+  margin-right: 6px;
+}
+
+form:not(.add) > .field + .primary,
+form:not(.add) > .field + .tool,
+form > .tools {
+  margin-top: 14px;
+}
+
+.sign-in .add {
+  max-width: 420px;
+}
+
+p.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  max-width: 24em;
+  font-size: var(--text-reading);
+}
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+}
+
+.link > div {
+  flex: 1 1 240px;
+}
+
+.link .key {
+  margin: 12px 0;
+}
+
+.qr {
+  flex: none;
+  width: 200px;
+  height: 200px;
+  border-radius: 24px 27px 23px 25px / 29px 28px 17px 18px;
+  /* Many cameras only find a dark code on a light ground. */
+  background: var(--ink);
+  fill: var(--ground);
+}
+
+/* Nothing but the stone. */
+
+.alone {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: 16px 14px;
+}
+
+.has-nav .alone {
+  padding-bottom: 110px;
+}
+
+.alone > .perch {
+  width: 122px;
+  height: 130px;
+}
+
+.alone > .holder {
+  width: min(100%, 640px);
+}
+
+.alone .held {
+  min-height: 300px;
+}
+
+.alone h1 {
+  font-size: var(--text-held);
+}
+
+/* The front page */
+
+.hero {
+  display: grid;
+  align-items: center;
+  align-content: center;
+  gap: 36px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px 20px 70px;
+  overflow-x: clip;
+}
+
+.hero h1 {
+  margin-bottom: 14px;
+  font-size: 34px;
+  font-weight: 260;
+  line-height: 1.12;
+}
+
+.hero .sign-in {
+  margin: 20px 0 10px;
+}
+
+.links {
+  display: flex;
+  gap: 20px;
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.example-stone {
+  position: relative;
+  width: min(86%, 560px);
+  aspect-ratio: 1 / 1.02;
+  margin: auto;
+}
+
+.example-stone > .holder,
+.example-stone .held {
+  height: 100%;
+}
+
+.example-stone .held {
+  display: block;
+  padding: 25% 13% 0 15%;
+}
+
+.example-stone .written {
+  font-size: clamp(18px, 5.4vw, 20px);
+  line-height: 1.26;
+}
+
+.example-stone .mouth-place {
+  top: 78%;
+  width: 33%;
+  height: 10%;
+}
+
+.shed {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  top: 98.6%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+}
+
+.shed > del {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  padding: 0 11px 1px;
+  background: var(--pebble);
+  color: var(--quiet);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* They lie as they fell. */
+.shed > :nth-child(1) {
+  margin-top: -30px;
+}
+
+.shed > :nth-child(2) {
+  margin-top: -7px;
+}
+
+.shed > :nth-child(4) {
+  margin-top: -19px;
+}
+
+/* What is under the pointer. A finger would leave it behind on what it pressed. */
+@media (hover: hover) {
+  :is(button, a, label).row:hover:not(.on) {
+    border-radius: 16px 18px 15px 17px / 20px 21px 13px 12px;
+    background: var(--pebble-dim);
   }
 
-  .has-nav {
-    flex-direction: row;
-    padding-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+  .only-icon:hover:not(.asks) {
+    background: var(--pebble);
+    color: var(--ink);
   }
 
+  .word > button:hover,
+  .option:hover,
+  nav a:hover {
+    color: var(--ink);
+  }
+}
+
+/* A phone: the dock at the bottom, and the stone in the list. */
+@media (max-width: 759px) {
   nav {
-    position: sticky;
-    top: var(--gap);
-    flex: none;
-    width: 66px;
-    height: calc(100dvh - 2 * var(--gap));
-    grid-template-columns: 56px;
-    grid-auto-rows: 48px;
-    gap: 6px;
-    justify-content: center;
-    align-content: start;
-    background: none;
+    position: fixed;
+    z-index: 4;
+    isolation: isolate;
+    inset: auto 0 env(safe-area-inset-bottom);
+    height: 92px;
+    pointer-events: none;
   }
 
-  nav .find {
+  nav::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 calc(-1 * env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--ground) 38%);
+  }
+
+  nav a {
+    pointer-events: auto;
+    color: var(--quiet);
+  }
+
+  nav > .brand {
     display: none;
   }
 
-  /* A page to read or fill in is as large as what is on it. */
-  main.sheet {
-    flex: none;
+  .dock {
+    position: absolute;
+    inset: 0;
     width: 100%;
-    max-width: 760px;
-    margin: min(7vh, 64px) auto;
-    padding: 36px 44px 44px;
-  }
-
-  main.sheet > p,
-  main.sheet .usage {
-    max-width: none;
-  }
-
-  .setting {
-    grid-template-columns: 140px minmax(0, 1fr);
-  }
-
-  .has-nav > .notice {
-    bottom: 14px;
-  }
-
-  .has-nav:has(.beside > .sheet + .held) > .notice {
-    left: calc(max(0px, (100vw - 1640px) / 2) + 12px);
-    right: calc(anchor(--stone left) + 12px);
-    bottom: 14px;
-  }
-
-  .beside {
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.1fr);
-  }
-
-  .beside > .sheet,
-  .beside .lines-up {
-    flex-direction: column;
-  }
-
-  .beside > .sheet {
-    align-self: start;
-    max-height: 100%;
-  }
-
-  /* The front page: nothing to scroll, so nothing to stand on. */
-  .beside:has(.welcome) {
-    align-content: center;
-    grid-template-rows: auto;
-    gap: clamp(24px, 5vw, 88px);
-    width: min(100%, 1240px);
-    margin: auto;
-    padding: 24px clamp(12px, 3vw, 40px) 12vh;
-  }
-
-  .beside:has(.welcome) > .sheet {
-    align-self: center;
-    background: none;
+    height: 100%;
     overflow: visible;
+    fill: var(--pebble);
   }
 
-  .beside:has(.welcome) > .held {
-    align-self: center;
+  .tab {
+    position: absolute;
+    bottom: 9px;
+    left: calc(12px + (100vw - 92px) / 3 * (var(--at) + 0.5) - 32px);
+    width: 64px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border-radius: 28px;
   }
 
-  .beside:has(.welcome) h1 {
-    font-size: clamp(30px, 3.4vw, 46px);
-    line-height: 1.18;
-    margin-bottom: 18px;
+  .tab:nth-of-type(1) {
+    --at: 0;
   }
 
-  /* The stone is as large as what it holds. */
-  .beside > .held,
-  .held:only-child {
-    --text-held: clamp(24px, 2vw, 32px);
-    --text-said: clamp(16px, 1.3vw, 19px);
-    align-self: start;
-    max-height: 100%;
-    margin: 0;
-    padding: 32px clamp(28px, 3vw, 44px) 10px;
-    border-radius: 60px 60px 48px 48px / 70px 70px 44px 44px;
+  .tab:nth-of-type(2) {
+    --at: 1;
   }
 
-  .beside > .held:has(.foot, .choice) {
-    min-height: min(340px, 100%);
+  .tab:nth-of-type(3) {
+    --at: 2;
   }
 
-  .beside > .held:has(> .bar) {
-    padding: 6px 24px;
-    border-radius: 32px;
+  .tab > span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
-  .held:only-child {
-    width: min(100%, 720px);
-    margin: auto;
-    align-self: center;
+  .tab > .icon,
+  .find > .icon {
+    width: 25px;
+    height: 25px;
   }
 
-  .beside > .held > :last-child,
-  .held:only-child > :last-child {
-    margin-top: auto;
-    padding-top: 12px;
+  .tab > .icon {
+    z-index: 1;
+    transition: translate 0.3s cubic-bezier(0.3, 1.3, 0.5, 1);
   }
 
-  .beside .texts > * {
-    max-width: 38em;
+  .tab.here {
+    color: var(--on-stone);
   }
 
-  .beside .texts > * + .written {
-    margin-top: 16px;
+  /* Above the stone's mouth. */
+  .tab.here > .icon {
+    translate: 0 -31px;
   }
 
-  .held:only-child h1 {
-    font-size: var(--text-held);
-    margin-bottom: 18px;
+  [data-away] .tab.here > .icon {
+    translate: 0 -15px;
   }
 
-  .held:only-child .texts {
-    font-size: var(--text-reading);
-    line-height: 26px;
+  .find,
+  .search {
+    position: absolute;
+    right: 12px;
+    bottom: 14px;
+    width: 56px;
+    height: 58px;
+    border-radius: 50% / 58% 58% 42% 42%;
+    background: var(--pebble);
   }
 
-  .choice {
-    max-width: 440px;
-  }
-
-  .held .when {
-    font-size: 15px;
+  .find {
+    display: grid;
+    place-items: center;
   }
 
   .search {
-    position: sticky;
-    z-index: 1;
-    inset: 0 auto auto;
-    flex: none;
-    width: 100% !important;
-    height: 48px;
-    border-radius: 0;
-    background: var(--sheet);
+    position: fixed;
+    z-index: 5;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    overflow: hidden;
   }
 
-  .search input,
-  .search input::placeholder {
-    color: var(--quiet) !important;
+  .search > .icon {
+    position: absolute;
+    left: 16px;
+    width: 25px;
+    height: 25px;
+    pointer-events: none;
+  }
+
+  .search input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0 48px 0 52px;
+    color: transparent;
+    cursor: pointer;
+  }
+
+  .search input:placeholder-shown:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  /* Up to the stone, which stays. */
+  .search:focus-within,
+  .search:has(input:not(:placeholder-shown)) {
+    left: calc(12px + (100vw - 92px) / 6 + 44px);
+    width: auto;
+    border-radius: 27px 30px 26px 28px / 33px 32px 21px 22px;
+  }
+
+  .search input:focus,
+  .search input:not(:placeholder-shown) {
+    color: var(--ink);
     cursor: text;
   }
 
-  .search input:not(:placeholder-shown) {
-    color: var(--ink) !important;
-  }
-
-  .search:has(:focus-visible) {
-    outline: 0;
-  }
-
-  .beside .day {
-    margin-top: 6px;
-  }
-
-  /* The name of a snippet, and beside it what it stands for. */
-  .snippet {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 16px;
-    align-items: center;
-  }
-
-  .snippet > .quiet {
-    font-size: inherit;
-    line-height: inherit;
-  }
-
-  .snippets {
-    margin-bottom: 8px;
-  }
-
-  .bar .tool > .only-wide {
-    display: inline;
-  }
-
-  .bar .tool:has(> .only-wide) {
-    width: auto;
-    gap: 8px;
-    padding: 0 10px;
-  }
-
-  /* At the other end of a wide row it would be too far away to belong to the name. */
-  summary.row > .name:has(+ .value) {
-    flex: none;
-    width: 150px;
-  }
-
-  summary.row > .value {
-    flex: 1;
-    max-width: none;
-    text-align: left;
-  }
-}
-
-@media (min-width: 760px) and (max-width: 899px) {
-  .mouth-place svg {
-    width: 90px;
-    height: auto;
-  }
-}
-
-/* A computer: names beside the icons, and two columns of settings. */
-@media (min-width: 900px) {
-  nav {
-    width: 168px;
-    grid-template-columns: 1fr;
-    grid-auto-rows: 40px;
-    gap: 2px;
-    justify-content: stretch;
-    padding: 4px 6px;
-  }
-
-  nav .brand {
-    display: flex;
-    padding-left: 12px;
-    margin-bottom: 8px;
-  }
-
-  nav a:not(.find) {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 14px;
-    border-radius: 14px;
-    text-decoration: none;
-  }
-
-  nav a > .unseen {
-    all: unset;
-  }
-
-  .split:has(.column) > .sheet {
-    background: none;
-    padding: 0;
-    border-radius: 0;
-  }
-
-  .lines-up:has(> .column) {
-    flex-flow: row wrap;
+  .take {
     align-items: flex-start;
-    gap: var(--gap);
   }
 
-  .lines-up:has(> .column) > :not(.column, .unseen) {
-    flex: 0 0 100%;
+  /* The stone lies on it. */
+  .entry > .row.on > * {
+    opacity: 0;
   }
 
-  .column + .column > .group:first-child {
-    border-top: 0;
+  .held.of-row:not(:has(.foot)) {
+    padding-bottom: 32px;
   }
 
-  .column {
-    flex: 1;
-    min-width: 0;
-    display: block;
-    border-radius: 26px;
-    background: var(--sheet);
-    overflow: clip;
+  .foot .only-icon {
+    width: 42px;
+  }
+
+  .foot .only-icon + .only-icon {
+    margin-left: -3px;
+  }
+
+  .picked {
+    position: fixed;
+    z-index: 5;
+    inset: auto 12px calc(100px + env(safe-area-inset-bottom));
+  }
+
+  .choosing .list {
+    padding-bottom: 216px;
   }
 }
 
-/* A mouse needs less room than a finger. */
-@media (min-width: 760px) and (pointer: fine) {
+/* A computer: the names in the navigation, and the stone beside the list. */
+@media (min-width: 760px) {
   :root {
-    --target: 36px;
     --text-ui: 15px;
+    --text-said: 17px;
+    --text-held: clamp(23px, 2vw, 31px);
   }
 
   body {
     line-height: 21px;
   }
 
+  .app {
+    /* Further apart than this, things no longer belong together. */
+    max-width: 1640px;
+    margin: auto;
+  }
+
+  .has-nav {
+    flex-direction: row;
+  }
+
+  nav {
+    position: sticky;
+    top: 0;
+    flex: none;
+    width: 172px;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 18px 10px;
+  }
+
+  nav > .brand {
+    min-height: 0;
+    padding: 0 10px 14px;
+  }
+
+  .dock,
+  nav > .find {
+    display: none;
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 44px;
+    padding: 0 14px 1px;
+    border-radius: 22px 24px 21px 23px / 24px 23px 19px 20px;
+    color: var(--quiet);
+    text-decoration: none;
+  }
+
+  .tab.here {
+    background: var(--pebble);
+    color: var(--on-stone);
+  }
+
+  nav > .perch {
+    display: block;
+    width: 62px;
+    height: 66px;
+    margin: auto auto 0 14px;
+  }
+
+  .split {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.05fr);
+  }
+
+  .list {
+    position: relative;
+    inset: auto;
+    isolation: auto;
+    padding: 12px 0 92px 6px;
+    scroll-padding: 84px 0 92px;
+  }
+
+  .search,
+  .split > .add-word {
+    position: absolute;
+    z-index: 1;
+    top: 12px;
+    left: 12px;
+    width: calc(100% / 2.05 - 46px);
+  }
+
+  .search,
+  .split > .add-word > form {
+    height: 44px;
+    border-radius: 22px 26px 20px 24px / 26px 25px 15px 16px;
+  }
+
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-left: 14px;
+    background: var(--field);
+  }
+
+  .search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    color: var(--ink);
+  }
+
+  /* The stone's arm needs its shoulder above the first row. */
+  main > .list {
+    padding-top: 54px;
+  }
+
+  .search + .list,
+  .add-word + .list {
+    padding-top: 60px;
+    /* The rows go away under the field, and the stone's arm stays. */
+    mask-image: linear-gradient(transparent 50px, #000 64px);
+  }
+
+  .from-end .lines {
+    justify-content: flex-start;
+  }
+
+  .column {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+
+  .column > .perch {
+    position: absolute;
+    display: block;
+    top: 40%;
+    left: 50%;
+    translate: -50% -50%;
+    width: 122px;
+    height: 130px;
+  }
+
   .row {
-    min-height: 42px;
+    width: calc(100% - 26px);
+    min-height: 34px;
+    padding: 5px 14px;
+    border-radius: 17px;
   }
 
-  .snippet,
-  .option {
-    min-height: 38px;
+  /* At the other end of a wide row it would be too far away to belong to the name. */
+  .row > .name:has(+ .value) {
+    flex: 0 0 42%;
   }
 
-  .take {
-    padding-block: 7px;
-    border-radius: 14px;
+  .row > .value {
+    flex: 1;
+    max-width: none;
+  }
+
+  .row > .name,
+  .row > .value {
+    transition: none;
+  }
+
+  .entry > .row.on,
+  .entry > .row.on > * {
+    color: var(--on-stone);
+  }
+
+  .take > .lines {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .held {
+    padding: 44px max(40px, 10.5%) 18px;
+  }
+
+  /* A taller stone is rounder at the top. */
+  .held:has(.long) {
+    padding-top: 60px;
+  }
+
+  .held .foot .tool:not(.only-icon) {
+    margin-right: 14px;
+  }
+
+  /* Its last buttons are where the stone gets narrower. */
+  .held:has(.choice) {
+    padding-bottom: 40px;
+  }
+
+  .held.of-row {
+    inset: auto auto auto 4px;
+    width: min(100% - 14px, 780px);
+    min-height: 44%;
+    max-height: calc(100% - 24px);
+  }
+
+  .held .texts {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .chooses {
+    padding: 44px max(30px, 8%) 34px;
+  }
+
+  .chooses > .texts {
+    margin: auto 0;
+  }
+
+  .held .row {
+    width: 100%;
+  }
+
+  .mouth-place {
+    width: clamp(44px, 10vw - 48px, 96px);
+    height: 24px;
+  }
+
+  .column .holder {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    translate: -50% -50%;
+    width: min(100% - 40px, 440px);
+  }
+
+  .picked > .held {
+    padding: 34px 40px 14px;
+    font-size: var(--text-reading);
+  }
+
+  .picked .mouth-place {
+    width: 72px;
+    height: 22px;
+    top: 18px;
+  }
+
+  .words {
+    padding: 4px 26px 4px 6px;
+  }
+
+  .alone .held {
+    min-height: 380px;
+  }
+
+  .paper {
+    padding: 44px 40px 48px;
+  }
+
+  .has-nav .paper {
+    padding-bottom: 48px;
+  }
+
+  .has-nav .alone {
+    padding-bottom: 16px;
+  }
+
+  .setting {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 4vw;
+    padding: 0 40px 70px;
+  }
+
+  .hero h1 {
+    margin-bottom: 18px;
+    font-size: clamp(32px, 4vw, 54px);
+  }
+
+  .example-stone {
+    width: min(100%, 560px);
+  }
+
+  .example-stone .written {
+    font-size: clamp(20px, 2.3vw, 31px);
+  }
+
+  .shed > del {
+    min-height: 34px;
+    padding: 0 16px 1px;
+    font-size: var(--text-ui);
+  }
+
+  .notice {
+    inset: auto 12px 14px;
+  }
+
+  /* Under the list, where it covers neither the stone nor what it holds. */
+  .has-nav:has(.split) > .notice {
+    right: calc((100% - 172px) / 2.05 * 1.05 + 12px);
+    left: 178px;
+    position: absolute;
+  }
+}
+
+/* A mouse needs less room than a finger. */
+@media (min-width: 760px) and (pointer: fine) {
+  .search,
+  .split > .add-word > form {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .search .only-icon,
+  .add-word .only-icon {
+    min-height: 40px;
   }
 
   .word {
-    min-height: 34px;
-    padding-left: 13px;
+    min-height: 38px;
   }
 
   .word > button,
   .word > .end {
-    width: 32px;
-    height: 34px;
+    width: 36px;
+    height: 37px;
   }
 }
 
-/* A phone on its side has no height to give away. */
-@media (max-height: 480px) {
-  .held {
-    max-height: 64dvh;
+@media (min-width: 760px) and (pointer: coarse) {
+  .row {
+    min-height: 44px;
   }
 
-  .held:has(.choice) {
-    overflow-y: auto;
+  .search input,
+  .add-word textarea {
+    /* Any smaller, and an iPad zooms in on it. */
+    font-size: 16px;
+  }
+}
+
+/* The system takes away backgrounds, but not what is drawn. */
+@media (forced-colors: active) {
+  .stone,
+  .dock {
+    fill: color-mix(in srgb, Canvas, CanvasText 14%);
   }
 
-  .held:has(.choice) > .texts {
-    flex: none;
+  .mouth {
+    stroke: CanvasText;
+  }
+
+  .toggle {
+    outline: 1px solid;
+  }
+
+  .toggle::before {
+    background: GrayText;
+  }
+
+  :checked ~ .toggle::before {
+    background: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before {
+    transition: none !important;
   }
 }

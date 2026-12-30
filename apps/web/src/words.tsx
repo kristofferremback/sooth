@@ -2,9 +2,22 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import { readSnippet } from "@sooth/client/snippets"
 import { readWords } from "@sooth/client/words"
 import { WORDS_MAX, type Snippet, type WordsChange } from "@sooth/protocol"
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type SubmitEvent } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type PointerEvent,
+  type RefObject,
+  type SetStateAction,
+  type SubmitEvent,
+} from "react"
 import { Icon } from "./icon"
-import { explain, Field, focusHeading, IconButton, Screen, useBusy, useConfirm, useNotice } from "./ui"
+import { BesideList, Held, HeldRow, MouthPlace, useWide } from "./one-stone"
+import { OpenableRows, useCloseAll, useOpenable } from "./row"
+import { explain, Field, focusHeading, IconButton, useBusy, useConfirm, useNotice, wear } from "./ui"
 
 const NEAR_LIMIT = WORDS_MAX - 10
 const HOLD_MS = 450
@@ -13,14 +26,22 @@ const HOLD_PX = 10
 
 export function Words({ settings }: { settings: LiveSettings }) {
   const { words } = useSyncExternalStore(settings.subscribe, settings.get)
-  const snippets = useSyncExternalStore(settings.subscribe, settings.getSnippets)
+  const now = useSyncExternalStore(settings.subscribe, settings.getSnippets)
+  /** Those from when the open form was opened. Without its row, what was typed in it would be gone. */
+  const [before, setBefore] = useState<Snippet[] | null>(null)
+  const snippets = before ?? now
+  const keep = (keeps: boolean) => setBefore(keeps ? settings.getSnippets() : null)
   const say = useNotice()
   const list = useRef<HTMLUListElement>(null)
   /** Null when someone isn't choosing several. */
   const [chosen, setChosen] = useState<string[] | null>(null)
-  /** The snippet in the stone. Without a phrase it is a new one. */
-  const [open, setOpen] = useState<Snippet | null>(null)
   const [typed, setTyped] = useState("")
+  const writing = useRef(false)
+  const wide = useWide()
+  // In a narrow window the page ends near the thumb, and is scrolled up from there.
+  useLayoutEffect(() => {
+    if (!wide) document.querySelector(".list")!.scrollTop = 1e6
+  }, [wide])
   const change = (words: WordsChange) =>
     settings.changeWords(words).catch((error: unknown) => {
       say({ text: `Your words weren’t saved. ${explain(error)}`, failed: true })
@@ -28,80 +49,48 @@ export function Words({ settings }: { settings: LiveSettings }) {
     })
   const stop = () => {
     setChosen(null)
-    setOpen(null)
     focusHeading()
   }
   useEffect(() => {
-    if (!chosen && !open) return
+    if (!chosen) return
     const escape = (event: KeyboardEvent) => event.key === "Escape" && stop()
     document.addEventListener("keydown", escape)
     return () => document.removeEventListener("keydown", escape)
-  }, [chosen, open])
+  }, [chosen])
 
   const remove = async (word: string) => {
     // The pressed button goes away, so its neighbour takes the focus.
     const at = words.indexOf(word)
-    const buttons = list.current!.querySelectorAll("button")
+    const buttons = list.current!.querySelectorAll<HTMLElement>(".word > button")
     const neighbour = buttons[at + 1] ?? buttons[at - 1]
     if (neighbour) neighbour.focus({ preventScroll: true })
     else focusHeading()
     await change({ remove: [word] }).catch(() => {})
   }
 
-  const choose = (word: string) => {
-    setOpen(null)
-    setChosen([word])
-  }
-
   // Some may be gone: removed here just now, or by another device.
   const left = chosen && words.filter((word) => chosen.includes(word))
   const picked = left?.length || !chosen?.length ? left : null
+  const addWord = <AddWord {...{ words, change, typed, writing }} type={setTyped} />
   return (
-    <Screen
-      title="Words"
-      hideTitle
-      beside
-      stone={
-        picked ? (
-          <Picked
-            key={picked.join()}
-            count={picked.length}
-            stop={stop}
-            remove={() => change({ remove: picked }).then(stop, () => {})}
-          />
-        ) : open ? (
-          <SnippetForm key={open.phrase} old={open} settings={settings} close={stop} />
-        ) : (
-          <AddWord
-            words={words}
-            change={change}
-            typed={typed}
-            type={setTyped}
-            addSnippet={() => setOpen({ phrase: "", text: "" })}
-          />
-        )
-      }
-    >
-      {!picked && snippets.length > 0 && (
-        <ul className="snippets" aria-label="Snippets">
-          {snippets.map((snippet) => (
-            <li key={snippet.phrase.toLowerCase()}>
-              <button
-                className="snippet"
-                aria-pressed={open?.phrase === snippet.phrase}
-                onClick={() => setOpen(snippet)}
-              >
-                <span>{snippet.phrase}</span>
-                <span className="quiet">{snippet.text}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+    <OpenableRows title="Words" className={picked ? "from-end choosing" : "from-end"} top={wide && addWord}>
+      <section aria-label="Snippets">
+        {snippets.map((snippet) => (
+          <SnippetRow key={snippet.phrase.toLowerCase()} snippet={snippet} settings={settings} keep={keep} />
+        ))}
+        <SnippetRow settings={settings} keep={keep} />
+      </section>
+      {!words.length && !snippets.length && (
+        <p className="hint quiet">
+          Sooth spells what you add here your way. A snippet writes a longer text when you say a phrase.
+        </p>
       )}
       <ul ref={list} className="words" aria-label="Words">
         {words.map((word) => {
           const key = word.toLowerCase()
-          if (!picked) return <Word key={key} word={word} remove={() => remove(word)} choose={() => choose(word)} />
+          if (!picked) {
+            return <Word key={key} word={word} remove={() => remove(word)} choose={() => setChosen([word])} />
+          }
           const checked = picked.includes(word)
           return (
             <Choosable
@@ -113,18 +102,27 @@ export function Words({ settings }: { settings: LiveSettings }) {
             />
           )
         })}
+        {!wide && !picked && <li className="last">{addWord}</li>}
       </ul>
       {words.length >= NEAR_LIMIT && (
-        <p className="inset small">
+        <p className="hint small">
           {words.length} of {WORDS_MAX} words used
         </p>
       )}
-      {!words.length && !snippets.length && (
-        <p className="inset quiet">
-          Sooth spells what you add here your way. A snippet writes a longer text when you say a phrase.
-        </p>
+      {picked && (
+        <Picked
+          count={picked.length}
+          stop={stop}
+          remove={() =>
+            change({ remove: picked }).then(
+              // By now someone may be doing something else.
+              () => setChosen((now) => (now === chosen ? null : now)),
+              () => {},
+            )
+          }
+        />
       )}
-    </Screen>
+    </OpenableRows>
   )
 }
 
@@ -157,7 +155,12 @@ function Word({ word, remove, choose }: { word: string; remove: () => Promise<vo
   const { asks, button } = useConfirm(remove)
   const label = asks ? `Remove ${word} for good` : `Remove ${word}`
   return (
-    <li className={asks ? "word asks" : "word"} title="Hold to choose several" {...useHold(choose)}>
+    <li
+      className={asks ? "word asks" : "word"}
+      style={{ borderRadius: wear(word, 20) }}
+      title="Hold to choose several"
+      {...useHold(choose)}
+    >
       <span>{word}</span>
       <button aria-label={label} title={label} aria-description="Press with Shift to choose several" {...button}>
         <Icon name={asks ? "trash" : "close"} size={asks ? 20 : 16} />
@@ -173,7 +176,14 @@ function Choosable(props: { word: string; checked: boolean; isFirst: boolean; to
   const { word, checked, isFirst, toggle } = props
   return (
     <li>
-      <button className="word" role="checkbox" aria-checked={checked} autoFocus={isFirst} onClick={toggle}>
+      <button
+        className="word"
+        style={{ borderRadius: wear(word, 20) }}
+        role="checkbox"
+        aria-checked={checked}
+        autoFocus={isFirst}
+        onClick={toggle}
+      >
         <span>{word}</span>
         <span className="end">{checked ? <Icon name="tick" size={18} /> : <span className="circle" />}</span>
       </button>
@@ -183,35 +193,94 @@ function Choosable(props: { word: string; checked: boolean; isFirst: boolean; to
 
 function Picked({ count, stop, remove }: { count: number; stop: () => void; remove: () => Promise<void> }) {
   const { asks, button } = useConfirm(remove)
+  const closeAll = useCloseAll()
+  useEffect(closeAll, [])
   const what = `${count} ${count === 1 ? "word" : "words"}`
   const label = asks ? `Remove ${what} for good` : `Remove ${what}`
   return (
-    <div className="bar">
-      <IconButton icon="close" label="Stop choosing" onClick={stop} />
-      <p role="status">{asks ? `Remove ${what}?` : `${count} selected`}</p>
-      <button
-        className={asks ? "tool only-icon asks" : "tool only-icon"}
-        aria-label={label}
-        title={label}
-        {...button}
-        disabled={button.disabled || !count}
-      >
-        <Icon name="trash" />
+    <BesideList>
+      <Held className="picked">
+        <p role="status">{asks ? `Remove ${what}?` : `${count} selected`}</p>
+        <div className="foot">
+          <IconButton icon="close" label="Stop choosing" onClick={stop} />
+          <MouthPlace />
+          <IconButton
+            icon="trash"
+            label={label}
+            className={asks ? "tool only-icon asks" : "tool only-icon"}
+            {...button}
+            disabled={button.disabled || !count}
+          />
+        </div>
+      </Held>
+    </BesideList>
+  )
+}
+
+/** Without a snippet it adds one. */
+function SnippetRow(props: { snippet?: Snippet; settings: LiveSettings; keep: (keeps: boolean) => void }) {
+  const { snippet, settings, keep } = props
+  const { isOpen, close, row, button } = useOpenable()
+  return (
+    <div className="entry">
+      <button {...button}>
+        {snippet ? (
+          <>
+            <span className="name">{snippet.phrase}</span>
+            <span className="value">{snippet.text}</span>
+          </>
+        ) : (
+          <>
+            <Icon name="snippet" size={20} />
+            <span className="name quiet">Add a snippet</span>
+          </>
+        )}
       </button>
+      {isOpen && (
+        <HeldRow row={row} label={snippet ? "Snippet" : "New snippet"} close={close}>
+          <SnippetForm old={snippet ?? { phrase: "", text: "" }} {...{ settings, keep, close }} />
+        </HeldRow>
+      )}
     </div>
   )
 }
 
-function SnippetForm({ old, settings, close }: { old: Snippet; settings: LiveSettings; close: () => void }) {
+function SnippetForm(props: {
+  old: Snippet
+  settings: LiveSettings
+  /** Whether the list stays as it is, whatever changes. */
+  keep: (keeps: boolean) => void
+  close: () => void
+}) {
+  const { old, settings, keep, close } = props
+  const say = useNotice()
   const [typed, setTyped] = useState(old)
   const [problem, setProblem] = useState<{ problem: string; field?: keyof Snippet } | null>(null)
   const [busy, run] = useBusy()
   const form = useRef<HTMLFormElement>(null)
   const isNew = !old.phrase
+  useEffect(() => {
+    if (isNew) form.current!.querySelector("input")!.focus({ preventScroll: true })
+  }, [])
+  useLayoutEffect(() => {
+    keep(true)
+    return () => keep(false)
+  }, [])
   const attempt = (action: () => Promise<void>) =>
-    run(() => action().then(close, (error: unknown) => setProblem({ problem: explain(error) })))
+    run(() =>
+      action().then(
+        // Another one may be open by now.
+        () => {
+          if (form.current) close()
+        },
+        (error: unknown) => {
+          if (form.current) setProblem({ problem: explain(error) })
+          else say({ text: `“${old.phrase || typed.phrase}” wasn’t changed. ${explain(error)}`, failed: true })
+        },
+      ),
+    )
   const { asks, button } = useConfirm(() => attempt(() => settings.removeSnippet(old.phrase)))
-  const save = (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const read = readSnippet(typed, settings.getSnippets(), old)
     if ("problem" in read) {
@@ -226,7 +295,7 @@ function SnippetForm({ old, settings, close }: { old: Snippet; settings: LiveSet
     setTyped({ ...typed, [event.target.name]: event.target.value })
   const removes = asks ? "Remove this for good" : "Remove"
   return (
-    <form ref={form} className="snippet-form" onSubmit={save}>
+    <form ref={form} className="snippet-form" onSubmit={submit}>
       <Field label="When you say" problem={problemOf("phrase")}>
         {(field) => (
           <input
@@ -235,7 +304,6 @@ function SnippetForm({ old, settings, close }: { old: Snippet; settings: LiveSet
             placeholder="my email address"
             value={typed.phrase}
             onChange={type}
-            autoFocus={isNew}
             autoCapitalize="none"
             autoComplete="off"
           />
@@ -249,21 +317,24 @@ function SnippetForm({ old, settings, close }: { old: Snippet; settings: LiveSet
       <p className="problem" role="alert">
         {problem && !problem.field && problem.problem}
       </p>
-      <div className="bar">
+      <div className="foot">
         <IconButton type="button" icon="close" label="Close without saving" onClick={close} />
-        <p role="status">{asks && "Remove this?"}</p>
-        {!isNew && (
-          <button
-            type="button"
-            className={asks ? "tool only-icon asks" : "tool only-icon"}
-            aria-label={removes}
-            title={removes}
-            {...button}
-          >
-            <Icon name="trash" />
-          </button>
-        )}
-        <IconButton icon="tick" label="Save" disabled={busy} />
+        <MouthPlace />
+        <div className="tools">
+          {!isNew && (
+            <IconButton
+              type="button"
+              icon="trash"
+              label={removes}
+              className={asks ? "tool only-icon asks" : "tool only-icon"}
+              {...button}
+            />
+          )}
+          <IconButton icon="tick" label="Save" disabled={busy} />
+        </div>
+        <span className="unseen" role="status">
+          {asks && "Remove this?"}
+        </span>
       </div>
     </form>
   )
@@ -273,10 +344,11 @@ function AddWord(props: {
   words: string[]
   change: (words: WordsChange) => Promise<unknown>
   typed: string
-  type: (text: string) => void
-  addSnippet: () => void
+  type: Dispatch<SetStateAction<string>>
+  /** Whether someone is writing in it. It is elsewhere on the page after the window got wider or the phone was turned. */
+  writing: RefObject<boolean>
 }) {
-  const { words, change, typed, type, addSnippet } = props
+  const { words, change, typed, type, writing } = props
   const [problem, setProblem] = useState<string | null>(null)
   const add = (event: SubmitEvent) => {
     event.preventDefault()
@@ -285,14 +357,12 @@ function AddWord(props: {
     if (!read.add.length) return
     setProblem(null)
     type("")
-    change(read).catch(() => type(typed))
+    // Someone may be writing the next one already.
+    change(read).catch(() => type((now) => (now.trim() ? `${typed}, ${now}` : typed)))
   }
   return (
-    <>
-      <p id="word-problem" className="problem" role="alert">
-        {problem}
-      </p>
-      <form className="bar" onSubmit={add}>
+    <div className="add-word">
+      <form onSubmit={add}>
         <textarea
           rows={1}
           aria-label="Add a name or term"
@@ -300,6 +370,9 @@ function AddWord(props: {
           aria-describedby="word-problem"
           placeholder="Add a name or term"
           value={typed}
+          autoFocus={writing.current}
+          onFocus={() => (writing.current = true)}
+          onBlur={() => (writing.current = false)}
           onChange={(event) => type(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
@@ -312,18 +385,11 @@ function AddWord(props: {
           spellCheck={false}
           enterKeyHint="done"
         />
-        <button
-          type="button"
-          className="tool only-icon"
-          title="Add a snippet: a phrase that Sooth writes as another text"
-          aria-label="Add a snippet: a phrase that Sooth writes as another text"
-          onClick={addSnippet}
-        >
-          <Icon name="snippet" />
-          <span className="only-wide">Add a snippet</span>
-        </button>
         <IconButton icon="add" label="Add" />
       </form>
-    </>
+      <p id="word-problem" className="problem" role="alert">
+        {problem}
+      </p>
+    </div>
   )
 }

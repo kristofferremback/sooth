@@ -42,7 +42,7 @@ export function MakeKey() {
   }
 
   const account = (
-    <p className="quiet apart">
+    <p className="quiet">
       Signed in as {me.email}.{" "}
       <button
         className="inline"
