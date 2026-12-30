@@ -46,6 +46,28 @@ button {
   pointer-events: none;
 }
 
+#time {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--lifted);
+  box-shadow: 0 0 0 1.5px var(--edge);
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#time.inside {
+  box-shadow: none;
+}
+
+#time:empty {
+  display: none;
+}
+
 #pebble {
   width: 40px;
   height: 40px;

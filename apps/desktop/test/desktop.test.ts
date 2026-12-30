@@ -132,6 +132,7 @@ test("should start, cancel and finish with clicks that leave the cursor where it
     await until(async () => (await computer.state()).prefs.size === size, size)
     await shoot(size)
   }
+  await until(() => computer.stone.shows("#time"), "how long it has been")
   await computer.click(desk, "#finish")
   await typed()
   expect(await desk.read()).toBe("Zebra1.")
