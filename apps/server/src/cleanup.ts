@@ -1,5 +1,5 @@
 import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
-import { cleanupPrompt, INSTRUCTIONS_REMINDER } from "./cleanup-prompts"
+import { cleanupPrompt, INSTRUCTIONS_REMINDER, SCREEN_REMINDER } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
 import type { Meter } from "./usage"
@@ -60,7 +60,10 @@ export async function cleanTranscript(
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout
     signal.throwIfAborted()
     const messages = [
-      { role: "system", content: cleanupPrompt(level, instructions) },
+      {
+        role: "system",
+        content: cleanupPrompt(level, instructions, { ...input.context, previous: input.previous }),
+      },
       { role: "user", content: userMessage(input) + (instructions && INSTRUCTIONS_REMINDER) },
     ]
     const stopped = Promise.withResolvers<never>()
@@ -133,10 +136,12 @@ function userMessage({ transcript, previous, words, context }: CleanupInput): st
     ["previous_dictation", previous],
     ["transcript", transcript],
   ]
-  return sections
-    .filter(([, text]) => text.trim())
-    .map(([tag, text]) => `<${tag}>\n${text.trim()}\n</${tag}>`)
+  const said = sections.filter(([, text]) => text.trim())
+  // What was on the screen can't end its own section, or pose as another one.
+  const message = said
+    .map(([tag, text]) => `<${tag}>\n${text.trim().replace(/<(?=[/a-z])/gi, "‹")}\n</${tag}>`)
     .join("\n\n")
+  return said.length > 1 ? message + SCREEN_REMINDER : message
 }
 
 interface Window {
@@ -235,7 +240,14 @@ export class TakeCleanup {
     // As cleaned, so that a list that goes on in this window keeps its format.
     const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
     const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))
-    const input = { transcript: window.raw, previous, ...this.input }
+    const { words, context } = this.input
+    // The next window comes between a full one and what is after the caret.
+    const input = {
+      transcript: window.raw,
+      previous,
+      words,
+      context: isFull(window) ? { ...context, after: "" } : context,
+    }
     return cleanTranscript(this.service, input, this.options!, timeoutMs, signal)
   }
 }
