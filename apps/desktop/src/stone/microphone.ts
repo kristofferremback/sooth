@@ -1,13 +1,13 @@
+import { Voice } from "./voice"
+
 const RATE = 16_000
 const FRAME_MS = 100
 const FRAME = (RATE * FRAME_MS) / 1_000
 /** What was just said is still on its way when someone lets go of the keys. */
 const TAIL_MS = 120
-/** What is quiet and what is loud, in decibels. */
-const [QUIET_DB, LOUD_DB] = [-52, -18]
 
 interface Ears {
-  /** From 0 to 1. */
+  /** How loud someone talks, from 0 to 1. */
   level(level: number): void
   /** 16 kHz mono s16le. */
   audio(pcm: ArrayBuffer): void
@@ -31,6 +31,7 @@ export class Recording {
   private node: AudioWorkletNode | null = null
   private frame = new Int16Array(FRAME)
   private filled = 0
+  private readonly voice = new Voice()
 
   constructor(private readonly ears: Ears) {
     recordings++
@@ -60,14 +61,11 @@ export class Recording {
 
   private hear(samples: Float32Array): void {
     if (this.over) return
-    let sum = 0
     for (const sample of samples) {
-      sum += sample * sample
       this.frame[this.filled++] = Math.max(-1, Math.min(1, sample)) * 0x7fff
       if (this.filled === FRAME) this.flush()
     }
-    const decibels = 10 * Math.log10(sum / samples.length + 1e-10)
-    this.ears.level(Math.max(0, Math.min(1, (decibels - QUIET_DB) / (LOUD_DB - QUIET_DB))))
+    this.ears.level(this.voice.level(samples))
   }
 
   private flush(): void {
