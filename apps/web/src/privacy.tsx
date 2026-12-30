@@ -18,8 +18,8 @@ export function Privacy() {
         <ul className="points">
           <li>The sound from your microphone, from when you start until you stop.</li>
           <li>
-            The app you’re in, the text around your cursor and names on the screen, so that names are spelled right and
-            the text fits in. On Android, Sooth reads this through the accessibility service, and on a Mac through the
+            The app you’re in, the text around your cursor, the text you’ve selected and names on the screen, so that
+            names are spelled right, the text fits in and you can say how to change what you selected. On Android, Sooth reads this through the accessibility service, and on a Mac through the
             Accessibility permission. On Linux it only gets the name of the app.
           </li>
           <li>Your own words, your instructions and your choice of models.</li>

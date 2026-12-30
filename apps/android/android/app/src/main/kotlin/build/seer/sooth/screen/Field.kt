@@ -31,4 +31,9 @@ fun EditorInfo?.isReadable(): Boolean =
 /** The text without what is selected, which typing would replace. */
 fun SurroundingText.before(): String = text.substring(0, minOf(selectionStart, selectionEnd).coerceIn(0, text.length))
 
+fun SurroundingText.selected(): String {
+    val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+    return text.substring(start, maxOf(selectionStart, selectionEnd).coerceIn(start, text.length))
+}
+
 fun SurroundingText.after(): String = text.substring(maxOf(selectionStart, selectionEnd).coerceIn(0, text.length))

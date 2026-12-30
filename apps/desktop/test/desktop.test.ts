@@ -92,6 +92,35 @@ test("should leave the text on the clipboard for an app that is slow to take it"
   expect(await desk.read()).toBe("Zebra1.")
 })
 
+// On X11 nothing tells what is selected. Not the first test: Chrome says what is in its fields only after it was asked.
+test.if(isMac)("should replace or change the selected text, but not with an order that went wrong", async () => {
+  const computer = await Computer.ready()
+  const selectWord = async () => {
+    await desk.write("text", "Hello brave world")
+    await desk.page.locator("#text").evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(6, 11))
+  }
+  await selectWord()
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Hello Zebra1. world", "the text")
+
+  computer.server.openRouter.change = "<changed>courageous</changed>"
+  await selectWord()
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Hello courageous world", "the changed text")
+
+  computer.server.openRouter.change = "Neither"
+  await selectWord()
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await computer.stone.see("so it’s copied")
+  expect(await desk.read()).toBe("Hello brave world")
+})
+
 test("should go on without the keys after two taps, and throw away what one tap started", async () => {
   const computer = await Computer.ready()
   await desk.write("text")

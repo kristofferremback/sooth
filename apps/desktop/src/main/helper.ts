@@ -24,10 +24,12 @@ export interface Screen {
   secure: boolean
   before: string
   after: string
+  /** What typing would replace. Only its beginning when it is longer than a take may have it. */
+  selected: string
   /** What else can be read in its window. Only when asked for. */
   texts: string[]
 }
-const NOTHING: Screen = { app: "", secure: false, before: "", after: "", texts: [] }
+const NOTHING: Screen = { app: "", secure: false, before: "", after: "", selected: "", texts: [] }
 
 interface HelperListener {
   down(at: number): void

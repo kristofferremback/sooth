@@ -221,8 +221,33 @@ test("should tell the server the names on the screen and what is around the curs
     app: "Fields",
     before: "Hello",
     after: "",
+    selected: "",
     terms: expect.arrayContaining(["Anna Karlsson", "getUserById"]),
   })
+})
+
+test("should replace the selected text, but not with an order that went wrong", async () => {
+  // In "Hello brave world", the word in the middle.
+  const selectWord = async () => {
+    await phone.openField("text", "Hello brave world")
+    await phone.shell("input keyevent" + " KEYCODE_DPAD_LEFT".repeat(6))
+    await phone.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_SHIFT_LEFT KEYCODE_DPAD_LEFT")
+  }
+  await selectWord()
+  await record(40)
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  expect(await phone.typed()).toBe(`Hello ${written(40)} world`)
+  expect((await untilSaved(40)).context).toMatchObject({ before: "Hello ", selected: "brave", after: " world" })
+
+  await selectWord()
+  await record(41)
+  backend.breakTexts()
+  await phone.tap("tick")
+  const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
+  backend.holdTexts()()
+  expect(notice).toBe(COPIED)
+  expect(await phone.typed()).toBe("Hello brave world")
 })
 
 test("should not type anything when the focus moved to a password", async () => {

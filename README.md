@@ -115,11 +115,12 @@ them.
 
 Hold the shortcut (fn, control and option on a Mac, control and alt on Linux), talk, let go, and the text lands where
 your cursor is. Two taps keep it going without the keys, and a click on the stone works too. When there is nowhere to
-type, the text is copied.
+type, the text is copied. Select some text first, and what you say replaces it, or changes it: “make this shorter”,
+“turn it into a list”, “translate it to French”. Changing it doesn't work on Linux.
 
 It is an Electron app, with a small helper for what Electron can't do: noticing that keys are held, pasting, and reading
 the names on your screen. That is Swift on a Mac (`helper/mac`) and C on Linux (`helper/x11`), and both speak the same
-lines. On Linux it needs X11, can't read the screen, and doesn't notice that it is locked.
+lines. On Linux it needs X11, can't read the screen or what is selected, and doesn't notice that it is locked.
 
 Your token and recovery key are in a file that only the app can unlock, with a key in your Mac's keychain or your Linux
 desktop's keyring. Without a keyring, the file is only kept from other users of the computer.

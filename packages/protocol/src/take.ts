@@ -21,6 +21,8 @@ export const MAX_FRAME_AUDIO_BYTES = 256 * 1024
 
 export const CONTEXT_TERMS_MAX = 200
 export const CONTEXT_TEXT_MAX = 2_000
+/** What is longer can't be changed by voice, so that nothing of it gets lost. */
+export const CONTEXT_SELECTED_MAX = 4_000
 
 export const takeContextSchema = z.object({
   /** Names and identifiers read off the screen. */
@@ -28,6 +30,8 @@ export const takeContextSchema = z.object({
   /** Text around the insertion point in the focused field. */
   before: z.string().max(CONTEXT_TEXT_MAX).default(""),
   after: z.string().max(CONTEXT_TEXT_MAX).default(""),
+  /** The text takes its place, and may be this with a change that was asked for. All of it, or nothing. */
+  selected: z.string().max(CONTEXT_SELECTED_MAX).default(""),
   app: z.string().max(200).default(""),
 })
 export type TakeContext = z.infer<typeof takeContextSchema>

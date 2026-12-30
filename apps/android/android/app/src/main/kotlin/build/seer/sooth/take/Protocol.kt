@@ -23,6 +23,7 @@ private const val FRAME_HEADER_BYTES = 4
 const val CONTEXT_TERMS_MAX = 200
 const val CONTEXT_TERM_LENGTH_MAX = 80
 const val CONTEXT_TEXT_MAX = 2_000
+const val CONTEXT_SELECTED_MAX = 4_000
 const val CONTEXT_APP_MAX = 200
 
 @Serializable
@@ -31,6 +32,7 @@ data class TakeContext(
     val before: String = "",
     val after: String = "",
     val app: String = "",
+    val selected: String = "",
 )
 
 /** The server uses its own defaults for what is null. */

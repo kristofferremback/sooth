@@ -28,7 +28,7 @@ class Backend : Closeable {
     data class Sealed(val id: String, val payload: String)
 
     @Serializable
-    data class Context(val terms: List<String>, val before: String, val after: String, val app: String)
+    data class Context(val terms: List<String>, val before: String, val after: String, val app: String, val selected: String = "")
 
     @Serializable
     data class Recording(val id: String, val raw: String, val text: String, val context: Context)

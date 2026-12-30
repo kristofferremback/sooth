@@ -31,8 +31,11 @@ interface TakeFront {
     /** What keeps the take from getting further, [UNREACHABLE] or something at the server. Null when nothing does. */
     fun trouble(id: String, problem: String?)
 
-    /** Puts the text where the person is typing, or says where it went instead. */
-    suspend fun deliver(text: RecentText)
+    /**
+     * Puts the text where the person is typing, or says where it went instead. Null [replaces] any selected text, and
+     * otherwise it is the only one that may be replaced.
+     */
+    suspend fun deliver(text: RecentText, replaces: String?)
 
     /** There were no words in it. */
     fun empty()
@@ -79,6 +82,9 @@ class TakeList(
         var events: Channel<TakeEvent>? = null
         var recorded = resumed
         var text: RecentText? = null
+
+        /** See [TakeFront.deliver]. */
+        var replaces: String? = null
         var giveUp: Job? = null
 
         /** The most that was heard of it, also by a server that has lost it since. */
@@ -290,7 +296,7 @@ class TakeList(
                 val isAboutTake = event.problem != UNREACHABLE && event.problem != FAILED
                 if (isAboutTake && event.attempt >= ATTEMPTS_BEFORE_NEXT) letNextGoFirst(take)
             }
-            is TakeEvent.Result -> receiveText(take, event.text)
+            is TakeEvent.Result -> receiveText(take, event.text, event.cleanup)
             is TakeEvent.Ended -> {
                 if (event.problem == UNAUTHORIZED) credentials.reject(token)
                 ended(take, event.problem)
@@ -298,7 +304,7 @@ class TakeList(
         }
     }
 
-    private suspend fun receiveText(take: Take, words: String) {
+    private suspend fun receiveText(take: Take, words: String, cleanup: String) {
         // Delivered by an earlier process, or cancelled at the same moment.
         if (take.file.delivered || take.file.cancelled) return
         val text = RecentText(take.file.id, words, take.start.createdAt)
@@ -314,6 +320,12 @@ class TakeList(
                 logFailure("Keeping a text", error)
             }
         }
+        // Only a model that saw the selected text can have told an order about it from a text that replaces it.
+        take.replaces = when (cleanup) {
+            "off" -> null
+            "cleaned" -> take.context.selected
+            else -> ""
+        }
         take.text = text
         if (take in front) deliver() else if (words.isNotEmpty()) notifyReady(text)
         sendNext()
@@ -325,14 +337,15 @@ class TakeList(
         scope.launch {
             try {
                 while (true) {
-                    val text = front.firstOrNull()?.text ?: break
+                    val take = front.firstOrNull() ?: break
+                    val text = take.text ?: break
                     front.removeFirst()
                     val shown = shownOn
                     try {
                         when {
                             text.text.isEmpty() -> shown?.empty()
                             shown == null -> notifyReady(text)
-                            else -> shown.deliver(text)
+                            else -> shown.deliver(text, take.replaces)
                         }
                     } catch (error: CancellationException) {
                         throw error
