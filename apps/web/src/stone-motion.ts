@@ -1,8 +1,10 @@
+import { mix } from "@sooth/client/one-stone"
+
 /** The height of the stone, which all its other measures follow. The other numbers here are in the mark's own units. */
 export const STONE = 40
 const HEIGHT = 90
 /** In pixels. */
-export const UNIT = STONE / HEIGHT
+const UNIT = STONE / HEIGHT
 const BASE_Y = 98
 const MIDDLE_Y = 53
 const HALF = 43
@@ -28,10 +30,16 @@ type Expression = "rest" | "listening" | "eating" | "chewing" | "written"
 const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 export const moves = () => !reduced.matches
 
-export const mix = (from: number, to: number, part: number) => from + (to - from) * part
-
 /** How much of the way to where it should be something goes in `ms` when it takes about `time` to get there. */
 export const follow = (ms: number, time: number) => 1 - Math.exp(-ms / time)
+
+/** Where a stone that chews is in its meal: how far down its jaw is, how far to the side, and how much it swallows. */
+export function chewing(ms: number): { jaw: number; side: number; gulp: number } {
+  const part = ms % MEAL_MS
+  if (part > BITES_MS) return { jaw: 1, side: 0, gulp: Math.sin(((part - BITES_MS) / (MEAL_MS - BITES_MS)) * Math.PI) }
+  const bite = (part / BITE_MS) * 2 * Math.PI
+  return { jaw: Math.cos(bite), side: Math.sin(bite), gulp: 0 }
+}
 
 /** Moves with some weight, and past where it should be before it comes to rest. */
 class Spring {
@@ -119,15 +127,8 @@ export class StoneMotion {
     return this.expression === "chewing" && moves()
   }
 
-  /** From 0 to 1 and back at the end of a meal. */
-  private gulp(): number {
-    const late = ((this.now - this.since) % MEAL_MS) - BITES_MS
-    return late < 0 ? 0 : Math.sin((late / (MEAL_MS - BITES_MS)) * Math.PI)
-  }
-
-  /** Where in a bite it is, as an angle. The jaw is down at 0. */
-  private bite(): number {
-    return (((this.now - this.since) % MEAL_MS) / BITE_MS) * 2 * Math.PI
+  private get meal() {
+    return this.chews ? chewing(this.now - this.since) : null
   }
 
   private moveBody(ms: number): void {
@@ -136,13 +137,13 @@ export class StoneMotion {
     if (this.expression === "eating") {
       this.lean.goal = 7 * this.ahead
       this.height.goal = 1.05
-    } else if (this.chews) {
-      const gulp = this.gulp()
+    } else if (this.meal) {
+      const { jaw, side, gulp } = this.meal
       if (gulp > 0) {
         this.height.goal = 1 + 0.1 * gulp
       } else {
-        this.lean.goal = -2.5 * this.ahead * Math.sin(this.bite())
-        this.height.goal = 0.97 + 0.055 * Math.cos(this.bite())
+        this.lean.goal = -2.5 * this.ahead * side
+        this.height.goal = 0.97 + 0.055 * jaw
       }
     }
     for (const spring of [this.lean, this.height, this.hop]) spring.step(ms)
@@ -155,9 +156,7 @@ export class StoneMotion {
     const half = mix(23, 53, stretch)
     const ends = mix(62, 50, stretch)
     const depth = mix(7, 11, stretch) * smile
-    const gulp = chews ? this.gulp() : 0
-    const jaw = chews ? Math.cos(this.bite()) : 0
-    const side = chews ? -6 * ahead * Math.sin(this.bite()) : 0
+    const { jaw, side, gulp } = this.meal ?? { jaw: 0, side: 0, gulp: 0 }
     const open = expression === "eating" ? 15 : expression === "chewing" && !chews ? 9 : 0
 
     /** For a point of the mouth, with `v` going from -1 to 1. */
@@ -165,7 +164,7 @@ export class StoneMotion {
       if (expression === "written") return v < 0 ? [-6 + 13 * v, 75 + 13 * v] : [-6 + 26 * v, 75 - 29 * v]
       if (expression === "eating") return [8 * ahead - 13 * Math.cos(Math.PI * u), 61]
       if (chews && gulp > 0) return [13 * v, 62 - 7 * gulp + 4 * (1 - v * v)]
-      if (chews) return [side + v * (15 - 2 * jaw), 63 - 3 * jaw + 6.5 * jaw * (1 - v * v)]
+      if (chews) return [-6 * ahead * side + v * (15 - 2 * jaw), 63 - 3 * jaw + 6.5 * jaw * (1 - v * v)]
       if (expression === "chewing") return [13 * v, 62]
       return [v * half, ends + (1 - v * v) * depth]
     }

@@ -81,6 +81,9 @@ class Visitor {
     return key
   }
 
+  /** The stone has come to what it holds, and shows it. */
+  still = () => this.page.locator(".held:not([style*=opacity])").waitFor()
+
   notNow = () => this.button("Not now").click()
 
   async readKey(): Promise<string> {
@@ -523,6 +526,8 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await visitor.button("Remove threa for good").click()
   await visitor.see("Your words weren’t saved. Can’t reach Sooth.")
   await page.setViewportSize({ width: 390, height: 780 })
+  await visitor.button("Add a snippet").click()
+  await visitor.still()
   const [notice, stone] = [await page.locator(".notice p").boundingBox(), await page.locator(".held").boundingBox()]
   expect(notice!.y + notice!.height).toBeLessThanOrEqual(stone!.y)
   await visitor.finish(/ERR_INTERNET_DISCONNECTED/)
@@ -566,10 +571,11 @@ test("should let a device in through sign-in, and remove it again", async () => 
   await visitor.saveKey()
   await visitor.notNow()
   await page.getByRole("link", { name: "Settings" }).click()
+  await visitor.button(/^Devices/).click()
   await visitor.button("Remove Laptop").click()
   await visitor.button("Remove for good Laptop").click()
   await visitor.see("Removed")
-  await page.getByText("Laptop").waitFor({ state: "detached" })
+  await page.getByText("Laptop").first().waitFor({ state: "detached" })
   await visitor.finish(/status of 404.* \/api\/device\/request$/)
 }, 20_000)
 
@@ -635,6 +641,7 @@ test("should unlock with a passkey instead of the key", async () => {
 
   const { page } = visitor
   await page.getByRole("link", { name: "Settings" }).click()
+  await visitor.button(/^Passkeys/).click()
   await visitor.see("Made in Chrome on Linux")
   await visitor.button(/^Add a passkey/).click()
   await visitor.see("You already have a passkey for Sooth there.")
@@ -646,6 +653,7 @@ test("should unlock with a passkey instead of the key", async () => {
   expect((await visitor.storedKeys()).map(({ key }) => key)).toEqual([key])
 
   await page.getByRole("link", { name: "Settings" }).click()
+  await visitor.button(/^Passkeys/).click()
   await visitor.button(/^Remove Chrome/).click()
   await visitor.button(/^Remove for good/).click()
   await visitor.see("Removed")
@@ -830,7 +838,10 @@ test("should show takes in order when an earlier one is saved later, and open th
   const [stone, row] = [page.locator(".held"), page.locator(".take", { hasText: "ZEBRA2" })]
   await row.click()
   await stone.getByText("ZEBRA2").first().waitFor()
+  // One is always open, so another press on it changes nothing.
   await row.click()
+  await stone.getByText("ZEBRA2").first().waitFor()
+  await page.locator(".take").first().click()
   await stone.locator("del", { hasText: "zebra4" }).waitFor()
 
   await page.locator("h1").focus()
@@ -857,7 +868,6 @@ test("should show takes in order when an earlier one is saved later, and open th
     ["Something else.", "ZEBRA3", "ZEBRA2", "ZEBRA1"].map((text) => expect.stringContaining(text)),
   )
   const entry = page.locator(".entry").nth(2)
-  const { y } = (await entry.boundingBox())!
   await row.click()
   await entry.getByText("ZEBRA2").first().waitFor()
   await entry.getByRole("button", { name: "Copy" }).waitFor()
@@ -865,19 +875,20 @@ test("should show takes in order when an earlier one is saved later, and open th
   await page.setViewportSize({ width: 390, height: 400 })
   await stone.locator(".written").hover()
   await page.mouse.wheel(0, 60)
-  await page.waitForFunction(() => document.querySelector(".sheet")!.scrollTop > 0)
+  await page.waitForFunction(() => document.querySelector(".list")!.scrollTop > 0)
   await page.setViewportSize({ width: 390, height: 780 })
-  // Only one is open, and the finger stays on the next one.
+  // Only one is open.
   await page.locator(".take", { hasText: "ZEBRA1" }).click()
-  await page.locator(".entry.held", { hasText: "ZEBRA1" }).waitFor()
+  await page.locator(".entry .held", { hasText: "ZEBRA1" }).waitFor()
+  await visitor.still()
   expect(await stone.count()).toBe(1)
-  expect((await entry.boundingBox())!.y).toBe(y)
-  // A tap on the text closes it, and so does its first line, which keeps the focus.
+  // A tap on the text closes it. Whoever opens it with a key goes on in it, and back to its row.
   await stone.locator(".written").click()
   await stone.waitFor({ state: "detached" })
   await row.press("Enter")
   await stone.waitFor()
-  await page.keyboard.press("Enter")
+  expect(await stone.evaluate((stone) => stone === document.activeElement)).toBe(true)
+  await page.keyboard.press("Escape")
   await stone.waitFor({ state: "detached" })
   expect(await row.evaluate((row) => row === document.activeElement)).toBe(true)
   // One that is being read stays open when there is a newer one.
@@ -892,6 +903,87 @@ test("should show takes in order when an earlier one is saved later, and open th
   await page.keyboard.type("zebra3")
   await visitor.see("1 found")
   await stone.waitFor({ state: "detached" })
+  await visitor.finish()
+}, 20_000)
+
+test("should have one stone, which goes to whatever was tapped last", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  await visitor.setUp()
+  const dictate = await visitor.dictation()
+  for (const word of [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 1, 2, 3, 4]) await dictate(word)
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.reload()
+  await visitor.see("ZEBRA4")
+  /** Presses those rows, with so many frames in between, and tells where the stone was in every frame until it is still. */
+  const tap = (rows: number[], frames: number) =>
+    page.evaluate(
+      async ([rows, frames]) => {
+        const frame = () => new Promise(requestAnimationFrame)
+        const seen: { stones: number; middle: number }[] = []
+        const look = async () => {
+          await frame()
+          const stones = document.querySelectorAll("path.stone")
+          const { top, height } = stones[0]!.getBoundingClientRect()
+          seen.push({ stones: stones.length, middle: top + height / 2 })
+        }
+        for (const row of rows) {
+          document.querySelectorAll<HTMLElement>(".take")[row]!.click()
+          for (let i = 0; i < frames; i++) await look()
+        }
+        while (document.querySelector<HTMLElement>(".held")!.style.opacity) await look()
+        return seen
+      },
+      [rows, frames] as const,
+    )
+  const isOn = async (text: string) => {
+    expect(await page.locator(".held").count()).toBe(1)
+    expect(await page.locator(".held .written").innerText()).toContain(text)
+    const [stone, held] = await Promise.all(["path.stone", ".held"].map((it) => page.locator(it).boundingBox()))
+    for (const side of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(stone![side] - held![side])).toBeLessThan(2)
+    }
+  }
+
+  await tap([0], 1)
+  await isOn("ZEBRA4")
+  const seen = await tap([3], 1)
+  await isOn("ZEBRA1")
+  expect(new Set(seen.map(({ stones }) => stones))).toEqual(new Set([1]))
+  // It has been in between.
+  const [from, to] = [seen[0]!.middle, seen.at(-1)!.middle]
+  expect(seen.filter(({ middle }) => middle > from + 20 && middle < to - 20).length).toBeGreaterThan(2)
+
+  expect(new Set((await tap([0, 2, 1, 3, 1], 3)).map(({ stones }) => stones))).toEqual(new Set([1]))
+  await isOn("ZEBRA3")
+
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  expect((await tap([2], 1)).length).toBe(1)
+  await isOn("ZEBRA2")
+
+  // It goes along when there is room beside the list, and back into it.
+  await page.setViewportSize({ width: 1280, height: 780 })
+  await page.locator(".column .held", { hasText: "ZEBRA2" }).waitFor()
+  await tap([3], 1)
+  await page.locator(".column .held", { hasText: "ZEBRA1" }).waitFor()
+  await tap([2], 1)
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.locator(".entry .held").waitFor()
+  await isOn("ZEBRA2")
+  const [held, next] = [page.locator(".held"), page.locator(".take").nth(3)]
+  const { y, height } = (await held.boundingBox())!
+  expect((await next.boundingBox())!.y).toBeGreaterThanOrEqual(y + height - 1)
+
+  // The finger stays on what it tapped while the one above it closes.
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.setViewportSize({ width: 390, height: 640 })
+  await tap([5], 1)
+  await page.locator(".list").evaluate((list) => (list.scrollTop = 180))
+  const lower = page.locator(".take").nth(6)
+  const before = (await lower.boundingBox())!.y
+  await tap([6], 1)
+  expect(Math.abs((await lower.boundingBox())!.y - before)).toBeLessThan(2)
   await visitor.finish()
 }, 20_000)
 
@@ -939,16 +1031,48 @@ test("should save a snippet and show its text wherever its phrase was said", asy
   await visitor.see("Write the text it stands for.")
   await text.fill("ada@example.com\nor call me")
   await visitor.button("Save").click()
-  const snippet = page.locator(".snippet")
+  await phrase.waitFor({ state: "detached" })
+  const snippet = page.getByLabel("Snippets").locator(".row").filter({ hasNotText: "Add a snippet" })
   expect(await snippet.innerText()).toBe("zebra1\nada@example.com or call me")
 
   await snippet.click()
   await phrase.fill("ZEBRA2")
   await text.fill("ada@example.com")
   await visitor.button("Save").click()
-  await page.getByLabel("Add a name or term").waitFor()
+  await phrase.waitFor({ state: "detached" })
   expect(await snippet.innerText()).toBe("ZEBRA2\nada@example.com")
   for (const sent of visitor.sent) expect(sent).not.toContain("ada@example.com")
+
+  // What was typed is still there when it can't be saved.
+  await visitor.context.setOffline(true)
+  await snippet.click()
+  await phrase.fill("another one")
+  await visitor.button("Save").click()
+  await visitor.see("Can’t reach Sooth.")
+  expect(await phrase.inputValue()).toBe("another one")
+  await visitor.context.setOffline(false)
+  await visitor.button("Close without saving").click()
+  await snippet.filter({ hasText: "ZEBRA2" }).waitFor()
+
+  // An answer that comes late leaves alone what someone writes by then.
+  const { promise: answers, resolve: answer } = Promise.withResolvers<void>()
+  const isWrite = (request: { method(): string }) => request.method() !== "GET"
+  await page.route("**/api/**", async (route) => {
+    if (isWrite(route.request())) await answers
+    await route.continue()
+  })
+  await snippet.click()
+  await visitor.button("Save").click()
+  await visitor.button(/^Add a snippet/).click()
+  await phrase.fill("half")
+  const saved = page.waitForResponse((response) => isWrite(response.request()))
+  answer()
+  await saved
+  await page.keyboard.type(" way")
+  await page.waitForTimeout(200)
+  await page.keyboard.type(" there")
+  expect(await phrase.inputValue()).toBe("half way there")
+  await visitor.button("Close without saving").click()
 
   server.openRouter.answer = () => completion("Write to ⟦ZEBRA2⟧ and ⟦paste here⟧.")
   const audio = speak(1, 2)
@@ -971,7 +1095,7 @@ test("should save a snippet and show its text wherever its phrase was said", asy
   expect(await page.locator(".words li").allInnerTexts()).toEqual(["Threa"])
   await page.getByRole("link", { name: "History" }).click()
   await visitor.see("Write to ZEBRA2")
-  await visitor.finish()
+  await visitor.finish(/ERR_INTERNET_DISCONNECTED/)
 }, 20_000)
 
 test("should say there is no room for more than 100 words", async () => {

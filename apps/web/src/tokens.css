@@ -10,13 +10,12 @@
   /* One palette, whatever the system's mode. */
   color-scheme: dark;
   --ground: #05070b;
-  /* The surfaces on it: a list, what lies on a list, and what someone chose there. */
-  --sheet: #0f141e;
-  --raised: #182030;
-  --chosen: #222d42;
+  /* The plain pebbles on it, and what is fainter: a field, and what is under the pointer. */
+  --pebble: #1a2334;
+  --pebble-dim: #111824;
+  --field: var(--pebble-dim);
   --edge: #2b3549;
   --ink: #e6e9ef;
-  /* Also the outline of a field: `edge` is too close to the ground for that. */
   --quiet: #8f99ac;
   /* What was said, and small signs of the stone's mouth. */
   --voice: #7fa2e8;
@@ -26,14 +25,12 @@
   --stone: #1e3766;
   /* Text on it, and its mouth. */
   --on-stone: #f4f7fc;
-  /* The page someone is on. */
-  --here: #2b4a84;
-  --primary: var(--stone);
-  --on-primary: var(--on-stone);
+  /* The pebble that matters most, and a switch that is on. */
+  --light: #a9c2f5;
+  --on-light: #0c1a35;
+  --off: #4a566c;
 
   --target: 44px;
-  --tool-inset: 14px;
-  --gap: 6px;
 
   --text-held: 23px;
   --text-title: 26px;
@@ -49,12 +46,13 @@
 
 /* What lies on the stone keeps its part, in colours that can be read there. */
 .held {
-  --raised: #152a50;
+  --pebble: #152a50;
+  --pebble-dim: #152a50;
+  /* Hollowed out of it. */
+  --field: #0a1530;
   --edge: #5871a3;
   --ink: var(--on-stone);
   --quiet: #a7b7d8;
-  --voice: #a9c2f5;
+  --voice: var(--light);
   --struck: #8ea3cf;
-  --primary: var(--voice);
-  --on-primary: #0c1a35;
 }

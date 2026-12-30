@@ -123,12 +123,14 @@ export class LiveSettings {
   saveSnippet = (snippet: Snippet, old = snippet.phrase): Promise<void> => {
     const { phrase, text } = snippet
     const isOld = (other: Snippet) => isSamePhrase(other.phrase, old)
+    const isNew = (other: Snippet) => isSamePhrase(other.phrase, phrase)
     const addedAt = Date.now()
     return this.save({
       apply: ({ snippets, ...others }) => ({
         ...others,
         snippets: snippets.some(isOld)
-          ? snippets.map((other) => (isOld(other) ? snippet : other))
+          ? // Between the two writes of a new phrase, both are saved.
+            snippets.filter((other) => isOld(other) || !isNew(other)).map((other) => (isOld(other) ? snippet : other))
           : [...snippets, snippet],
       }),
       send: async () => {

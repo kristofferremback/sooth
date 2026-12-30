@@ -1,6 +1,7 @@
+import { mix } from "@sooth/client/one-stone"
 import type { Rect, StoneSize, StoneState, StoneView } from "../shared"
 import { lineWords } from "./line-words"
-import { BEND, LONG, mix, moves, RIM, STONE, StoneMotion } from "@sooth/web/stone-motion"
+import { BEND, LONG, moves, RIM, STONE, StoneMotion } from "@sooth/web/stone-motion"
 import { WordLine } from "./word-line"
 import { WrittenText } from "./written-text"
 

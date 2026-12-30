@@ -2,16 +2,13 @@ import { useEffect } from "react"
 import { WhatDeletingDoes } from "./delete-account"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
-import { SaidText } from "./said-text"
+import { Held, MouthPlace } from "./one-stone"
 import { SignIn } from "./sign-in"
-import { Screen, StoneFoot } from "./ui"
+import { Screen, Title, wear } from "./ui"
 
-const EXAMPLE = {
-  raw:
-    "So um can you rename get user by ID to fetch user no sorry to find user in the Tria backend and then like " +
-    "check that the sign in tests still pass",
-  text: "Rename getUserById to findUser in the Threa backend, then check that the sign-in tests still pass.",
-}
+const EXAMPLE = "Rename getUserById to findUser, then check that the sign-in tests still pass."
+/** What was said besides that. */
+const SHED = ["so um", "can you", "fetch user no sorry to", "and like"]
 
 export function Welcome({ expired }: { expired: boolean }) {
   const { pathname, search, searchParams } = useLocation()
@@ -44,33 +41,33 @@ export function Welcome({ expired }: { expired: boolean }) {
     )
   }
   return (
-    <Screen
-      title="Sooth turns the way you talk into the way you write"
-      beside
-      stone={
-        <>
-          <div className="texts">
-            <SaidText {...EXAMPLE} />
-            <p className="text written">{EXAMPLE.text}</p>
-          </div>
-          <StoneFoot />
-        </>
-      }
-    >
-      <div className="inset welcome">
+    <main className="hero">
+      <div>
+        <Title>Sooth turns the way you talk into the way you write</Title>
         <p className="quiet">
           Your recordings are locked. Only your own key opens them.{" "}
           <Link href="/transparency">See who can see what</Link>
         </p>
-      </div>
-      <SignIn next={next} />
-      <div className="inset welcome">
-        <p className="quiet">
+        <SignIn next={next} />
+        <p className="links">
           <Link href="/download">Get the app</Link>
           <Link href="/privacy">Privacy policy</Link>
         </p>
       </div>
-    </Screen>
+      <div className="example-stone">
+        <Held>
+          <p className="written">{EXAMPLE}</p>
+          <MouthPlace />
+        </Held>
+        <p className="shed" aria-hidden="true">
+          {SHED.map((words) => (
+            <del key={words} className="said" style={{ borderRadius: wear(words, 17) }}>
+              {words}
+            </del>
+          ))}
+        </p>
+      </div>
+    </main>
   )
 }
 

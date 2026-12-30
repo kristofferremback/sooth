@@ -80,7 +80,7 @@ function SendCode({ sent }: { sent(email: string): void }) {
           />
         )}
       </Field>
-      <button className="primary" disabled={busy}>
+      <button className="tool" disabled={busy}>
         Send code
       </button>
     </form>

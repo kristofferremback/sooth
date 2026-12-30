@@ -10,15 +10,13 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
   type ComponentProps,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from "react"
 import { Icon } from "./icon"
-import { Mark } from "./mark"
-import { Stone } from "./stone"
+import { MouthPlace, Perch, useChewing, useWatched } from "./one-stone"
 
 const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
 
@@ -54,12 +52,12 @@ export const useNotice = () => useContext(NoticeContext)
 /** For when the button that was pressed goes away with what it removed. */
 export const focusHeading = () => document.querySelector("h1")?.focus({ preventScroll: true })
 
-/** The one beside or under the list. A text that is open in the list isn't one. */
-const stone = () => document.querySelector<HTMLElement>("main > .held")
-export const focusStone = () => stone()?.focus({ preventScroll: true })
+/** Of several it is the last. */
+const held = () => [...document.querySelectorAll<HTMLElement>("main .held")].at(-1)
+export const focusHeld = () => held()?.focus({ preventScroll: true })
 
-/** Gives the stone, or without one the page, the focus when what had it is gone. */
-export function useFocusStays() {
+/** Gives what the stone holds, or without that the page, the focus when what had it is gone. */
+function useFocusStays() {
   const last = useRef<Node>(null)
   useEffect(() => {
     const focused = ({ target }: FocusEvent) => (last.current = target as Node)
@@ -68,111 +66,114 @@ export function useFocusStays() {
   }, [])
   useEffect(() => {
     if (document.activeElement === document.body && last.current?.isConnected === false) {
-      if (stone()) focusStone()
+      if (held()) focusHeld()
       else focusHeading()
     }
   })
 }
 
-/** When what is around `element` has changed: it stays where it was, or as near to that as all of it can be seen. */
-export function keepInPlace(element: HTMLElement, top: number) {
-  const sheet = element.closest(".sheet")
-  if (!sheet) return
-  const [now, room] = [element.getBoundingClientRect(), sheet.getBoundingClientRect()]
-  sheet.scrollTop += now.top - Math.max(room.top, Math.min(top, room.bottom - now.height - 8))
-}
-
 let firstScreen = true
 
-/**
- * One page. Its heading takes the focus whenever it changes, except when the browser has just loaded it. A page with a
- * stone fills the window: the stone at the bottom holds what matters most, and the rest is above it, ending at the stone
- * or starting `fromTop`. In a wide window the stone can be `beside` it.
- */
-export function Screen({
-  title,
-  hideTitle = false,
-  mark,
-  stone,
-  beside = false,
-  fromTop = false,
-  children,
-}: {
-  title: string
-  hideTitle?: boolean
-  mark?: ReactNode
-  stone?: ReactNode
-  beside?: boolean
-  fromTop?: boolean
-  children?: ReactNode
-}) {
+/** The heading takes the focus whenever the page changes, except when the browser has just loaded it. */
+export function Title({ children: title, hidden = false }: { children: string; hidden?: boolean }) {
   useEffect(() => {
     document.title = title === "Sooth" ? title : `${title} – Sooth`
     if (!firstScreen) focusHeading()
     firstScreen = false
   }, [title])
-  const heading = (
-    <h1 tabIndex={-1} className={hideTitle ? "unseen" : undefined}>
+  return (
+    <h1 tabIndex={-1} className={hidden ? "unseen" : undefined}>
       {title}
     </h1>
   )
-  if (stone === undefined) {
-    return (
-      <main className="sheet">
-        {mark}
-        {heading}
-        {children}
-      </main>
-    )
-  }
+}
+
+/** A page to read, or to fill in. */
+export function Screen({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <main className={`split${beside ? " beside" : ""}${fromTop ? " from-top" : ""}`}>
-      {children && (
-        <div className="sheet">
-          <div className="lines-up">
-            {heading}
-            {children}
-          </div>
-        </div>
-      )}
-      {stone && (
-        <section className="held" tabIndex={-1} aria-label={children ? "In the stone" : undefined}>
-          {!children && heading}
-          {stone}
-        </section>
-      )}
+    <main className="paper">
+      <Title>{title}</Title>
+      {children}
     </main>
   )
 }
 
-const WIDE = matchMedia("(min-width: 760px)")
-const onWide = (changed: () => void) => {
-  WIDE.addEventListener("change", changed)
-  return () => WIDE.removeEventListener("change", changed)
+/** A page of rows, which fills the window. The stone opens them: beside the list where there is room, and else in it. */
+export function ListScreen(props: {
+  title: string
+  className?: string
+  /** A field that stays when the list is scrolled. */
+  top?: ReactNode
+  children: ReactNode
+}) {
+  const { title, className = "", top, children } = props
+  const list = useRef<HTMLDivElement>(null)
+  const lines = useRef<HTMLDivElement>(null)
+  useWatched(list, lines)
+  useFocusStays()
+  return (
+    <main className={`split ${className}`}>
+      {top}
+      <div ref={list} className="list">
+        <div ref={lines} className="lines">
+          <Title hidden>{title}</Title>
+          {children}
+        </div>
+      </div>
+      <div className="column">
+        <Perch />
+      </div>
+    </main>
+  )
 }
-/** Whether there is room for the stone beside the rest. The styles ask the same. */
-export const useWide = () => useSyncExternalStore(onWide, () => WIDE.matches)
 
-/** The end of what the stone holds, with its mouth. */
-export function StoneFoot(props: { chewing?: boolean; children?: ReactNode; tools?: ReactNode }) {
-  const size = useWide() ? 150 : 84
+/** The end of what the stone holds, with its mouth. That closes it when it can be closed. */
+export function StoneFoot(props: { children?: ReactNode; tools?: ReactNode; close?: () => void }) {
   return (
     <div className="foot">
-      <span className="mouth-place">
-        {props.chewing ? <Stone expression="chewing" size={size} /> : <Mark size={size} />}
-      </span>
       <div className="when">{props.children}</div>
+      <MouthPlace close={props.close} />
       {props.tools && <div className="tools">{props.tools}</div>}
     </div>
   )
 }
 
+/** Most loading is over before anyone needs to be told about it. */
+function useLate() {
+  const [late, setLate] = useState(false)
+  useTimeout(!late, 400, () => setLate(true))
+  return late
+}
+
+/** The stone chews while something loads. */
 export function Loading({ children = "Loading" }: { children?: string }) {
+  useChewing(useLate())
   return (
-    <p className="loading inset" role="status">
-      <Stone expression="chewing" size={44} />
-      <span className="unseen">{children}</span>
+    <p className="unseen" role="status">
+      {children}
     </p>
+  )
+}
+
+/** For a page that isn't there yet. Before anything is, the stone has no place either: then it waits in the middle. */
+export function LoadingScreen({ first = false }: { first?: boolean }) {
+  const late = useLate()
+  if (first) {
+    return (
+      <main className="alone">
+        <Loading />
+        {late && <Perch />}
+      </main>
+    )
+  }
+  return (
+    <main className="split">
+      <Loading />
+      <div className="list" />
+      <div className="column">
+        <Perch />
+      </div>
+    </main>
   )
 }
 
@@ -337,10 +338,31 @@ export function ConfirmButton({
   )
 }
 
+/** The selected one of a few has the stone's mouth. */
+export function Option<T extends string>(props: {
+  group: string
+  option: { id: T; name: string; description?: string }
+  value: T
+  onChange: (value: T) => void
+}) {
+  const { group, option, value, onChange } = props
+  const { id, name, description } = option
+  return (
+    <label className="option">
+      <input className="unseen" type="radio" name={group} checked={id === value} onChange={() => onChange(id)} />
+      <span className="name">
+        {name}
+        {description && <span className="about">{description}</span>}
+      </span>
+      <MouthPlace on={id === value} />
+    </label>
+  )
+}
+
 /** One of a few, next to each other. */
 export function Switch<T extends string>(props: {
   label: string
-  options: readonly { id: T; name: string; description?: string }[]
+  options: readonly { id: T; name: string }[]
   value: T
   onChange: (value: T) => void
 }) {
@@ -348,16 +370,7 @@ export function Switch<T extends string>(props: {
   return (
     <div className="switch" role="radiogroup" aria-label={props.label}>
       {props.options.map((option) => (
-        <label key={option.id} title={option.description}>
-          <input
-            className="unseen"
-            type="radio"
-            name={name}
-            checked={option.id === props.value}
-            onChange={() => props.onChange(option.id)}
-          />
-          {option.name}
-        </label>
+        <Option key={option.id} group={name} option={option} value={props.value} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -391,7 +404,7 @@ export class CrashGuard extends Component<{ children: ReactNode }, { crashed: bo
   override render() {
     if (!this.state.crashed) return this.props.children
     return (
-      <main className="app">
+      <main className="paper">
         <h1>Sooth stopped working</h1>
         <p>What you’ve said is safe on the server.</p>
         <button className="primary" onClick={() => location.reload()}>
@@ -410,4 +423,15 @@ export function Section({ title, children }: { title: string; children: ReactNod
       <div>{children}</div>
     </section>
   )
+}
+
+/** Every pebble is worn a little differently, and always the same way: how its corners are rounded. */
+export function wear(text: string, size: number): string {
+  let hash = 7
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  const corner = (index: number, part: number) =>
+    `${(size * part * (0.86 + (((hash >> (index * 4)) & 15) / 15) * 0.3)).toFixed(1)}px`
+  const across = [corner(0, 1), corner(1, 1), corner(2, 0.95), corner(3, 0.95)]
+  const down = [corner(4, 1.22), corner(5, 1.22), corner(1, 0.72), corner(3, 0.72)]
+  return `${across.join(" ")} / ${down.join(" ")}`
 }

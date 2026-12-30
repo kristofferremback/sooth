@@ -16,10 +16,10 @@ import {
 } from "@sooth/protocol"
 import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
-import { Icon } from "./icon"
+import { BesideList, Held, useWide } from "./one-stone"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
-import { ButtonRow, Column, Group, LinkRow, OpenableRow, Row } from "./row"
+import { ButtonRow, Group, LinkRow, OpenableRow, OpenableRows, Row } from "./row"
 import { SaidText } from "./said-text"
 import {
   ConfirmButton,
@@ -27,9 +27,10 @@ import {
   explain,
   Failure,
   Field,
-  focusHeading,
+  focusHeld,
   Loading,
-  Screen,
+  Option,
+  StoneFoot,
   useBusy,
   useLoad,
   useNotice,
@@ -42,66 +43,66 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   const [busy, run] = useBusy()
   return (
     <SettingsList>
-      <Column>
-        {!live && (
-          <section className="group inset">
-            <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
-            <Link className="primary" href="/">
-              Unlock this browser
-            </Link>
-          </section>
-        )}
-        <Group title="How Sooth writes">
-          {live && <Choices live={live.settings} />}
-          <UsageRow free={me.free} />
-        </Group>
-      </Column>
-      <Column>
-        <Group title="Recovery key and passkeys">
-          {live && (
-            <LinkRow
-              icon="key"
-              name="Save your key"
-              about="It opens everything you’ve said, anywhere."
-              href="/recovery-key"
-            />
-          )}
-          <Passkeys />
-        </Group>
-        <Group title="Devices">
-          <Devices />
-          <LinkRow icon="download" name="Get the app" href="/download" />
-          {me.owner && <Invites />}
-        </Group>
-        <Group title="Privacy">
-          <LinkRow icon="eye" name="Who can see what" href="/transparency" />
-          <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
-        </Group>
-        <Group title="Signing out">
-          <ButtonRow
-            icon="leave"
-            name="Sign out"
-            about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
-            disabled={busy}
-            onClick={() =>
-              run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
-            }
+      {!live && <Locked />}
+      <Group title="How Sooth writes">
+        {live && <Choices live={live.settings} />}
+        <UsageRow free={me.free} />
+      </Group>
+      <Group title="Recovery key and passkeys">
+        {live && (
+          <LinkRow
+            icon="key"
+            name="Save your key"
+            about="It opens everything you’ve said, anywhere."
+            href="/recovery-key"
           />
-        </Group>
-        <Group title="Deleting your account">
-          <LinkRow icon="trash" name="Delete account" href="/delete-account" />
-        </Group>
-      </Column>
+        )}
+        <Passkeys />
+      </Group>
+      <Group title="Devices">
+        <Devices />
+        <LinkRow icon="download" name="Get the app" href="/download" />
+        {me.owner && <Invites />}
+      </Group>
+      <Group title="Privacy">
+        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
+        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+      </Group>
+      <Group title="Signing out">
+        <ButtonRow
+          icon="leave"
+          name="Sign out"
+          about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
+          disabled={busy}
+          onClick={() =>
+            run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
+          }
+        />
+      </Group>
+      <Group title="Deleting your account">
+        <LinkRow icon="trash" name="Delete account" href="/delete-account" />
+      </Group>
     </SettingsList>
   )
 }
 
-export function SettingsList({ children }: { children: ReactNode }) {
-  return (
-    <Screen title="Settings" hideTitle fromTop stone={null}>
-      {children}
-    </Screen>
+function Locked() {
+  const held = (
+    <Held>
+      <div className="texts">
+        <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
+        <Link className="primary" href="/">
+          Unlock this browser
+        </Link>
+      </div>
+      <StoneFoot />
+    </Held>
   )
+  return useWide() ? <BesideList>{held}</BesideList> : held
+}
+
+export function SettingsList({ children }: { children: ReactNode }) {
+  return <OpenableRows title="Settings">{children}</OpenableRows>
 }
 
 export function UsageRow({ free }: { free: Me["free"] }) {
@@ -166,17 +167,10 @@ export function Choice<T extends string>(props: {
 }) {
   const { icon, name: title, options, value, onChange, children } = props
   return (
-    <OpenableRow icon={icon} name={title} value={options.find(({ id }) => id === value)?.name}>
+    <OpenableRow icon={icon} name={title} value={options.find(({ id }) => id === value)?.name} chooses>
       <div role="radiogroup" aria-label={title}>
-        {options.map(({ id, name, description }) => (
-          <label key={id} className="option">
-            <input className="unseen" type="radio" name={title} checked={id === value} onChange={() => onChange(id)} />
-            <span className="name">
-              {name}
-              {description && <span className="about">{description}</span>}
-            </span>
-            <Icon name="tick" size={20} />
-          </label>
+        {options.map((option) => (
+          <Option key={option.id} group={title} option={option} value={value} onChange={onChange} />
         ))}
       </div>
       {children}
@@ -229,7 +223,7 @@ function useRemove(remove: (id: string) => Promise<unknown>, reload: () => Promi
       await remove(id)
       await reload()
       say({ text: "Removed", unseen: true })
-      focusHeading()
+      focusHeld()
     } catch (error) {
       say({ text: explain(error), failed: true })
     }
@@ -241,7 +235,7 @@ export function Devices() {
   const { data: devices, error, reload } = useLoad(api.devices)
   const remove = useRemove(api.revokeDevice, reload)
   return (
-    <>
+    <OpenableRow icon="computer" name="Devices" value={devices && (devices.map(({ name }) => name).join(", ") || "None")}>
       {error ? <Failure error={error} retry={reload} /> : !devices && <Loading />}
       {devices?.map(({ id, name, kind, lastUsedAt }) => (
         <Row
@@ -259,7 +253,7 @@ export function Devices() {
           />
         </Row>
       ))}
-    </>
+    </OpenableRow>
   )
 }
 
@@ -269,7 +263,11 @@ function Passkeys() {
   const { add, busy, problem } = useAddPasskey(() => void reload())
   const remove = useRemove(api.deletePasskey, () => Promise.all([reload(), refresh()]))
   return (
-    <>
+    <OpenableRow
+      icon="fingerprint"
+      name="Passkeys"
+      value={passkeys && (passkeys.map(({ name }) => name).join(", ") || "None")}
+    >
       {error ? <Failure error={error} retry={reload} /> : !passkeys && <Loading />}
       {passkeys?.map(({ id, name, createdAt }) => (
         <Row key={id} icon="fingerprint" name={`Passkey made in ${name}`} about={when(createdAt)}>
@@ -294,7 +292,7 @@ function Passkeys() {
       <p className="problem" role="alert">
         {problem}
       </p>
-    </>
+    </OpenableRow>
   )
 }
 
