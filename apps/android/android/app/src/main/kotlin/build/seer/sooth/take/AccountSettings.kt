@@ -18,6 +18,9 @@ private const val WORDS_MAX = 100
 private const val REFRESH_WITHIN_MS = 2_000L
 private val json = Json { ignoreUnknownKeys = true }
 
+/** The server gets the settings, and of the snippets only what someone says for them. */
+class Known(val settings: TakeSettings = TakeSettings(), val snippets: List<Snippet> = emptyList())
+
 /**
  * The account's words and settings for the bubble, which has no connection of its own between takes. They stay sealed in
  * a file, and only what changed since is asked for when a take starts. packages/client/src/live-settings.ts writes them.
@@ -38,6 +41,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     private class Content(
         val kind: String,
         val word: String = "",
+        val phrase: String = "",
         val addedAt: Double = 0.0,
         val text: String = "",
         val transcriptionModel: String? = null,
@@ -50,16 +54,22 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     private var isRead = false
 
     /** The latest there are if [server] says so soon, or else those from before. None without the recovery key. */
-    suspend fun latest(server: Server): TakeSettings = withContext(Dispatchers.IO) {
-        try {
-            val userId = vault.userId ?: return@withContext TakeSettings()
+    suspend fun latest(server: Server): Known = withContext(Dispatchers.IO) {
+        read { userId ->
             withTimeoutOrNull(REFRESH_WITHIN_MS) { refresh(server, userId) }
             open(read(userId))
-        } catch (error: IOException) {
-            // The Keystore, as a server that can't be reached is no reason to go without.
-            logFailure("Reading the settings", error)
-            TakeSettings()
         }
+    }
+
+    /** Those that are on the phone already. */
+    fun known(): Known = read { open(read(it)) }
+
+    private inline fun read(known: (userId: String) -> Known): Known = try {
+        vault.userId?.let(known) ?: Known()
+    } catch (error: IOException) {
+        // The Keystore, as a server that can't be reached is no reason to go without.
+        logFailure("Reading the settings", error)
+        Known()
     }
 
     @Synchronized
@@ -104,8 +114,8 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         isRead = true
     }
 
-    private fun open(stored: Stored): TakeSettings {
-        val box = vault.pieces ?: return TakeSettings()
+    private fun open(stored: Stored): Known {
+        val box = vault.pieces ?: return Known()
         val contents = stored.pieces.mapNotNull { (id, version, content) ->
             try {
                 content?.let { json.decodeFromString<Content>(box.open(id, version, it)) }
@@ -115,12 +125,14 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             }
         }
         val choices = contents.find { it.kind == "choices" }
-        return TakeSettings(
+        val settings = TakeSettings(
             words = contents.filter { it.kind == "word" }.sortedBy { it.addedAt }.take(WORDS_MAX).map { it.word },
             transcriptionModel = choices?.transcriptionModel,
             cleanupModel = choices?.cleanupModel,
             cleanupLevel = choices?.cleanupLevel,
             cleanupInstructions = contents.find { it.kind == "instructions" }?.text,
         )
+        val snippets = contents.filter { it.kind == "snippet" }.take(SNIPPETS_MAX).map { Snippet(it.phrase, it.text) }
+        return Known(settings, snippets)
     }
 }

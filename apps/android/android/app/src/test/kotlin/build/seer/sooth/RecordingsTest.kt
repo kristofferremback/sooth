@@ -13,6 +13,7 @@ import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeSettings
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.Vault
+import build.seer.sooth.take.Wishes
 import build.seer.sooth.take.fetchAudio
 import build.seer.sooth.take.readRecoveryKey
 import build.seer.sooth.take.runAgain
@@ -102,7 +103,7 @@ class RecordingsTest {
         val file = TakeFile.create(folder.root, Sealer { key })
         File(folder.root, file.id).mkdirs()
         try {
-            runAgain(server, file, TakeContext(before = "Hello"), settings) { added ->
+            runAgain(server, file, TakeContext(before = "Hello"), Wishes(settings, emptyList())) { added ->
                 for (word in listOf(speak(3), speak(4), PAUSE)) {
                     file.append(word, word.size)
                     added()
@@ -139,7 +140,7 @@ class RecordingsTest {
     @Test
     fun `should have the settings of the account, also when the server can't be reached`() {
         fun settings(vault: Vault = newVault()) = AccountSettings(File(folder.root, "settings"), Sealer { key }, vault)
-        fun latest(settings: AccountSettings) = runBlocking { settings.latest(server) }
+        fun latest(settings: AccountSettings) = runBlocking { settings.latest(server) }.settings
         assertEquals(TakeSettings(), latest(settings()))
         unlock()
         val first = TakeSettings(listOf("Threa"), "deepgram/nova-3")

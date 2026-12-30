@@ -1,11 +1,12 @@
 import type { LiveSettings } from "@sooth/client/live-settings"
+import { readSnippet } from "@sooth/client/snippets"
 import { readWords } from "@sooth/client/words"
-import type { WordsChange } from "@sooth/protocol"
+import type { Snippet, WordsChange } from "@sooth/protocol"
 import { WORDS_MAX } from "@sooth/protocol/models"
 import { useState } from "react"
-import { StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet, View } from "react-native"
 import { AboveStone } from "./above-stone"
-import { useConnection, useSettings } from "./account"
+import { useConnection, useSettings, useSnippets } from "./account"
 import { Icon } from "./icon"
 import { colors, onStone } from "./look"
 import type { SoothState } from "./NativeSooth"
@@ -13,6 +14,7 @@ import { useNotice } from "./notice"
 import { explain } from "./server"
 import {
   Failure,
+  Field,
   IconButton,
   Input,
   LowScroll,
@@ -49,16 +51,27 @@ export function WordsScreen({ state, unlock }: { state: SoothState; unlock: () =
 
 function WordList({ live }: { live: LiveSettings }) {
   const { words } = useSettings(live)
+  const snippets = useSnippets(live)
   const say = useNotice()
   /** Null when someone isn't choosing several. */
   const [chosen, setChosen] = useState<string[] | null>(null)
+  /** The snippet in the stone. Without a phrase it is a new one. */
+  const [open, setOpen] = useState<Snippet | null>(null)
   const [typed, setTyped] = useState("")
   const change = (words: WordsChange) =>
     live.changeWords(words).catch((error: unknown) => {
       say({ text: `Your words weren’t saved. ${explain(error)}`, failed: true })
       throw error
     })
-  useBack(chosen !== null, () => setChosen(null))
+  const stop = () => {
+    setChosen(null)
+    setOpen(null)
+  }
+  useBack(chosen !== null || open !== null, stop)
+  const choose = (word: string) => {
+    setOpen(null)
+    setChosen([word])
+  }
 
   // Some may be gone: removed here just now, or by another device.
   const left = chosen && words.filter((word) => chosen.includes(word))
@@ -70,18 +83,26 @@ function WordList({ live }: { live: LiveSettings }) {
           <Picked
             key={picked.join()}
             count={picked.length}
-            stop={() => setChosen(null)}
-            remove={() => change({ remove: picked }).then(() => setChosen(null), () => {})}
+            stop={stop}
+            remove={() => change({ remove: picked }).then(stop, () => {})}
           />
+        ) : open ? (
+          <SnippetForm key={open.phrase} old={open} live={live} close={stop} />
         ) : (
-          <AddWord words={words} change={change} typed={typed} type={setTyped} />
+          <AddWord
+            words={words}
+            change={change}
+            typed={typed}
+            type={setTyped}
+            addSnippet={() => setOpen({ phrase: "", text: "" })}
+          />
         )
       }
     >
       <LowScroll>
-        {!words.length && (
+        {!words.length && !snippets.length && (
           <Words color="quiet" style={styles.line}>
-            Sooth spells what you add here your way.
+            Sooth spells what you add here your way. A snippet writes a longer text when you say a phrase.
           </Words>
         )}
         {words.length >= NEAR_LIMIT && (
@@ -105,11 +126,26 @@ function WordList({ live }: { live: LiveSettings }) {
                 key={word}
                 word={word}
                 remove={() => change({ remove: [word] }).catch(() => {})}
-                choose={() => setChosen([word])}
+                choose={() => choose(word)}
               />
             ),
           )}
         </View>
+        {!picked &&
+          snippets.map((snippet) => (
+            <Press
+              key={snippet.phrase.toLowerCase()}
+              style={[styles.snippet, open?.phrase === snippet.phrase && styles.open]}
+              onPress={() => setOpen(snippet)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: open?.phrase === snippet.phrase }}
+            >
+              <Words numberOfLines={1}>{snippet.phrase}</Words>
+              <Words size="small" voice="firm" color="quiet" numberOfLines={1}>
+                {snippet.text}
+              </Words>
+            </Press>
+          ))}
       </LowScroll>
     </AboveStone>
   )
@@ -181,13 +217,78 @@ function Picked({ count, stop, remove }: { count: number; stop: () => void; remo
   )
 }
 
+function SnippetForm({ old, live, close }: { old: Snippet; live: LiveSettings; close: () => void }) {
+  const [phrase, setPhrase] = useState(old.phrase)
+  const [text, setText] = useState(old.text)
+  const [problem, setProblem] = useState<{ problem: string; field?: keyof Snippet } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const isNew = !old.phrase
+  const attempt = (action: () => Promise<void>) => {
+    setBusy(true)
+    return action().then(close, (error: unknown) => {
+      setProblem({ problem: explain(error) })
+      setBusy(false)
+    })
+  }
+  const { asking, button } = useConfirm({ asks: true, action: () => attempt(() => live.removeSnippet(old.phrase)) })
+  const save = () => {
+    const read = readSnippet({ phrase, text }, live.getSnippets(), old)
+    if ("problem" in read) return setProblem(read)
+    void attempt(() => live.saveSnippet(read.snippet, old.phrase || undefined))
+  }
+  const problemOf = (field: keyof Snippet) => (problem?.field === field ? problem.problem : null)
+  return (
+    <>
+      <ScrollView style={styles.fields} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+        <Field
+          label="When you say"
+          problem={problemOf("phrase")}
+          placeholder="my email address"
+          value={phrase}
+          onChangeText={setPhrase}
+          autoFocus={isNew}
+          autoCapitalize="none"
+        />
+        <Field
+          label="Sooth writes"
+          problem={problemOf("text")}
+          placeholder="you@example.com"
+          value={text}
+          onChangeText={setText}
+          autoCapitalize="none"
+          multiline
+          style={styles.long}
+        />
+        <Problem>{problem && !problem.field ? problem.problem : null}</Problem>
+      </ScrollView>
+      <View style={[styles.bar, styles.under]}>
+        <IconButton icon="close" label="Close without saving" color="ink" style={styles.atStart} onPress={close} />
+        <Words size="reading" style={styles.fill} accessibilityLiveRegion="polite">
+          {asking && "Remove this?"}
+        </Words>
+        {!isNew && (
+          <IconButton
+            icon="trash"
+            label={asking ? "Remove this for good" : "Remove"}
+            color={asking ? "onDanger" : "ink"}
+            style={asking && styles.asks}
+            {...button}
+          />
+        )}
+        <IconButton icon="tick" label="Save" color="ink" style={styles.atEnd} onPress={save} disabled={busy} />
+      </View>
+    </>
+  )
+}
+
 function AddWord(props: {
   words: string[]
   change: (words: WordsChange) => Promise<unknown>
   typed: string
   type: (text: string) => void
+  addSnippet: () => void
 }) {
-  const { words, change, typed, type } = props
+  const { words, change, typed, type, addSnippet } = props
   const [problem, setProblem] = useState<string | null>(null)
   const add = () => {
     const read = readWords(typed, words)
@@ -213,6 +314,12 @@ function AddWord(props: {
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
+        />
+        <IconButton
+          icon="snippet"
+          label="Add a snippet: a phrase that Sooth writes as another text"
+          color="ink"
+          onPress={addSnippet}
         />
         <IconButton icon="add" label="Add" color={typed.trim() ? "ink" : "quiet"} style={styles.atEnd} onPress={add} />
       </View>
@@ -240,6 +347,19 @@ const styles = StyleSheet.create({
   circle: { width: 16, height: 16, borderWidth: 1.4, borderRadius: 8, borderColor: colors.quiet },
   asks: { backgroundColor: colors.danger },
   checked: { backgroundColor: onStone.voice },
+  snippet: {
+    minHeight: 48,
+    justifyContent: "center",
+    marginHorizontal: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 18,
+  },
+  open: { backgroundColor: colors.dock },
+  fields: { flexGrow: 0, flexShrink: 1 },
+  form: { gap: 10 },
+  long: { maxHeight: 140, paddingHorizontal: 0, borderWidth: 0, borderBottomWidth: 1, borderRadius: 0 },
+  under: { marginTop: 4 },
   bar: { flexDirection: "row", alignItems: "center", minHeight: 48, marginTop: -8 },
   field: { flex: 1, borderBottomWidth: 0, fontSize: 19, lineHeight: 25 },
   atStart: { marginLeft: -12, marginRight: 4 },

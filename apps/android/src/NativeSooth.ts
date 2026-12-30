@@ -13,6 +13,10 @@ export interface SoothState {
   accessibility: string
   batteryExempt: boolean
   bubbleShown: boolean
+  /** The server may get to know what is on the screen. */
+  readScreen: boolean
+  /** Saying "paste here" pastes. */
+  pasteCopied: boolean
   /** What signing out would lose. */
   unsentTakes: number
   /** Those of them that the bubble no longer shows, and that go to the server by themselves. */
@@ -32,6 +36,7 @@ export interface Refusal {
 
 export interface RecentText {
   id: string
+  /** With the snippets in it. */
   text: string
   createdAt: number
 }
@@ -72,8 +77,11 @@ export interface Spec extends TurboModule {
   sealPiece(id: string, version: number, text: string): Promise<string>
   openPiece(id: string, version: number, sealed: string): Promise<string>
 
-  /** The server writes the recording out once more, with this context and these settings as JSON. Saves nothing. */
-  runAgain(id: string, context: string, settings: string): Promise<WrittenAgain>
+  /**
+   * The server writes the recording out once more, with this context and these settings as JSON, and listens for these
+   * phrases. Saves nothing.
+   */
+  runAgain(id: string, context: string, settings: string, phrases: string[]): Promise<WrittenAgain>
   stopRunningAgain(): void
   /** Sends the recordings that the server refused once more. */
   retryHeld(): void
@@ -97,6 +105,8 @@ export interface Spec extends TurboModule {
   setPendingSignIn(value: string | null): Promise<void>
 
   setBubbleShown(shown: boolean): void
+  setReadScreen(on: boolean): void
+  setPasteCopied(on: boolean): void
   /** Remembers that the person doesn't want this part of the set-up. */
   skipStep(step: string): void
   copy(text: string): void

@@ -8,6 +8,7 @@ import android.security.keystore.KeyProperties
 import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Credentials
 import build.seer.sooth.take.LinkKey
+import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
@@ -16,10 +17,11 @@ import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeEvent
 import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeList
-import build.seer.sooth.take.TakeSettings
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.Vault
+import build.seer.sooth.take.Wishes
 import build.seer.sooth.take.fetchAudio
+import build.seer.sooth.take.fillInToRead
 import build.seer.sooth.take.keepFailure
 import build.seer.sooth.take.logFailure
 import build.seer.sooth.take.runAgain
@@ -57,7 +59,7 @@ class Sooth(private val context: Context) {
     val diagnostics = Diagnostics.of(context, http, credentials, scope)
     val takes = TakeList(
         File(context.filesDir, "takes"), sealer, http, BuildConfig.SERVER, credentials, recent,
-        accountSettings, scope,
+        accountSettings, scope, { settings.pasteCopied },
         onChange = ::changed,
     ) { notifyReady(context, it) }
 
@@ -132,13 +134,19 @@ class Sooth(private val context: Context) {
         recent.clear()
     }
 
+    /** The texts in [recent] as someone reads them. */
+    fun recentToRead(): List<RecentText> {
+        val snippets = accountSettings.known().snippets
+        return recent.list().map { it.copy(text = fillInToRead(it.text, snippets)) }
+    }
+
     /** What the server makes of a recording now. Nothing is saved. */
-    suspend fun runAgain(id: String, context: TakeContext, settings: TakeSettings): TakeEvent.Result = again.run {
+    suspend fun runAgain(id: String, context: TakeContext, wishes: Wishes): TakeEvent.Result = again.run {
         ask { server ->
             val opus = fetchAudio(server, vault, id)
             val file = TakeFile.create(againDir, sealer)
             File(againDir, file.id).mkdirs()
-            runAgain(server, file, context, settings) { added ->
+            runAgain(server, file, context, wishes) { added ->
                 decodeOpus(opus) { pcm ->
                     file.append(pcm, pcm.size)
                     added()

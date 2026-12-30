@@ -25,6 +25,22 @@ class Settings(context: Context, private val onChange: () -> Unit) {
             onChange()
         }
 
+    /** Whether the server may get to know what is on the screen when a take starts. */
+    var readScreen: Boolean
+        get() = preferences.getBoolean("read_screen", true)
+        set(value) {
+            preferences.edit { putBoolean("read_screen", value) }
+            onChange()
+        }
+
+    /** Whether someone can say where what they copied goes. */
+    var pasteCopied: Boolean
+        get() = preferences.getBoolean("paste_copied", false)
+        set(value) {
+            preferences.edit { putBoolean("paste_copied", value) }
+            onChange()
+        }
+
     var size: Size
         get() = Size.entries.find { it.name == preferences.getString("size", null) } ?: Size.SMALL
         set(value) = preferences.edit { putString("size", value.name) }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 import { readLinkKey } from "@sooth/protocol"
-import { joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
+import { completion, joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
 import { Backend, DEVICE_PORT } from "./backend"
 import { Phone } from "./phone"
 
@@ -360,4 +360,58 @@ test("should change words, settings and devices from the phone", async () => {
     cleanupLevel: "light",
     cleanupInstructions: "Never end with a period.",
   })
+})
+
+test("should write a snippet and what was copied where someone says so, if they let Sooth paste that", async () => {
+  await signIn()
+  await phone.openApp()
+  await giveRecoveryKey()
+  await phone.press("Words")
+  await phone.press("Add a snippet: a phrase that Sooth writes as another text")
+  await phone.press("When you say")
+  await phone.paste("my address")
+  await phone.press("Sooth writes")
+  await phone.paste("ada@example.com")
+  await phone.press("Save")
+  await phone.see("Add a name or term")
+  await phone.see("ada@example.com")
+
+  const { server } = backend
+  const heard = "zebra1 my address paste here"
+  const dictate = async () => {
+    await phone.openField("text", "Hello")
+    await phone.tap("stone")
+    await phone.until(({ settled }) => settled === heard, "the words in the panel")
+    await phone.tap("tick")
+    await phone.until(({ unsent }) => unsent === 0, "the take to be saved")
+  }
+  server.provider.writes = () => heard
+  server.openRouter.answer = () => completion("I am ⟦my address⟧ and ⟦paste here⟧ then ⟦Paste here⟧ too")
+  await phone.hear(joinAudio(speak(1), PAUSE))
+  try {
+    await phone.tell("copy", { text: "what was copied" })
+    await dictate()
+    expect(await phone.typed()).toBe("Hello I am ada@example.com and paste here then Paste here too")
+
+    await phone.openApp()
+    await phone.press("Settings")
+    await phone.scrollTo("Paste what you’ve copied")
+    await phone.press("Paste what you’ve copied")
+    await phone.press("Read the screen")
+    await dictate()
+    await phone.until(({ state }) => state === "Rest", "rest")
+    expect(await phone.typed()).toBe("Hello I am ada@example.com and what was copied then what was copied too")
+    await phone.openApp()
+    await phone.press("History")
+    await phone.see("I am ada@example.com and [paste] then [paste] too")
+    const [last, first] = await backend.recordings()
+    expect([first!.context.before, last!.context.before]).toEqual(["Hello", ""])
+    const requests = JSON.stringify(server.openRouter.requests)
+    expect(requests).toContain("my address")
+    expect(requests).not.toContain("ada@example.com")
+    expect(requests).not.toContain("what was copied")
+  } finally {
+    server.provider.writes = said
+    backend.holdTexts()()
+  }
 })

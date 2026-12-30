@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import build.seer.sooth.take.PASTE_MARK
 import build.seer.sooth.take.RecentText
 
 const val RECORDING_CHANNEL = "recording-now"
@@ -34,11 +35,18 @@ fun canNotifyReady(context: Context): Boolean {
 
 /** For a text that came when nobody was waiting for it any more. Without its words, as the phone may be locked. */
 fun notifyReady(context: Context, text: RecentText) {
-    val copy = Intent(context, CopyReceiver::class.java).setData(Uri.fromParts("take", text.id, null))
+    // A copy would take the place of what belongs in it.
+    val hasPaste = PASTE_MARK in text.text
+    val action = if (hasPaste) {
+        PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    } else {
+        val copy = Intent(context, CopyReceiver::class.java).setData(Uri.fromParts("take", text.id, null))
+        PendingIntent.getBroadcast(context, 0, copy, PendingIntent.FLAG_IMMUTABLE)
+    }
     val notification = Notification.Builder(context, READY_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(context.getString(R.string.ready_notification))
-        .setContentIntent(PendingIntent.getBroadcast(context, 0, copy, PendingIntent.FLAG_IMMUTABLE))
+        .setContentTitle(context.getString(if (hasPaste) R.string.ready_in_app else R.string.ready_notification))
+        .setContentIntent(action)
         .setAutoCancel(true)
         .build()
     context.getSystemService(NotificationManager::class.java).notify(text.id, READY_NOTIFICATION_ID, notification)
@@ -55,7 +63,8 @@ fun copyText(context: Context, text: String) {
 class CopyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.data?.schemeSpecificPart ?: return
-        context.sooth.recent.find(id)?.let { copyText(context, it.text) }
+        val sooth = context.sooth
+        sooth.recentToRead().find { it.id == id }?.let { copyText(context, it.text) }
     }
 }
 

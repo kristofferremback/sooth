@@ -24,6 +24,9 @@ export interface Item {
   take: Take | null
 }
 
+/** Puts the snippets in a text. */
+export type Fill = (text: string) => string
+
 /** A text in the list. `held` when the stone has it, and one that `opens` is then the first line of the stone. */
 export function TakeRow(props: {
   item: Item
@@ -31,9 +34,10 @@ export function TakeRow(props: {
   opens: boolean
   held: boolean
   run: Run | undefined
+  fill: Fill
   press: () => void
 }) {
-  const { item, query, opens, held, run, press } = props
+  const { item, query, opens, held, run, fill, press } = props
   const { createdAt, text, take } = item
   const isOpen = opens && held
   const { fontScale } = useWindowDimensions()
@@ -56,7 +60,7 @@ export function TakeRow(props: {
           Can’t be opened
         </Words>
       ) : (
-        <Preview text={text} take={take?.opened ?? null} query={query} />
+        <Preview text={fill(text)} raw={take?.opened?.raw ?? ""} query={query} />
       )}
       {run ? (
         <Words size="small" voice="firm" color="voice" style={styles.time}>
@@ -78,8 +82,8 @@ function Length({ ms }: { ms: number }) {
 }
 
 /** The start of the take, or the part that was searched for in the voice it was found in. */
-function Preview({ text, take, query }: { text: string; take: OpenedRecording | null; query: string }) {
-  const found = query ? findInRecording(take ?? { text, raw: "" }, query) : null
+function Preview({ text, raw, query }: { text: string; raw: string; query: string }) {
+  const found = query ? findInRecording({ text, raw }, query) : null
   if (!found) {
     return (
       <Words voice="written" numberOfLines={2} style={styles.text}>
@@ -113,6 +117,7 @@ interface HeldProps {
   copied: boolean
   copy: (text: string) => void
   run: Run | undefined
+  fill: Fill
   start: (take: OpenedRecording) => void
   stop: () => void
   keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
@@ -121,14 +126,15 @@ interface HeldProps {
 }
 
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
-export function HeldTake({ item, close, copied, copy, run, start, stop, keep, drop, remove }: HeldProps) {
+export function HeldTake({ item, close, copied, copy, run, fill, start, stop, keep, drop, remove }: HeldProps) {
   const { createdAt, text, take } = item
   const opened = take?.opened ?? null
   const [version, setVersion] = useState<Version>("new")
   const [busy, setBusy] = useState(false)
   const done = run?.state === "done" ? run : null
   const shown = done && version === "new" ? done.result : opened
-  const written = shown?.text ?? text
+  const marked = shown?.text ?? text
+  const written = marked && fill(marked)
 
   const name = day(createdAt)
   const at = name === "Today" ? clock(createdAt) : `${name} ${clock(createdAt)}`

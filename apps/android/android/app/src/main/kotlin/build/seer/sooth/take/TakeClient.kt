@@ -71,7 +71,7 @@ class TakeClient(
     private val context: TakeContext,
     private val scope: CoroutineScope,
     /** Asked again for every connection, as they may be why the server refused the one before. */
-    private val settings: suspend () -> TakeSettings,
+    private val wishes: suspend () -> Wishes,
     /** An earlier process may have told the server about this take. */
     private val resumed: Boolean = false,
     private val silenceMs: Long = SILENCE_MS,
@@ -145,17 +145,17 @@ class TakeClient(
             .build()
         expectWord()
         // While it connects, so that nobody waits for both.
-        socket = server.http.newWebSocket(request, Listener(scope.async { settings() }))
+        socket = server.http.newWebSocket(request, Listener(scope.async { wishes() }))
     }
 
-    private inner class Listener(private val settings: Deferred<TakeSettings>) : WebSocketListener() {
+    private inner class Listener(private val wishes: Deferred<Wishes>) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) {
             opened = true
-            val message = ClientMessage.Start(file.id, context, settings.await(), save)
+            val (settings, phrases) = wishes.await().run { settings to phrases }
             // It may have ended while that was asked for.
             if (webSocket !== socket) return@on
             started = true
-            send(message)
+            send(ClientMessage.Start(file.id, context, settings, phrases, save))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {

@@ -45,6 +45,9 @@ data class TakeSettings(
     val cleanupInstructions: String? = null,
 )
 
+/** What someone has set up for every take: also what they may say for a text that the server doesn't get to see. */
+class Wishes(val settings: TakeSettings, val phrases: List<String>)
+
 @Serializable
 sealed interface ClientMessage {
     @Serializable
@@ -53,6 +56,7 @@ sealed interface ClientMessage {
         val takeId: String,
         val context: TakeContext,
         val settings: TakeSettings,
+        val phrases: List<String> = emptyList(),
         val save: Boolean = true,
     ) : ClientMessage
 
