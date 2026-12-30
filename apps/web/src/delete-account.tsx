@@ -10,7 +10,7 @@ export function WhatDeletingDoes() {
       <ul className="points">
         <li>Your recordings: the sound, what you said and what was written.</li>
         <li>Your words, your instructions and your settings.</li>
-        <li>Your email address, your devices and your passkeys.</li>
+        <li>Your email address, also at WorkOS, which signs you in. Your devices and your passkeys.</li>
       </ul>
       <p>
         Sooth keeps how much you used and what it cost, without your email address. Backups can have the rest for a few

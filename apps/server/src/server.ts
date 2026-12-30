@@ -1,12 +1,12 @@
 import type { BunRequest, Server, ServerWebSocket } from "bun"
 import { FRAME_HEADER_BYTES, MAX_FRAME_AUDIO_BYTES, type Change } from "@sooth/protocol"
 import { createApiRoutes, type Handler, type Routes } from "./api"
-import { Auth, GOOGLE_ENDPOINTS, redirect, type GoogleEndpoints } from "./auth"
+import { Auth, redirect } from "./auth"
 import { createBlobs } from "./blobs"
 import { OPENROUTER_URL } from "./cleanup"
 import type { Config } from "./config"
 import { openDatabase, openLocalDatabase, type Store } from "./db"
-import { EmailCodes, WORKOS_URL } from "./email-codes"
+import { EmailCodes } from "./email-codes"
 import { errorResponse, HttpError, notFound, securityHeaders } from "./http"
 import { Keys } from "./keys"
 import { createLatestVersion, LATEST_RELEASE_URL } from "./latest-version"
@@ -18,6 +18,7 @@ import { Pieces } from "./pieces"
 import { DEFAULT_TIMING, type Timing } from "./timing"
 import { createTranscription, type ProviderOverrides } from "./transcription"
 import { Usage } from "./usage"
+import { WORKOS_URL, WorkOs } from "./workos"
 
 /** What an hour of talking became, sealed, in any script. */
 const MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -38,7 +39,6 @@ export interface ServerDeps {
   timing?: Partial<Timing>
   providers?: ProviderOverrides
   openRouterUrl?: string
-  google?: GoogleEndpoints
   workOsUrl?: string
   latestReleaseUrl?: string
 }
@@ -50,7 +50,7 @@ export interface SoothServer {
 }
 
 export async function createServer(config: Config, deps: ServerDeps = {}): Promise<SoothServer> {
-  const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER_URL, google = GOOGLE_ENDPOINTS } = deps
+  const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER_URL } = deps
   const latestVersion = createLatestVersion(deps.latestReleaseUrl ?? LATEST_RELEASE_URL, log)
   const timing = { ...DEFAULT_TIMING, ...deps.timing }
   const { baseUrl } = config
@@ -58,11 +58,12 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   const local = openLocalDatabase(config.dataDir)
   const keys = await Keys.open(local, blobs, timing.keyRetryMs, log)
   const store: Store = { db: openDatabase(config.dataDir, keys), local, keys }
-  const workOsKey = config.auth.kind === "google" && config.auth.workOsKey
-  const emailCodes = workOsKey
-    ? new EmailCodes(workOsKey, deps.workOsUrl ?? WORKOS_URL, timing.emailCodeMs, log)
-    : null
-  const auth = new Auth(config, store, google, emailCodes, log)
+  const workOs =
+    config.auth.kind === "workos"
+      ? new WorkOs(config.auth.apiKey, config.auth.clientId, deps.workOsUrl ?? WORKOS_URL, log)
+      : null
+  const signIn = workOs && { workOs, emailCodes: new EmailCodes(workOs, timing.emailCodeMs) }
+  const auth = new Auth(config, store, signIn, log)
   const changesAfter = (userId: string, number: number, limit: number): Change[] =>
     [...pieces.after(userId, number, limit), ...recordings.after(userId, number, limit)]
       .sort((a, b) => a.number - b.number)
@@ -98,7 +99,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
     }
   }
 
-  const signIn: Handler = async (req) => {
+  const callback: Handler = async (req) => {
     try {
       return await auth.callback(req)
     } catch (error) {
@@ -132,7 +133,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       },
     },
     "/login": { GET: (req) => auth.login(new URL(req.url).searchParams.get("next") ?? "/") },
-    "/auth/callback": { GET: signIn },
+    "/auth/callback": { GET: callback },
     // An invite is for an email address, so signing in with that address is all it takes.
     "/invite/:token": { GET: () => redirect("/") },
   }
@@ -192,7 +193,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       await takes.shutdown()
       // Closes at once. Its promise never resolves after a server-side ws.close() (Bun 1.3.14), so it isn't awaited.
       void server.stop(true)
-      await emailCodes?.close()
+      await signIn?.emailCodes.close()
       await keys.close()
       store.db.close()
       local.close()

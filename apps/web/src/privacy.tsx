@@ -44,8 +44,9 @@ export function Privacy() {
       <Section title="What we can see">
         <ul className="points">
           <li>
-            Your email address, which we get from Google when you sign in there, or from you if you ask for a code by
-            email. We don’t get your password.
+            Your email address, which we get when you sign in with Google, or from you if you ask for a code by email. We
+            don’t get your password. With Google, we can also see the name and picture you have there, but we don’t use
+            them.
           </li>
           <li>Your devices and passkeys: their names, and when a device was last used.</li>
           <li>
@@ -92,10 +93,10 @@ export function Privacy() {
             Both store them in the EU.
           </li>
           <li>
-            <a href="https://policies.google.com/privacy">Google</a> handles your sign-in if you sign in with Google. If
-            you ask for a code by email, <a href="https://workos.com/legal/privacy">WorkOS</a> gets your email address and
-            sends it. WorkOS makes an account for the address, which we delete there once you’ve used the code or it has
-            expired.
+            <a href="https://workos.com/legal/privacy">WorkOS</a> signs you in and keeps an account for you with your
+            email address and when you signed in. If you use <a href="https://policies.google.com/privacy">Google</a>,
+            WorkOS also gets your IP address, and the name and picture you have there. If you ask for a code by email and
+            don’t use it, we delete the address there again.
           </li>
           <li>
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
@@ -127,7 +128,7 @@ export function Privacy() {
       <Section title="Deleting your account">
         <p>
           You can <Link href="/delete-account">delete it here</Link>. Your recordings, words, settings, email address,
-          devices and passkeys go at once.
+          devices and passkeys go at once, and so does your account at WorkOS.
         </p>
       </Section>
       <Section title="Your rights">

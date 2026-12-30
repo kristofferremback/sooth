@@ -5,8 +5,8 @@ const LOCAL = { AUTH_DISABLED: "true", OPENROUTER_API_KEY: "x", DEEPGRAM_API_KEY
 const PRODUCTION = {
   BASE_URL: "https://sooth.example/",
   SESSION_SECRET: "s".repeat(32),
-  GOOGLE_CLIENT_ID: "id",
-  GOOGLE_CLIENT_SECRET: "secret",
+  WORKOS_API_KEY: "key",
+  WORKOS_CLIENT_ID: "id",
   OWNER_EMAILS: "Me@Example.com, you@example.com",
   OPENROUTER_API_KEY: "x",
   SONIOX_API_KEY: "x",
@@ -32,6 +32,7 @@ test.each([
   ["an S3 setting is missing", { ...PRODUCTION, S3_REGION: "" }, "S3_REGION"],
   ["no provider has a key", { ...LOCAL, DEEPGRAM_API_KEY: "" }, "DEEPGRAM_API_KEY"],
   ["what may be given away isn't an amount", { ...PRODUCTION, FREE_MONTHLY_USD: "lots" }, "FREE_MONTHLY_USD"],
+  ["nobody could sign in", { ...PRODUCTION, WORKOS_CLIENT_ID: "" }, "WORKOS_CLIENT_ID"],
   ["the session secret is short", { ...PRODUCTION, SESSION_SECRET: "hunter2" }, "SESSION_SECRET"],
 ])("should refuse to start when %s", (_name, env, named) => {
   expect(() => parseConfig(env)).toThrow(named)

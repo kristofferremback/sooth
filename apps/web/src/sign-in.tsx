@@ -1,6 +1,6 @@
 import { Api, ApiRequestError } from "@sooth/client"
 import { useEffect, useState, type SubmitEvent } from "react"
-import { explain, Field, focusHeading, useBusy, useLoad, useNotice } from "./ui"
+import { explain, Field, focusHeading, useBusy, useNotice } from "./ui"
 
 const api = new Api(location.origin, null)
 const SENT = "sooth:code-sent"
@@ -25,7 +25,6 @@ function whyNot(error: unknown): string {
 /** Both ways in. `next` is the path to go to after that. */
 export function SignIn({ next }: { next: string }) {
   const [email, setEmail] = useState(lastSent)
-  const { data: ways, error } = useLoad(api.signInWays)
   const say = useNotice()
   if (email) {
     const back = () => {
@@ -45,13 +44,12 @@ export function SignIn({ next }: { next: string }) {
       <a className="primary" href={`/login?${new URLSearchParams({ next })}`}>
         Sign in with Google
       </a>
-      {/* Has its place from the start, so that nothing moves when it turns out to be there. */}
-      {ways?.emailCode !== false && <SendCode hidden={!ways && !error} sent={sent} />}
+      <SendCode sent={sent} />
     </div>
   )
 }
 
-function SendCode({ hidden, sent }: { hidden: boolean; sent(email: string): void }) {
+function SendCode({ sent }: { sent(email: string): void }) {
   const [email, setEmail] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
@@ -69,7 +67,7 @@ function SendCode({ hidden, sent }: { hidden: boolean; sent(email: string): void
     })
   }
   return (
-    <form className="add" onSubmit={send} noValidate style={{ visibility: hidden ? "hidden" : undefined }}>
+    <form className="add" onSubmit={send} noValidate>
       <Field label="Or get a code by email" problem={problem}>
         {(field) => (
           <input

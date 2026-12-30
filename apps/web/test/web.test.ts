@@ -689,7 +689,7 @@ test("should turn away an address until an owner invites it", async () => {
   await owner.setUp()
 
   const friend = await Visitor.open(server)
-  server.google.account = "friend@example.com"
+  server.workOs.account = "friend@example.com"
   await friend.signIn("/device?code=ABCD-1234")
   await friend.heading("You’re not invited yet")
   const again = friend.page.getByRole("link", { name: "Sign in with Google" })
@@ -763,7 +763,7 @@ test("should start over with the other account when it signed in in the same bro
   await page.goto(`/device?code=${start.userCode}`)
   await visitor.see("It will act as owner@example.com")
 
-  server.google.account = email
+  server.workOs.account = email
   await (await context.newPage()).goto("/login")
   const friendCookie = await visitor.cookie()
   await visitor.button("Allow").click()
@@ -788,7 +788,7 @@ test("should make no key for another account than the one it is shown to", async
   await visitor.button("I’ve saved it").click()
   const email = "friend@example.com"
   await server.request("POST", "/api/invites", await visitor.cookie(), { email })
-  server.google.account = email
+  server.workOs.account = email
   await (await visitor.context.newPage()).goto("/login")
 
   await visitor.page.getByLabel(/last four characters/i).fill(unused.slice(-4))
@@ -947,7 +947,7 @@ test("should let anyone sign up for a free hour a month, and delete the account 
   const server = startServer({ FREE_MONTHLY_USD: "20" })
   const owner = await Visitor.open(server)
   await owner.setUp()
-  server.google.account = "stranger@example.com"
+  server.workOs.account = "stranger@example.com"
   const stranger = await Visitor.open(server)
   const { page } = stranger
   await stranger.setUp()
@@ -978,7 +978,7 @@ test("should show an owner what everyone used, and anyone else their own", async
   await (await owner.dictation())(1)
   const email = "friend@example.com"
   await server.request("POST", "/api/invites", await owner.cookie(), { email })
-  server.google.account = email
+  server.workOs.account = email
   const friend = await Visitor.open(server)
   await friend.setUp()
   const dictate = await friend.dictation()

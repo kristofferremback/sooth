@@ -1,8 +1,8 @@
 # Sooth
 
 Sooth is a dictation app. You talk, it types: live words while you speak, and cleaned-up text when you stop. This
-repository has the server, its web app and a command line client. People sign in with Google, or with a code by email if
-the server has a WorkOS key: those an owner invited, or anyone when the server gives away an hour a month
+repository has the server, its web app and a command line client. People sign in with Google or with a
+code by email, both through WorkOS: those an owner invited, or anyone when the server gives away an hour a month
 (`FREE_MONTHLY_USD`).
 
 - `apps/server`: the server

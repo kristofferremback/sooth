@@ -23,7 +23,6 @@ import type { Timing } from "../src/timing"
 
 export const SECRETS = {
   SESSION_SECRET: "session-secret-session-secret-session-secret",
-  GOOGLE_CLIENT_SECRET: "google-client-secret",
   WORKOS_API_KEY: "workos-secret",
   OPENROUTER_API_KEY: "openrouter-secret",
   DEEPGRAM_API_KEY: "deepgram-secret",
@@ -167,58 +166,61 @@ export function completion(content: string, finishReason = "stop"): Response {
   return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }], usage })
 }
 
-/** Google that says yes to whatever email the "code" is. A browser is sent straight back as `account`. */
-class FakeGoogle {
-  account = OWNER
-  private readonly server = Bun.serve({
-    port: 0,
-    fetch: async (req) => {
-      const { pathname, searchParams } = new URL(req.url)
-      if (pathname === "/auth") {
-        const back = new URLSearchParams({ code: this.account, state: searchParams.get("state")! })
-        return Response.redirect(`${searchParams.get("redirect_uri")}?${back}`)
-      }
-      const email = new URLSearchParams(await req.text()).get("code")
-      const claims = Buffer.from(JSON.stringify({ email, email_verified: true })).toString("base64url")
-      return Response.json({ id_token: `header.${claims}.signature` })
-    },
-  })
-  readonly endpoints = {
-    authorize: `http://localhost:${this.server.port}/auth`,
-    token: `http://localhost:${this.server.port}/token`,
-  }
-  stop(): void {
-    void this.server.stop(true)
-  }
-}
-
-/** Remembers what it would have emailed. */
+/**
+ * Remembers what it would have emailed. With Google it says yes to whatever email the "code" is, and sends a browser
+ * straight back as `account`.
+ */
 class FakeWorkOs {
+  account = OWNER
   readonly emails: { to: string; code: string }[] = []
-  /** Whom it has an account for. */
-  readonly users = new Set<string>()
+  /** Whom it has an account for, and whether they showed that the address is theirs. */
+  readonly users = new Map<string, boolean>()
   status = 200
+  /** How someone who comes back with a code signed in there. */
+  method = "GoogleOAuth"
   private readonly server = Bun.serve({
     port: 0,
     fetch: async (req) => {
       if (this.status !== 200) return new Response("no", { status: this.status })
+      const { pathname, searchParams } = new URL(req.url)
+      const path = pathname.replace("/user_management/", "")
+      if (path === "authorize") {
+        const back = new URLSearchParams({ code: this.account, state: searchParams.get("state")! })
+        return Response.redirect(`${searchParams.get("redirect_uri")}?${back}`)
+      }
       if (req.headers.get("authorization") !== `Bearer ${SECRETS.WORKOS_API_KEY}`) return new Response("", { status: 401 })
-      const { pathname } = new URL(req.url)
+      const user = (email: string) => ({ id: email, email, email_verified: this.users.get(email) })
+      if (path === "users") {
+        const email = searchParams.get("email")!
+        return Response.json({ data: this.users.has(email) ? [user(email)] : [] })
+      }
       if (req.method === "DELETE") {
-        this.users.delete(decodeURIComponent(pathname.split("/").at(-1)!))
-        return new Response(null, { status: 204 })
+        const known = this.users.delete(decodeURIComponent(path.split("/")[1]!))
+        return new Response(null, { status: known ? 204 : 404 })
       }
       const body = (await req.json()) as Record<string, string>
-      if (body.email!.endsWith(".invalid")) {
-        return Response.json({ code: "email_domain_not_deliverable" }, { status: 400 })
+      if (path === "magic_auth") return this.sendCode(body.email!)
+      const google = body.grant_type === "authorization_code"
+      const email = google ? body.code! : body.email!
+      const known = body.client_secret === SECRETS.WORKOS_API_KEY && body.client_id === "workos-client"
+      if (!known || (!google && !this.emails.some(({ to, code }) => to === email && code === body.code))) {
+        return Response.json({ error: "invalid_grant" }, { status: 400 })
       }
-      this.users.add(body.email!)
-      const code = String(100_000 + this.emails.length)
-      this.emails.push({ to: body.email!, code })
-      return Response.json({ code, user_id: body.email }, { status: 201 })
+      if (google && this.users.get(email) === false) {
+        return Response.json({ code: "email_verification_required", email }, { status: 403 })
+      }
+      this.users.set(email, true)
+      return Response.json({ user: user(email), authentication_method: google ? this.method : "MagicAuth" })
     },
   })
   readonly url = `http://localhost:${this.server.port}`
+  private sendCode(email: string): Response {
+    if (email.endsWith(".invalid")) return Response.json({ code: "email_domain_not_deliverable" }, { status: 400 })
+    if (!this.users.has(email)) this.users.set(email, false)
+    const code = String(100_000 + this.emails.length)
+    this.emails.push({ to: email, code })
+    return Response.json({ code, user_id: email }, { status: 201 })
+  }
   async isEmpty(): Promise<void> {
     const deadline = Date.now() + 4_000
     while (this.users.size && Date.now() < deadline) await Bun.sleep(5)
@@ -269,7 +271,6 @@ export class TestServer {
   readonly provider = new FakeProvider()
   readonly openRouter = new FakeOpenRouter()
   readonly logs: { event: string; fields?: LogFields }[] = []
-  readonly google = new FakeGoogle()
   readonly workOs = new FakeWorkOs()
   readonly releases = new FakeReleases()
   readonly tokens: string[] = []
@@ -290,7 +291,6 @@ export class TestServer {
     await (await this.server).stop()
     this.provider.stop()
     this.openRouter.stop()
-    this.google.stop()
     this.workOs.stop()
     this.releases.stop()
     rmSync(this.dir, { recursive: true, force: true })
@@ -303,14 +303,13 @@ export class TestServer {
       PORT: String(this.port),
       DATA_DIR: this.dir,
       BLOB_DIR: this.blobDir,
-      GOOGLE_CLIENT_ID: "google-client",
+      WORKOS_CLIENT_ID: "workos-client",
       OWNER_EMAILS: OWNER,
       ...this.env,
     })
     return createServer(config, {
       log: (event, fields) => this.logs.push({ event, fields }),
       openRouterUrl: this.openRouter.url,
-      google: this.google.endpoints,
       workOsUrl: this.workOs.url,
       latestReleaseUrl: this.releases.url,
       ...this.deps,

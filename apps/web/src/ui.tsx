@@ -27,6 +27,7 @@ export function explain(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
     if (error.code === "account_changed") return "This browser is signed in to another account now."
+    if (error.code === "not_deleted") return "Your account isn’t deleted yet. Try again in a moment."
     if (error.status === null) return UNREACHABLE
     if (error.status === 404) return "That’s already gone. Reload the page to see what’s left."
   }

@@ -9,6 +9,7 @@ import { hashSecret, newSecret } from "./ids"
 import { dropInvites } from "./invites"
 import type { Log } from "./log"
 import { ensureUser, findUser, findUserId, type User } from "./users"
+import { UnverifiedEmail, type WorkOs } from "./workos"
 
 const SESSION_COOKIE = "sooth_session"
 const STATE_COOKIE = "sooth_oauth"
@@ -18,15 +19,6 @@ const LAST_USED_THROTTLE_MS = 60_000
 
 const addressBody = z.object({ email: z.email().toLowerCase() })
 const codeBody = z.object({ code: z.string().regex(/^\d{6}$/) })
-
-export interface GoogleEndpoints {
-  authorize: string
-  token: string
-}
-export const GOOGLE_ENDPOINTS: GoogleEndpoints = {
-  authorize: "https://accounts.google.com/o/oauth2/v2/auth",
-  token: "https://oauth2.googleapis.com/token",
-}
 
 export interface Actor {
   user: User
@@ -41,9 +33,8 @@ export class Auth {
   constructor(
     private readonly config: Config,
     private readonly store: Store,
-    private readonly google: GoogleEndpoints,
-    /** Null when this server only knows Google. */
-    readonly emailCodes: EmailCodes | null,
+    /** Null when sign-in is off. */
+    private readonly signIn: { workOs: WorkOs; emailCodes: EmailCodes } | null,
     private readonly log: Log,
   ) {
     this.devEmail = config.auth.kind === "disabled" ? (config.ownerEmails[0] ?? "dev@localhost") : null
@@ -99,41 +90,37 @@ export class Auth {
 
   login(next: string): Response {
     const path = this.safeNextPath(next)
-    if (this.config.auth.kind === "disabled") return redirect(path)
+    if (!this.signIn) return redirect(path)
     const state = newSecret()
-    const params = new URLSearchParams({
-      client_id: this.config.auth.clientId,
-      redirect_uri: this.redirectUri(),
-      response_type: "code",
-      scope: "openid email",
-      state,
-      // Without it Google picks the last account again, so nobody could switch.
-      prompt: "select_account",
-    })
-    return redirect(`${this.google.authorize}?${params}`, [
+    return redirect(this.signIn.workOs.googleUrl(`${this.config.baseUrl}/auth/callback`, state), [
       this.cookie(STATE_COOKIE, `${state}:${encodeURIComponent(path)}`, 600),
     ])
   }
 
   async callback(req: Request): Promise<Response> {
     const { auth } = this.config
-    if (auth.kind === "disabled") return redirect("/")
+    if (!this.signIn || auth.kind === "disabled") return redirect("/")
     const params = new URL(req.url).searchParams
     const code = params.get("code")
     const [state] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
     if (!code || !state || params.get("state") !== state) {
       throw new HttpError(400, "bad_callback", "Sign-in expired. Try again.")
     }
-    const session = this.startSession(await this.googleEmail(code, auth), auth)
+    const { workOs, emailCodes } = this.signIn
+    const user = await workOs.signInWithGoogle(code).catch(async (error: unknown) => {
+      if (error instanceof UnverifiedEmail && error.email) await emailCodes.forget(error.email.toLowerCase())
+      throw error
+    })
+    const session = await this.startSession(user.email, auth)
     return redirect(this.nextPath(req), [session, this.cookie(STATE_COOKIE, "", 0)])
   }
 
   async sendCode(req: Request): Promise<Response> {
     this.requireOwnPage(req)
     const { email } = await readBody(req, addressBody)
-    if (!this.emailCodes) throw notFound("Signing in by email")
+    if (!this.signIn) throw notFound("Signing in by email")
     // The host in front of the server sets it, whatever the visitor sent.
-    const id = await this.emailCodes.send(email, req.headers.get("x-real-ip"))
+    const id = await this.signIn.emailCodes.send(email, req.headers.get("x-real-ip"))
     return noContent([this.cookie(CODE_COOKIE, id, 600)])
   }
 
@@ -141,19 +128,27 @@ export class Auth {
     this.requireOwnPage(req)
     const { auth } = this.config
     const { code } = await readBody(req, codeBody)
-    if (!this.emailCodes || auth.kind === "disabled") throw notFound("Signing in by email")
-    const email = this.emailCodes.check(readCookie(req, CODE_COOKIE) ?? "", code)
-    return noContent([this.startSession(email, auth), this.cookie(CODE_COOKIE, "", 0)])
+    if (!this.signIn || auth.kind === "disabled") throw notFound("Signing in by email")
+    const user = await this.signIn.emailCodes.use(readCookie(req, CODE_COOKIE) ?? "", code)
+    return noContent([await this.startSession(user.email, auth), this.cookie(CODE_COOKIE, "", 0)])
   }
 
   /** The cookie for whoever has shown that this address is theirs. */
-  private startSession(email: string, auth: AuthConfig & { kind: "google" }): string {
+  private async startSession(email: string, auth: AuthConfig & { kind: "workos" }): Promise<string> {
     const userId = this.admit(email)
     if (!userId) {
       this.log("login_refused")
+      // Without an account here they could never delete the one there.
+      await this.signIn?.workOs.deleteAccount(email)
       throw new HttpError(403, "not_invited", `${email} isn’t invited to Sooth. Ask an owner to invite this address.`)
     }
     return this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000)
+  }
+
+  /** Comes before ours is deleted, so that it can be tried again. */
+  async deleteAtWorkOs({ email }: User): Promise<void> {
+    if (!this.signIn || (await this.signIn.workOs.deleteAccount(email))) return
+    throw new HttpError(502, "not_deleted", "Your account isn’t deleted. Try again in a moment.")
   }
 
   /** Where the sign-in that `req` comes back from was headed. */
@@ -166,33 +161,6 @@ export class Auth {
   /** Also for a browser whose account was just deleted. */
   signedOut(): Response {
     return noContent([this.cookie(SESSION_COOKIE, "", 0)])
-  }
-
-  private async googleEmail(code: string, auth: AuthConfig & { kind: "google" }): Promise<string> {
-    const res = await fetch(this.google.token, {
-      method: "POST",
-      body: new URLSearchParams({
-        code,
-        client_id: auth.clientId,
-        client_secret: auth.clientSecret,
-        redirect_uri: this.redirectUri(),
-        grant_type: "authorization_code",
-      }),
-    })
-    const { id_token: idToken } = res.ok ? ((await res.json()) as { id_token?: string }) : {}
-    if (!idToken) {
-      this.log("google_token_exchange_failed", { status: res.status })
-      throw new HttpError(502, "google_failed", "Google sign-in failed. Try again.")
-    }
-    // It came straight from Google over TLS, so its signature needs no check.
-    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString()) as {
-      email?: string
-      email_verified?: boolean
-    }
-    if (!claims.email || claims.email_verified !== true) {
-      throw new HttpError(403, "unverified_email", "Google did not return a verified email")
-    }
-    return claims.email.toLowerCase()
   }
 
   /** The user id, or null when this server only lets invited people in and this isn't one. */
@@ -213,10 +181,6 @@ export class Auth {
     const expected = Buffer.from(sign(`${userId}.${expiresAt}`, auth.sessionSecret))
     const actual = Buffer.from(cookie)
     return actual.length === expected.length && timingSafeEqual(actual, expected) ? userId : null
-  }
-
-  private redirectUri(): string {
-    return `${this.config.baseUrl}/auth/callback`
   }
 
   private cookie(name: string, value: string, maxAge: number): string {
