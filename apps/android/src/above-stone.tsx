@@ -4,8 +4,11 @@ import { colors, ColorsProvider, onStone, STONE, useWide } from "./look"
 import { NoticePlace } from "./notice"
 import { BehindStatusBar, useInsets } from "./ui"
 
-/** What there is to see, and under it the stone with what there is to do. On a wide screen it is on the right. */
-export function AboveStone({ stone, children }: { stone: ReactNode; children: ReactNode }) {
+/**
+ * What there is to see, and under it the stone with what there is to do. On a wide screen it is on the right, and its
+ * place stays empty when it is null.
+ */
+export function AboveStone({ stone, children }: { stone?: ReactNode; children: ReactNode }) {
   const wide = useWide()
   const { right, bottom, left } = useInsets()
   const { height } = useWindowDimensions()
@@ -17,7 +20,7 @@ export function AboveStone({ stone, children }: { stone: ReactNode; children: Re
         { marginRight: right + 6, marginBottom: bottom, marginLeft: left + 6 },
       ]}
     >
-      <View style={[styles.sheet, wide && styles.narrow]}>
+      <View style={[styles.sheet, wide && stone !== undefined && styles.narrow]}>
         {children}
         <BehindStatusBar color={colors.sheet} />
         <NoticePlace />

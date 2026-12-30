@@ -30,7 +30,7 @@ function Content({ icon, name, about, value }: RowProps) {
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId()
   return (
-    <section className="group inset" aria-labelledby={id}>
+    <section className="group" aria-labelledby={id}>
       <h2 id={id} className="unseen">
         {title}
       </h2>

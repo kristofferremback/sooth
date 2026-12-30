@@ -488,10 +488,16 @@ test("should keep words and settings after a reload, and put back what couldn't 
 
   await page.getByRole("link", { name: "Settings" }).click()
   const level = (name: string) => page.getByRole("radio", { name })
-  await page.getByText("Light", { exact: true }).click()
-  await visitor.see("So, um, can we move the meeting")
+  const example = page.getByText("So, um, can we move the meeting")
+  await page.getByText("Tidies up").click()
+  expect(await example.count()).toBe(0)
+  await page.locator(".option", { hasText: "Light" }).click()
+  await example.waitFor()
+  await page.getByText("Tidies up").click()
+  expect(await example.isVisible()).toBe(false)
   while ((await saved()).cleanupLevel !== "light") await Bun.sleep(20)
   await page.reload()
+  await page.getByText("Tidies up").click()
   await level("Light").and(page.locator(":checked")).waitFor({ state: "attached" })
 
   const instructions = page.getByLabel("How should your text turn out?")
@@ -505,10 +511,15 @@ test("should keep words and settings after a reload, and put back what couldn't 
   expect(await visitor.button("Save instructions").isDisabled()).toBe(true)
 
   await visitor.context.setOffline(true)
-  await page.getByText("Off", { exact: true }).click()
+  await page.getByText("Tidies up").click()
+  await page.locator(".option", { hasText: "Off" }).click()
   await visitor.see("That wasn’t saved. Can’t reach Sooth.")
   expect(await level("Light").isChecked()).toBe(true)
   // It covers none of what is in the stone.
+  await page.getByRole("link", { name: "Words" }).click()
+  await visitor.button("Remove threa").click()
+  await visitor.button("Remove threa for good").click()
+  await visitor.see("Your words weren’t saved. Can’t reach Sooth.")
   await page.setViewportSize({ width: 390, height: 780 })
   const [notice, stone] = [await page.locator(".notice p").boundingBox(), await page.locator(".held").boundingBox()]
   expect(notice!.y + notice!.height).toBeLessThanOrEqual(stone!.y)

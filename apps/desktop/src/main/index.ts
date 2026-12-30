@@ -204,7 +204,7 @@ function start(): void {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         ...(newVersion ? [{ label: `Get Sooth ${newVersion}`, click: download }] : []),
-        { label: "Takes", click: () => main.open("/") },
+        { label: "History", click: () => main.open("/") },
         { label: "Words", click: () => main.open("/words") },
         { label: "Settings", click: () => main.open("/settings") },
         { type: "separator" },

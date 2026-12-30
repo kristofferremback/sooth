@@ -1,13 +1,13 @@
 import { describeAllowance } from "@sooth/client/allowance"
-import { EXAMPLE } from "@sooth/client/example"
 import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
+import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, INSTRUCTIONS_MAX_LENGTH, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
-import { useEffect, useRef, useState } from "react"
-import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from "react-native"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { AccessibilityInfo, Animated, Easing, ScrollView, StyleSheet, View } from "react-native"
 import { AboveStone } from "./above-stone"
 import { useConnection, useSettings, type Account } from "./account"
 import { Icon } from "./icon"
@@ -20,53 +20,41 @@ import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import {
-  Button,
-  ConfirmButton,
-  Failure,
-  Field,
-  Loading,
-  LowScroll,
-  Press,
-  StoneFoot,
-  Switch,
-  useConfirm,
-  Words,
-} from "./ui"
+import { Button, ConfirmButton, Failure, Field, Loading, Press, useConfirm, useInsets, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
-/** What is changed often is at the end, near the thumb. */
+/** What is changed often comes first, and what takes something away last. */
 export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; signIn: SignIn; unlock: () => void }) {
   const { account, error, connect } = useConnection()
+  const { top } = useInsets()
   const live = account?.live?.settings
   return (
-    <AboveStone
-      stone={
-        live ? (
-          <TidiesUp live={live} />
-        ) : account && !state.unlocked ? (
-          <NeedsKey what="Your settings" unlock={unlock} />
-        ) : error ? (
-          <Failure error={error} retry={connect} />
-        ) : (
-          <StoneFoot expression="chewing" />
-        )
-      }
-    >
-      <LowScroll>
+    <AboveStone>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: top + 8, paddingBottom: 8 }}>
         <Group>
-          <WebRow icon="eye" name="Who can see what" url={`${server}/transparency`} />
-          <WebRow icon="lock" name="Privacy policy" url={`${server}/privacy`} />
-          <WebRow icon="code" name="The code" value={version?.short} url={version?.url ?? SOURCE_URL} />
-        </Group>
-        <Group>
-          <WebRow icon="trash" name="Delete your account" url={`${server}/delete-account`} />
-          <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
+          {live ? (
+            <Choices live={live} />
+          ) : (
+            <View style={styles.instead}>
+              {account && !state.unlocked ? (
+                <NeedsKey what="Your settings" unlock={unlock} />
+              ) : error ? (
+                <Failure error={error} retry={connect} />
+              ) : (
+                <Loading />
+              )}
+            </View>
+          )}
+          <BubbleRow on={state.bubbleShown} />
+          <WebRow icon="usage" name="Usage" url={`${server}/usage`} />
           {account?.me.free && (
-            <Words color="quiet" style={styles.allowance}>
+            <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
               {describeAllowance(account.me.free)}
             </Words>
           )}
+        </Group>
+        <Group>
+          <WebRow icon="key" name="Recovery key and passkeys" url={`${server}/settings`} />
         </Group>
         {account && (
           <Group>
@@ -74,9 +62,16 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
             {account.me.owner && <WebRow icon="invite" name="Invite people" url={`${server}/settings`} />}
           </Group>
         )}
-        <BubbleRow on={state.bubbleShown} />
-        {live && <Choices live={live} />}
-      </LowScroll>
+        <Group>
+          <WebRow icon="eye" name="Who can see what" url={`${server}/transparency`} />
+          <WebRow icon="lock" name="Privacy policy" url={`${server}/privacy`} />
+          <WebRow icon="code" name="The code" value={version?.short} url={version?.url ?? SOURCE_URL} />
+        </Group>
+        <Group>
+          <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
+        </Group>
+        <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} />
+      </ScrollView>
     </AboveStone>
   )
 }
@@ -123,28 +118,6 @@ function useChange(live: LiveSettings) {
       // The server may have refused a recording because of what was chosen before.
       .then(() => NativeSooth.retryHeld())
       .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
-}
-
-/** Shows what each level does, instead of explaining it. */
-function TidiesUp({ live }: { live: LiveSettings }) {
-  const { cleanupLevel } = useSettings(live)
-  const change = useChange(live)
-  return (
-    <>
-      <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[cleanupLevel]} />
-      <Words size="reading" voice="written" accessibilityLiveRegion="polite">
-        {EXAMPLE.text[cleanupLevel]}
-      </Words>
-      <View style={styles.levels}>
-        <Switch
-          label="Tidies up"
-          options={CLEANUP_LEVELS.toReversed()}
-          value={cleanupLevel}
-          onChange={(cleanupLevel) => void change({ cleanupLevel })}
-        />
-      </View>
-    </>
-  )
 }
 
 const version = sourceVersion(commit)
@@ -200,6 +173,24 @@ function Choices({ live }: { live: LiveSettings }) {
         value={settings.cleanupModel}
         onChange={(cleanupModel) => void change({ cleanupModel })}
       />
+      <Choice
+        {...row("Tidies up")}
+        icon="tidy"
+        options={CLEANUP_LEVELS.toReversed()}
+        value={settings.cleanupLevel}
+        // It stays open, to show what that does.
+        onChange={(cleanupLevel) => void save({ cleanupLevel })}
+      >
+        <View style={styles.example}>
+          <Words size="small" voice="firm" color="quiet">
+            For example
+          </Words>
+          <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[settings.cleanupLevel]} />
+          <Words voice="written" accessibilityLiveRegion="polite">
+            {EXAMPLE.text[settings.cleanupLevel]}
+          </Words>
+        </View>
+      </Choice>
       {settings.cleanupLevel !== "off" && (
         <Instructions {...row("Your instructions")} saved={settings.cleanupInstructions} change={change} />
       )}
@@ -266,11 +257,14 @@ function Choice<T extends string>({
   options,
   value,
   onChange,
+  children,
 }: Openable & {
   icon: IconName
   options: readonly { id: T; name: string; description?: string }[]
   value: T
   onChange: (value: T) => void
+  /** What the choice does. */
+  children?: ReactNode
 }) {
   return (
     <>
@@ -302,11 +296,15 @@ function Choice<T extends string>({
                       </Words>
                     )}
                   </View>
-                  {checked && <Icon name="tick" color="voice" size={20} />}
+                  {/* Its place is kept, so that no line breaks elsewhere when someone chooses. */}
+                  <View style={!checked && styles.unseen}>
+                    <Icon name="tick" color="voice" size={20} />
+                  </View>
                 </Press>
               )
             })}
           </View>
+          {children}
         </UnderRow>
       )}
     </>
@@ -381,11 +379,14 @@ function WebRow({ icon, name, value, url }: { icon: IconName; name: string; valu
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  allowance: { paddingHorizontal: 14, paddingVertical: 6 },
+  example: { gap: 4, marginTop: 8 },
+  instead: { paddingHorizontal: 14, paddingVertical: 8 },
+  // Under the name above it.
+  allowance: { marginTop: -8, paddingLeft: 48, paddingRight: 14, paddingBottom: 8 },
   switch: { width: 54, height: 32, borderRadius: 16, padding: 3, backgroundColor: colors.edge },
-  levels: { marginTop: 14, marginHorizontal: -6, marginBottom: 8 },
   instructions: { minHeight: 96, textAlignVertical: "top" },
   save: { marginTop: 8 },
+  unseen: { opacity: 0 },
   option: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48, paddingVertical: 6 },
   device: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48, paddingLeft: 14, paddingVertical: 4 },
 })
