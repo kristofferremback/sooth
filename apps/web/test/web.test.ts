@@ -790,6 +790,7 @@ test("should show takes in order when an earlier one is saved later, and put the
 
   // Without room beside it, the newest text is in the stone only.
   await page.setViewportSize({ width: 390, height: 780 })
+  await page.locator(".take", { hasText: "Something else." }).waitFor({ state: "detached" })
   expect(await page.locator(".take").count()).toBe(3)
   await row.click()
   await stone.getByText("ZEBRA2").first().waitFor()
