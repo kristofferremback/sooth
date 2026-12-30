@@ -13,6 +13,7 @@ import build.seer.sooth.take.TakeStart
 import build.seer.sooth.take.Tidied
 import build.seer.sooth.take.Vault
 import build.seer.sooth.take.Words
+import build.seer.sooth.take.fillIn
 import java.io.File
 import java.io.IOException
 import java.security.ProviderException
@@ -196,6 +197,19 @@ class TakesTest {
         assertEquals(Backend.Context(context.terms, context.before, context.after, context.app, context.selected), saved)
         assertEquals(listOf(written(1, 2, 3)), phone.recent.list().map { it.text })
         assertEquals(listOf<String?>("selected"), phone.replaces)
+    }
+
+    @Test
+    fun `should write a snippet's text for its phrase, and keep the text itself out of what it stores`() {
+        backend.tell("snippet")
+        val take = phone.start()
+        take.say(speak(1, 2))
+        take.finish()
+        until("text") { phone.typed == listOf("zebra1 Ada") }
+        expectAllSaved(said(1, 2))
+        assertEquals("zebra1 ⟦zebra2⟧", backend.recordings().single().text)
+        assertEquals(listOf("zebra1 ⟦zebra2⟧"), phone.recent.list().map { it.text })
+        assertEquals("zebra1 Ada", fillIn("zebra1 ⟦zebra2⟧", phone.settings.known().snippets))
     }
 
     @Test

@@ -1,17 +1,17 @@
 import { NOTHING_NEW, type Run, type Runs, type WriteAgain } from "@sooth/client/runs"
 import type { OpenedRecording, TakeResult } from "@sooth/protocol"
 import { useSyncExternalStore } from "react"
+import { never } from "./account"
 import NativeSooth from "./NativeSooth"
 import { useNotice } from "./notice"
 import { explain, isStopped } from "./server"
 
 const NONE: ReadonlyMap<string, Run> = new Map()
 const none = () => NONE
-const never = () => () => {}
 
-const writeAgain: WriteAgain = ({ id, context }, settings, signal) => {
+const writeAgain: WriteAgain = ({ id, context }, { settings, phrases }, signal) => {
   signal.addEventListener("abort", () => NativeSooth.stopRunningAgain())
-  return NativeSooth.runAgain(id, JSON.stringify(context), JSON.stringify(settings)) as Promise<TakeResult>
+  return NativeSooth.runAgain(id, JSON.stringify(context), JSON.stringify(settings), phrases) as Promise<TakeResult>
 }
 
 /** The takes that are being transcribed again, and what someone can do about it. */

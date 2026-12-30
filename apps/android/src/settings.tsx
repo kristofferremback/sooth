@@ -6,16 +6,14 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, INSTRUCTIONS_MAX_LENGTH, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { AccessibilityInfo, Animated, Easing, ScrollView, StyleSheet, View } from "react-native"
+import { useEffect, useState, type ReactNode } from "react"
+import { ScrollView, StyleSheet, View } from "react-native"
 import { AboveStone } from "./above-stone"
 import { useConnection, useSettings, type Account } from "./account"
 import { Icon } from "./icon"
-import { colors } from "./look"
-import { Mark } from "./mark"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
-import { Group, Row, UnderRow } from "./row"
+import { Group, Row, ToggleRow, UnderRow } from "./row"
 import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
@@ -45,7 +43,21 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
               )}
             </View>
           )}
-          <BubbleRow on={state.bubbleShown} />
+          <ToggleRow icon="stone" name="Bubble" on={state.bubbleShown} change={NativeSooth.setBubbleShown} />
+          <ToggleRow
+            icon="screen"
+            name="Read the screen"
+            about="To spell names as they’re written there, go on with your sentence and change text you’ve selected."
+            on={state.readScreen}
+            change={NativeSooth.setReadScreen}
+          />
+          <ToggleRow
+            icon="paste"
+            name="Paste what you’ve copied"
+            about="Where you say “paste here”, without sending it to the server."
+            on={state.pasteCopied}
+            change={NativeSooth.setPasteCopied}
+          />
           <WebRow icon="usage" name="Usage" url={`${server}/usage`} />
           {account?.me.free && (
             <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
@@ -73,40 +85,6 @@ export function SettingsScreen({ state, signIn, unlock }: { state: SoothState; s
         <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} />
       </ScrollView>
     </AboveStone>
-  )
-}
-
-const MOVE = { duration: 240, easing: Easing.bezier(0.3, 0, 0.2, 1), useNativeDriver: true }
-
-/** The stone sits at the edge of the screen when it is on, and away from it when it is off. */
-function BubbleRow({ on }: { on: boolean }) {
-  const place = useRef(new Animated.Value(on ? 1 : 0)).current
-  useEffect(() => {
-    const toValue = on ? 1 : 0
-    // React Native animates also when the system's "remove animations" is on.
-    void AccessibilityInfo.isReduceMotionEnabled().then((still) =>
-      still ? place.setValue(toValue) : Animated.timing(place, { ...MOVE, toValue }).start(),
-    )
-  }, [on])
-  return (
-    <Row
-      icon="stone"
-      name="Bubble"
-      onPress={() => NativeSooth.setBubbleShown(!on)}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: on }}
-    >
-      <View style={styles.switch}>
-        <Animated.View
-          style={{
-            opacity: place.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-            transform: [{ translateX: place.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }],
-          }}
-        >
-          <Mark size={24} />
-        </Animated.View>
-      </View>
-    </Row>
   )
 }
 
@@ -383,7 +361,6 @@ const styles = StyleSheet.create({
   instead: { paddingHorizontal: 14, paddingVertical: 8 },
   // Under the name above it.
   allowance: { marginTop: -8, paddingLeft: 48, paddingRight: 14, paddingBottom: 8 },
-  switch: { width: 54, height: 32, borderRadius: 16, padding: 3, backgroundColor: colors.edge },
   instructions: { minHeight: 96, textAlignVertical: "top" },
   save: { marginTop: 8 },
   unseen: { opacity: 0 },

@@ -33,6 +33,8 @@
     <string name="late_slow">This is taking a while.</string>
     <string name="late_notified">Your recording is safe, and you’ll be told when the text is ready.</string>
     <string name="late_in_app">Your recording is safe, and the text will be in Sooth.</string>
+    <string name="notice_no_paste">Sooth didn’t see anything get pasted.</string>
+    <string name="notice_paste_missing">Sooth didn’t see anything get pasted. The rest of your text is there.</string>
     <string name="notice_limit">That was an hour, the longest a recording can be. The text is on its way.</string>
     <string name="notice_recording_stopped">The recording stopped early. What you said until then is on its way.</string>
     <string name="notice_microphone_failed">The microphone didn’t start. Another app may be using it.</string>
@@ -55,4 +57,5 @@
     <string name="recording_notification_text">Use the bubble to finish or throw it away.</string>
     <string name="ready_channel">Finished texts</string>
     <string name="ready_notification">Your text is ready. Tap to copy it.</string>
+    <string name="ready_in_app">Your text is ready. It’s in Sooth.</string>
 </resources>

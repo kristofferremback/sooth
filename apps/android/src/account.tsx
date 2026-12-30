@@ -1,7 +1,7 @@
 import { Api } from "@sooth/client/api"
 import { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
-import type { Me, OpenedRecording, RecordingPayload, RecordingSummary, Settings } from "@sooth/protocol"
+import type { Me, OpenedRecording, RecordingPayload, RecordingSummary, Settings, Snippet } from "@sooth/protocol"
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { AppState } from "react-native"
 import NativeSooth, { type SoothState } from "./NativeSooth"
@@ -26,6 +26,14 @@ const ConnectionContext = createContext<Connection>({ account: null, error: null
 export const useConnection = () => useContext(ConnectionContext)
 
 export const useSettings = (live: LiveSettings): Settings => useSyncExternalStore(live.subscribe, live.get)
+
+const NO_SNIPPETS: Snippet[] = []
+const noSnippets = () => NO_SNIPPETS
+export const never = () => () => {}
+
+/** None without the recovery key. */
+export const useSnippets = (live: LiveSettings | undefined): Snippet[] =>
+  useSyncExternalStore(live?.subscribe ?? never, live?.getSnippets ?? noSnippets)
 
 /** The key stays in Kotlin. */
 const KEYS = {

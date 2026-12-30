@@ -38,6 +38,12 @@ const actions: Record<string, () => unknown> = {
   /** The words that the last take came with. */
   words: () => server.provider.urls.at(-1)!.searchParams.getAll("keyterm"),
   "other-words": async () => (await backend.settings()).changeWords({ add: ["Åsa"], remove: ["Threa"] }),
+  /** Nothing is tidied up any more, so that the server itself marks its phrase. */
+  snippet: async () => {
+    const settings = await backend.settings()
+    await settings.saveSnippet({ phrase: "zebra2", text: "Ada" })
+    await settings.change({ cleanupLevel: "off" })
+  },
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
 }
 

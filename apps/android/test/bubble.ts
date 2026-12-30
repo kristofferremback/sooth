@@ -241,13 +241,13 @@ test("should replace the selected text, but not with an order that went wrong", 
   expect((await untilSaved(40)).context).toMatchObject({ before: "Hello ", selected: "brave", after: " world" })
 
   await selectWord()
-  await record(41)
   backend.breakTexts()
+  await record(41)
   await phone.tap("tick")
   const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
   backend.holdTexts()()
   expect(notice).toBe(COPIED)
-  expect(await phone.typed()).toBe("Hello brave world")
+  expect(await phone.typed()).toBeNull()
 })
 
 test("should not type anything when the focus moved to a password", async () => {

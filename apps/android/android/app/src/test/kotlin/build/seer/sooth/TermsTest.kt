@@ -33,6 +33,7 @@ class TermsTest {
         val not = listOf("", "word ", "line\n", "(", "“", "path/")
         assertEquals(spaced, (spaced + not).filter { fitted("Text", it, selected = "") == " Text" })
         assertEquals(", and", fitted(", and", "word", selected = ""))
+        assertEquals(" +46 70", fitted("+46 70", "word", selected = ""))
     }
 
     @Test

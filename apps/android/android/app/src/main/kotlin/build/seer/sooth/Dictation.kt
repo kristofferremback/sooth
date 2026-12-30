@@ -16,8 +16,10 @@ import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.bubble.Haptics
 import build.seer.sooth.bubble.Notice
 import build.seer.sooth.screen.ScreenReader
+import build.seer.sooth.screen.Typed
 import build.seer.sooth.screen.insert
 import build.seer.sooth.take.GIVE_UP_MS
+import build.seer.sooth.take.PASTE_MARK
 import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeFront
@@ -145,7 +147,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         done = null
         clearNotice()
         refresh()
-        scope.launch { sooth.takes.connect(id, readScreen()) }
+        scope.launch { sooth.takes.connect(id, if (sooth.settings.readScreen) readScreen() else TakeContext()) }
     }
 
     private suspend fun readScreen(): TakeContext {
@@ -207,14 +209,18 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     override fun trouble(id: String, problem: String?) = change(id) { trouble = problem }
 
     override suspend fun deliver(text: RecentText, replaces: String?) {
+        // Nothing that was said can be about the selected text when nobody saw that.
+        val replaced = replaces.takeIf { sooth.settings.readScreen }
         val typed = try {
             // While the phone is locked, the field with the focus may be the one for its PIN.
-            !away && withContext(Dispatchers.IO) { insert(service.inputMethod, text.text, replaces) }
+            if (away) Typed.NO else withContext(Dispatchers.IO) { insert(service.inputMethod, text.text, replaced) }
         } catch (error: RuntimeException) {
             logFailure("Typing", error)
-            false
+            Typed.NO
         }
-        if (typed) {
+        if (typed == Typed.WITHOUT_PASTE) {
+            notice(if (text.text == PASTE_MARK) R.string.notice_no_paste else R.string.notice_paste_missing)
+        } else if (typed == Typed.YES) {
             done?.cancel()
             done = scope.launch {
                 delay(DONE_MS)
@@ -228,6 +234,9 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             } else if (!closed) {
                 notice(R.string.notice_not_typed, Notice.Action(text(R.string.open_app), ::openApp))
             }
+        } else if (PASTE_MARK in text.text) {
+            // A copy would take the place of what belongs in it.
+            notice(R.string.notice_not_typed, Notice.Action(text(R.string.open_app), ::openApp))
         } else {
             copyText(service, text.text)
             notice(Notice(text(R.string.notice_copied), copied = true))

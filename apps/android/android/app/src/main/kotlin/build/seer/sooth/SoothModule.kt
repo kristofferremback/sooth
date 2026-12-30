@@ -9,12 +9,14 @@ import android.util.Base64
 import build.seer.sooth.take.FAILED
 import build.seer.sooth.take.Part
 import build.seer.sooth.take.RefusedException
+import build.seer.sooth.take.Wishes
 import build.seer.sooth.take.logFailure
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
@@ -57,6 +59,8 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             putString("accessibility", accessibility())
             putBoolean("batteryExempt", isBatteryExempt())
             putBoolean("bubbleShown", sooth.settings.bubbleShown)
+            putBoolean("readScreen", sooth.settings.readScreen)
+            putBoolean("pasteCopied", sooth.settings.pasteCopied)
             putInt("unsentTakes", sooth.takes.unsent)
             putInt("lateTakes", sooth.takes.late)
             putMap("refusal", sooth.takes.refusal?.let { describe(Refusal.of(it)) })
@@ -72,7 +76,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun getRecentTexts(promise: Promise) = answer(promise) {
         Arguments.createArray().apply {
-            for (recent in sooth.recent.list()) {
+            for (recent in sooth.recentToRead()) {
                 val text: WritableMap = Arguments.createMap()
                 text.putString("id", recent.id)
                 text.putString("text", recent.text)
@@ -121,8 +125,15 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     private fun fromBase64(text: String) = Base64.decode(text, Base64.DEFAULT)
 
-    override fun runAgain(id: String, takeContext: String, settings: String, promise: Promise) = start(promise) {
-        val result = sooth.runAgain(id, json.decodeFromString(takeContext), json.decodeFromString(settings))
+    override fun runAgain(
+        id: String,
+        takeContext: String,
+        settings: String,
+        phrases: ReadableArray,
+        promise: Promise,
+    ) = start(promise) {
+        val wishes = Wishes(json.decodeFromString(settings), phrases.toArrayList().map { it as String })
+        val result = sooth.runAgain(id, json.decodeFromString(takeContext), wishes)
         Arguments.createMap().apply {
             putString("text", result.text)
             putString("raw", result.raw)
@@ -167,6 +178,14 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun setBubbleShown(shown: Boolean) {
         sooth.scope.launch { sooth.settings.bubbleShown = shown }
+    }
+
+    override fun setReadScreen(on: Boolean) {
+        sooth.scope.launch { sooth.settings.readScreen = on }
+    }
+
+    override fun setPasteCopied(on: Boolean) {
+        sooth.scope.launch { sooth.settings.pasteCopied = on }
     }
 
     override fun skipStep(step: String) {

@@ -1,10 +1,11 @@
 import { describeSearch, findInRecording } from "@sooth/client/find"
+import { fillIn } from "@sooth/client/snippets"
 import type { Take, TakePagesState } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, FlatList, StyleSheet, View, type HostInstance } from "react-native"
 import { AboveStone, Stone } from "./above-stone"
-import { useConnection } from "./account"
+import { never, useConnection, useSnippets } from "./account"
 import type { Tab } from "./home"
 import { useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
@@ -33,7 +34,6 @@ const COPIED_MS = 2_000
 const NOTHING: TakePagesState = { takes: [], status: "all" }
 const none = () => NOTHING
 const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
-const never = () => () => {}
 
 /** Newest first. A text is on the phone before the server has the take, and stays when that can't be reached. */
 function merge(takes: Take[], recent: RecentText[]): Item[] {
@@ -65,6 +65,8 @@ export function Takes(props: {
   const { takes, error } = loaded
   const connecting = state.signedIn && state.unlocked && !pages
   const status = !connecting ? loaded.status : notConnected ? "failed" : "loading"
+  const snippets = useSnippets(account?.live?.settings)
+  const fill = (text: string) => fillIn(text, snippets)
   const { runs, start, stop, keep, drop } = useRuns(account?.live?.runs)
 
   const searching = search !== null
@@ -97,7 +99,10 @@ export function Takes(props: {
   // Beside the list the stone always holds something. In the list it is what someone opened.
   const held = chosen ?? (wide && !searching && state.signedIn ? newest : undefined)
   const found = query
-    ? items.filter(({ text, take }) => text !== null && findInRecording(take?.opened ?? { text, raw: "" }, query))
+    ? items.filter(
+        ({ text, take }) =>
+          text !== null && findInRecording({ text: fill(text), raw: take?.opened?.raw ?? "" }, query),
+      )
     : items
   // Only when that changes what there is to see.
   const closes = chosen && (wide ? chosen !== newest : found.includes(chosen))
@@ -146,6 +151,7 @@ export function Takes(props: {
         startCopied()
       }}
       run={runs.get(held.id)}
+      fill={fill}
       start={(take) => {
         setChosenId(held.id)
         void start(take)
@@ -207,6 +213,7 @@ export function Takes(props: {
                       opens={!wide}
                       held={id === held?.id}
                       run={runs.get(id)}
+                      fill={fill}
                       press={() => press(id)}
                     />
                     {isOpen && heldTake}
@@ -215,7 +222,7 @@ export function Takes(props: {
               </>
             )
           }}
-          extraData={[held, wide, copiedId, isCopied, query, status, runs]}
+          extraData={[held, wide, copiedId, isCopied, query, status, runs, snippets]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           onScroll={({ nativeEvent }) => (scrolled.current = nativeEvent.contentOffset.y)}

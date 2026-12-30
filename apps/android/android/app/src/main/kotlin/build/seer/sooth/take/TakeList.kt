@@ -32,8 +32,8 @@ interface TakeFront {
     fun trouble(id: String, problem: String?)
 
     /**
-     * Puts the text where the person is typing, or says where it went instead. Null [replaces] any selected text, and
-     * otherwise it is the only one that may be replaced.
+     * Puts the text where the person is typing, and what they copied at each [PASTE_MARK] in it, or says where it went
+     * instead. Null [replaces] any selected text, and otherwise it is the only one that may be replaced.
      */
     suspend fun deliver(text: RecentText, replaces: String?)
 
@@ -70,6 +70,7 @@ class TakeList(
     private val recent: RecentTexts,
     private val settings: AccountSettings,
     private val scope: CoroutineScope,
+    private val mayPaste: () -> Boolean = { false },
     private val giveUpMs: Long = GIVE_UP_MS,
     private val silenceMs: Long = SILENCE_MS,
     private val onChange: () -> Unit = {},
@@ -92,6 +93,10 @@ class TakeList(
 
         /** Connecting again solves only [UNREACHABLE]. Anything else is over when more is heard than before. */
         var trouble: String? = UNREACHABLE
+
+        /** Those that the server listened for. */
+        @Volatile
+        var snippets = emptyList<Snippet>()
 
         /** Refused, so it waits for something to change. */
         var held = false
@@ -248,7 +253,7 @@ class TakeList(
         )
         val server = Server(http, origin, token)
         val client = TakeClient(
-            server, take.file, take.context, clientScope, { settings.latest(server) }, take.resumed, silenceMs,
+            server, take.file, take.context, clientScope, { wishesFor(take, server) }, take.resumed, silenceMs,
         ) { events.trySend(it) }
         take.client = client
         take.clientScope = clientScope
@@ -270,6 +275,12 @@ class TakeList(
         client.start()
     }
 
+    private suspend fun wishesFor(take: Take, server: Server): Wishes {
+        val known = settings.latest(server)
+        take.snippets = known.snippets
+        return Wishes(known.settings, phrasesOf(known.snippets, mayPaste()))
+    }
+
     private suspend fun receive(take: Take, event: TakeEvent, token: String) {
         val shown = shownOn.takeIf { take in front }
         when (event) {
@@ -287,7 +298,8 @@ class TakeList(
                     shown?.trouble(take.file.id, null)
                     watch(take)
                 }
-                shown?.live(take.file.id, event.words)
+                val tidied = event.words.tidied?.let { it.copy(text = fillInToRead(it.text, take.snippets)) }
+                shown?.live(take.file.id, event.words.copy(tidied = tidied))
             }
             is TakeEvent.Interrupted -> {
                 take.trouble = event.problem
@@ -326,7 +338,7 @@ class TakeList(
             "cleaned" -> take.context.selected
             else -> ""
         }
-        take.text = text
+        take.text = text.copy(text = fillIn(words, take.snippets))
         if (take in front) deliver() else if (words.isNotEmpty()) notifyReady(text)
         sendNext()
     }
