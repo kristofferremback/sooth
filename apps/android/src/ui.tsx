@@ -20,6 +20,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type GestureResponderEvent,
   type HostInstance,
   type PressableProps,
   type ScrollViewProps,
@@ -30,8 +31,8 @@ import {
 } from "react-native"
 import type { IconName } from "@sooth/client/icons"
 import { Icon } from "./icon"
-import { colors, sizes, useWide, voices, type Color } from "./look"
-import { Mark, type Expression } from "./mark"
+import { colors, sizes, useColors, useWide, voices, type Color } from "./look"
+import { Mark, Mouth, type Expression } from "./mark"
 import { explain } from "./server"
 
 export function Words({
@@ -41,6 +42,7 @@ export function Words({
   style,
   ...props
 }: TextProps & { size?: keyof typeof sizes; voice?: keyof typeof voices; color?: Color; ref?: Ref<HostInstance> }) {
+  const colors = useColors()
   return <Text {...props} style={[sizes[size], voices[voice], { color: colors[color] }, style]} />
 }
 
@@ -78,6 +80,7 @@ export function InsetsProvider({ children }: { children: ReactNode }) {
   return (
     <View
       style={[styles.fill, styles.ground]}
+      onTouchStart={() => cancelAsked()}
       experimental_onSafeAreaInsetsChange={({ nativeEvent }) => setInsets(nativeEvent.insets)}
     >
       <StatusBar barStyle="light-content" />
@@ -101,27 +104,63 @@ export function AboveBar({ bar, children }: { bar: ReactNode; children: ReactNod
   )
 }
 
-/** For whatever scrolls. It does so under the system's bars, but only the lower one is see-through. */
-export function useScreenPadding() {
-  const { top, right, bottom, left } = useInsets()
-  return { paddingTop: top + 14, paddingRight: right + 24, paddingBottom: bottom + 48, paddingLeft: left + 24 }
+export function BehindStatusBar({ color }: { color: string }) {
+  return <View style={[styles.behindStatusBar, { backgroundColor: color, height: useInsets().top }]} />
 }
 
-export function BehindStatusBar() {
-  return <View style={[styles.behindStatusBar, styles.ground, { height: useInsets().top }]} />
-}
-
+/** It scrolls under the system's bars, but only the lower one is see-through. */
 export function Screen({ children, contentContainerStyle, ...props }: ScrollViewProps) {
+  const { top, right, bottom, left } = useInsets()
+  const padding = { paddingTop: top + 14, paddingRight: right + 20, paddingBottom: bottom + 24, paddingLeft: left + 20 }
   return (
     <View style={styles.fill}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         {...props}
-        contentContainerStyle={[styles.content, useScreenPadding(), contentContainerStyle]}
+        contentContainerStyle={[styles.content, padding, contentContainerStyle]}
       >
         {children}
       </ScrollView>
-      <BehindStatusBar />
+      <BehindStatusBar color={colors.ground} />
+    </View>
+  )
+}
+
+/** For a sheet that isn't a long list. Its end is what someone sees first, right above the stone. */
+export function LowScroll({ children }: { children: ReactNode }) {
+  const { top } = useInsets()
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const atEnd = useRef(true)
+  const stay = () => {
+    if (atEnd.current) scroll.current?.scrollToEnd({ animated: false })
+  }
+  return (
+    <ScrollView
+      ref={scroll}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.lowContent, { paddingTop: top + 8 }]}
+      onContentSizeChange={stay}
+      onLayout={stay}
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        atEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - 8
+      }}
+    >
+      {children}
+    </ScrollView>
+  )
+}
+
+/** The lower edge of the stone: something about what it holds, its mouth, and what can be done with it. */
+export function StoneFoot(props: { expression?: Expression; children?: ReactNode; tools?: ReactNode }) {
+  const { expression, children, tools } = props
+  return (
+    <View style={styles.foot}>
+      <View style={styles.mouth} pointerEvents="none">
+        <Mouth expression={expression} />
+      </View>
+      <View style={styles.about}>{children}</View>
+      <View style={styles.tools}>{tools}</View>
     </View>
   )
 }
@@ -139,9 +178,12 @@ export function Step({ expression, children }: { expression?: Expression; childr
   if (wide) {
     return (
       <Screen contentContainerStyle={styles.wideStep}>
-        <Labelled label={<Mark size={96} expression={expression} />}>
+        <View style={styles.columns}>
+          <View style={styles.label}>
+            <Mark size={96} expression={expression} />
+          </View>
           <View style={styles.besideStone}>{children}</View>
-        </Labelled>
+        </View>
       </Screen>
     )
   }
@@ -159,33 +201,23 @@ export function Step({ expression, children }: { expression?: Expression; childr
   )
 }
 
-/** On a wide screen what is in `label` has a column of its own, and otherwise it goes above the rest. */
-export function Labelled({ label, children }: { label?: ReactNode; children: ReactNode }) {
-  if (!useWide()) {
-    return (
-      <View>
-        {label}
-        {children}
-      </View>
-    )
-  }
-  return (
-    <View style={styles.columns}>
-      <View style={styles.label}>{label}</View>
-      <View style={styles.body}>{children}</View>
-    </View>
-  )
-}
-
 /** Fades under the finger, and has a ring when a keyboard or a switch gets to it. Android's own mark is too faint. */
-export function Press({ style, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) {
+export function Press({
+  style,
+  ...props
+}: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; ref?: Ref<HostInstance> }) {
   const [focused, setFocused] = useState(false)
+  const colors = useColors()
   return (
     <Pressable
       {...props}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={({ pressed }) => [style, (pressed || props.disabled) && styles.pressed, focused && styles.focused]}
+      style={({ pressed }) => [
+        style,
+        (pressed || props.disabled) && styles.pressed,
+        focused && [styles.focused, { outlineColor: colors.ink }],
+      ]}
     />
   )
 }
@@ -201,13 +233,14 @@ export function Button({
   primary?: boolean
   style?: StyleProp<ViewStyle>
 }) {
+  const colors = useColors()
   return (
     <Press
       accessibilityRole="button"
       {...props}
-      style={[styles.button, primary ? styles.primary : styles.tool, style]}
+      style={[styles.button, primary ? [styles.primary, { backgroundColor: colors.primary }] : styles.tool, style]}
     >
-      <Words voice="firm" color={primary ? "onStone" : "ink"} style={primary && styles.centred}>
+      <Words voice="firm" color={primary ? "onPrimary" : "ink"} style={primary && styles.centred}>
         {children}
       </Words>
     </Press>
@@ -246,13 +279,18 @@ export function IconButton({
   )
 }
 
-/** Acts on the second press. A double tap counts as one. */
+/** Takes back what was asked last. */
+let cancelAsked = () => {}
+
+/** For something to press that acts on the second press. A double tap counts as one, and a tap elsewhere takes it back. */
 export function useConfirm({ asks, action }: { asks: boolean; action: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false)
   const [armed, arm, disarm] = useMoment(5_000)
   const armedAt = useRef(0)
-  const press = () => {
+  const onPress = () => {
     if (asks && !armed) {
+      cancelAsked()
+      cancelAsked = disarm
       armedAt.current = Date.now()
       return arm()
     }
@@ -261,66 +299,69 @@ export function useConfirm({ asks, action }: { asks: boolean; action: () => Prom
     disarm()
     void action().finally(() => setBusy(false))
   }
-  return { busy, asking: asks && armed, press }
+  const onTouchStart = (event: GestureResponderEvent) => armed && event.stopPropagation()
+  return { busy, asking: asks && armed, button: { disabled: busy, onPress, onTouchStart } }
 }
 
-/** An icon that becomes its question. */
+/** The second press is in the same place, on a wastebasket. */
 export function ConfirmButton({
   icon,
+  color,
   label,
   question,
   name,
   action,
 }: {
   icon: IconName
+  color?: Color
   label: string
   question: string
   /** What it is about, for who can't see where the button is. */
   name?: string
   action: () => Promise<unknown>
 }) {
-  const { busy, asking, press } = useConfirm({ asks: true, action })
+  const { busy, asking, button } = useConfirm({ asks: true, action })
   const asks = busy || asking
   const text = asks ? question : label
   return (
-    <Press
-      style={asks ? [styles.button, styles.tool, styles.question] : styles.icon}
-      disabled={busy}
-      onPress={press}
-      accessibilityRole="button"
-      accessibilityLabel={name ? `${text}, ${name}` : text}
+    <IconButton
+      icon={asks ? "trash" : icon}
+      color={asks ? "onDanger" : color}
+      style={asks && styles.danger}
+      {...button}
+      label={name ? `${text}, ${name}` : text}
       accessibilityLiveRegion="polite"
-    >
-      {asks ? (
-        <Words voice="firm" color="danger">
-          {question}
-        </Words>
-      ) : (
-        <Icon name={icon} />
-      )}
-    </Press>
+    />
   )
 }
 
-/** One of two, next to each other. */
+/** One of a few, next to each other. */
 export function Switch<T extends string>(props: {
-  options: readonly { id: T; name: string }[]
+  /** What it is about, when nothing on the screen says so. */
+  label?: string
+  options: readonly { id: T; name: string; description?: string }[]
   value: T
   onChange: (value: T) => void
 }) {
+  const colors = useColors()
   return (
-    <View style={styles.switch}>
-      {props.options.map(({ id, name }) => {
-        const selected = id === props.value
+    <View
+      style={[styles.switch, { backgroundColor: colors.raised }]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={props.label}
+    >
+      {props.options.map(({ id, name, description }) => {
+        const checked = id === props.value
         return (
           <Press
             key={id}
-            style={[styles.option, selected && styles.selected]}
+            style={[styles.option, checked && { backgroundColor: colors.primary }]}
             onPress={() => props.onChange(id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked }}
+            accessibilityHint={description}
           >
-            <Words voice={selected ? "firm" : "plain"} color={selected ? "ink" : "quiet"}>
+            <Words voice="firm" color={checked ? "onPrimary" : "ink"}>
               {name}
             </Words>
           </Press>
@@ -332,6 +373,7 @@ export function Switch<T extends string>(props: {
 
 export function Input({ style, ...props }: TextInputProps & { ref?: Ref<ComponentRef<typeof TextInput>> }) {
   const [focused, setFocused] = useState(false)
+  const colors = useColors()
   return (
     <TextInput
       placeholderTextColor={colors.quiet}
@@ -344,7 +386,14 @@ export function Input({ style, ...props }: TextInputProps & { ref?: Ref<Componen
       {...props}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={[sizes.ui, voices.plain, styles.input, props.multiline && styles.inputBox, focused && styles.inputFocused, style]}
+      style={[
+        sizes.ui,
+        voices.plain,
+        styles.input,
+        { color: colors.ink, borderColor: focused ? colors.voice : colors.edge },
+        props.multiline && styles.inputBox,
+        style,
+      ]}
     />
   )
 }
@@ -409,32 +458,33 @@ const styles = StyleSheet.create({
   room: { flexGrow: 1 },
   stone: { position: "absolute", bottom: UNDER_STONE, left: 0 },
   wideStep: { justifyContent: "center" },
-  besideStone: { maxWidth: 520 },
+  besideStone: { flex: 1, maxWidth: 520 },
   columns: { flexDirection: "row", gap: 24 },
   label: { width: 120 },
-  body: { flex: 1 },
+  lowContent: { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 8 },
+  foot: { flexDirection: "row", alignItems: "center", minHeight: 48 },
+  mouth: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  // It leaves the middle to the mouth.
+  about: { width: "50%", paddingRight: 26 },
+  tools: { flex: 1, flexDirection: "row", justifyContent: "flex-end", marginRight: -12 },
   button: { minHeight: 48, justifyContent: "center", borderRadius: 28 },
-  primary: { backgroundColor: colors.stone, paddingHorizontal: 24, paddingVertical: 8, alignSelf: "flex-start" },
+  primary: { paddingHorizontal: 24, paddingVertical: 8, alignSelf: "flex-start" },
   // The text lines up with what is above it, and the finger has room on both sides.
   tool: { minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, marginHorizontal: -12, alignSelf: "flex-start" },
-  question: { marginHorizontal: 0 },
+  danger: { backgroundColor: colors.danger },
   icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24 },
   pressed: { opacity: 0.7 },
-  focused: { outlineColor: colors.ink, outlineWidth: 2, outlineOffset: 2 },
+  focused: { outlineWidth: 2, outlineOffset: 2 },
   centred: { textAlign: "center" },
-  switch: { flexDirection: "row", marginHorizontal: -12 },
-  option: { minHeight: 48, minWidth: 48, justifyContent: "center", paddingHorizontal: 14, borderRadius: 28 },
-  selected: { backgroundColor: colors.edge },
+  switch: { flexDirection: "row", padding: 3, borderRadius: 24 },
+  option: { flex: 1, minHeight: 42, alignItems: "center", justifyContent: "center", borderRadius: 21 },
   input: {
     minHeight: 48,
     paddingVertical: 10,
     paddingHorizontal: 0,
     borderBottomWidth: 1,
-    borderColor: colors.edge,
-    color: colors.ink,
   },
   inputBox: { paddingHorizontal: 16, borderWidth: 1, borderRadius: 16 },
-  inputFocused: { borderColor: colors.voice },
   field: { gap: 6 },
   problem: { marginTop: 12 },
   failure: { marginTop: 24, gap: 4 },

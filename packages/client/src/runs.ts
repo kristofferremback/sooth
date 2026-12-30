@@ -7,6 +7,9 @@ import type { TakePages } from "./take-pages"
 /** A take that is being transcribed again, or was and waits for someone to choose between the two texts. */
 export type Run = { state: "running" } | { state: "done"; result: TakeResult; settings: Settings }
 
+/** What it says in the list. */
+export const SHORT_STATE: Record<Run["state"], string> = { running: "Transcribing", done: "New text" }
+
 /** Has the server write a recording out once more, without saving anything there. */
 export type WriteAgain = (take: OpenedRecording, settings: Settings, signal: AbortSignal) => Promise<TakeResult>
 

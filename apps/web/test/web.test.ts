@@ -195,10 +195,10 @@ test("should make a key, keep it out of reach and open the first take when someo
   await dictate(3)
   await visitor.see("ZEBRA3")
   const newestFirst = ["ZEBRA3", "ZEBRA1 ZEBRA2", "ZEBRA8"].map((text) => expect.stringContaining(text))
-  expect(await page.locator("article").allInnerTexts()).toEqual(newestFirst)
+  expect(await page.locator(".take").allInnerTexts()).toEqual(newestFirst)
   await page.reload()
   await visitor.see("ZEBRA1 ZEBRA2")
-  expect(await page.locator("article").allInnerTexts()).toEqual(newestFirst)
+  expect(await page.locator(".take").allInnerTexts()).toEqual(newestFirst)
   await visitor.finish()
 }, 20_000)
 
@@ -333,7 +333,7 @@ test("should transcribe a take again and leave the choice of text to whoever ask
   const sound = [9000, -9000, 9000, -9000]
   await dictate(...sound)
   await visitor.see("ZEBRA9000")
-  const take = page.locator("article", { hasText: /zebra(9000|1)/i })
+  const stone = page.locator(".held")
   const again = visitor.button("Transcribe again")
 
   server.provider.hears = 1
@@ -348,7 +348,7 @@ test("should transcribe a take again and leave the choice of text to whoever ask
   await again.waitFor()
   expect(await again.evaluate((button) => button === document.activeElement)).toBe(true)
 
-  // It stays in sight when a newer take takes its place at the top.
+  // It stays in the stone when there is a newer one.
   for (let i = 0; i < 4; i++) await page.keyboard.down("Enter")
   await page.keyboard.up("Enter")
   await visitor.see("Transcribing again")
@@ -356,25 +356,28 @@ test("should transcribe a take again and leave the choice of text to whoever ask
   await visitor.button("Use the new text").waitFor()
   server.provider.hears = 2
   await dictate(...sound)
-  await page.locator(".latest", { hasText: "ZEBRA2" }).waitFor()
+  await page.locator(".take", { hasText: "ZEBRA2" }).waitFor()
   server.provider.hears = 1
-  await take.getByText("ZEBRA1").first().waitFor()
-  await visitor.button("Old").click()
-  await take.getByText("ZEBRA9000").first().waitFor()
-  // Also for someone who has been elsewhere.
+  await stone.getByText("ZEBRA1").first().waitFor()
+  await page.getByText("Old", { exact: true }).click()
+  await stone.getByText("ZEBRA9000").first().waitFor()
+  // The list tells where it is, and it is there for someone who has been elsewhere.
+  await page.locator(".take", { hasText: "ZEBRA2" }).click()
+  await page.locator(".take", { hasText: "New text" }).click()
+  await visitor.button("Use the new text").waitFor()
   await page.getByRole("link", { name: "Words" }).click()
   await page.getByRole("link", { name: "History" }).click()
   await visitor.button("Keep the old one").click()
-  await take.getByText("ZEBRA9000").first().click()
-  await take.getByRole("button", { name: "Transcribe again" }).click()
+  await stone.getByText("ZEBRA9000").first().waitFor()
+  await again.click()
   await visitor.button("Use the new text").click()
-  await take.getByRole("button", { name: "Transcribe again" }).waitFor()
-  await take.getByText("ZEBRA1").first().waitFor()
+  await again.waitFor()
+  await stone.getByText("ZEBRA1").first().waitFor()
 
-  await take.getByRole("button", { name: "Transcribe again" }).click()
+  await again.click()
   await visitor.see("It came out the same")
   await page.reload()
-  await take.getByText("ZEBRA1").first().waitFor()
+  await page.locator(".take", { hasText: "ZEBRA1" }).waitFor()
   expect(await page.getByText("ZEBRA9000").count()).toBe(0)
   await visitor.finish()
 }, 20_000)
@@ -397,7 +400,7 @@ test("should show a take as said and as written, copy it and delete it", async (
   expect(await clipboard()).toBe("Zebra1, zebra3!")
 
   expect(await page.locator("del").allInnerTexts()).toEqual(["zebra2"])
-  expect(await page.locator(".latest .said").innerText()).toEndWith("zebra1 zebra2 zebra3")
+  expect(await page.locator(".held .said").innerText()).toEndWith("zebra1 zebra2 zebra3")
 
   await visitor.button("Delete").focus()
   // Holding the key down repeats it.
@@ -407,7 +410,7 @@ test("should show a take as said and as written, copy it and delete it", async (
   expect(server.blobs()).toHaveLength(2)
   await page.keyboard.press("Enter")
   await visitor.see("Deleted")
-  await page.locator(".latest", { hasText: "ZEBRA9" }).waitFor()
+  await page.locator(".held", { hasText: "ZEBRA9" }).waitFor()
   await page.reload()
   await visitor.see("ZEBRA9")
   expect(await page.getByText("Zebra1").count()).toBe(0)
@@ -437,11 +440,11 @@ test("should find a take on an older page and keep the list when one can't be op
   })
   await page.reload()
   await visitor.see("This one can’t be opened with your key")
-  expect(await page.locator("article").count()).toBe(50)
+  expect(await page.locator(".take").count()).toBe(50)
 
   await page.getByRole("searchbox").fill("zebra999")
   await visitor.see("1 found")
-  expect(await page.locator("article").allInnerTexts()).toEqual([expect.stringContaining("ZEBRA999")])
+  expect(await page.locator(".take").allInnerTexts()).toEqual([expect.stringContaining("ZEBRA999")])
   await page.getByRole("searchbox").fill("okapi")
   await visitor.see("Nothing found")
 
@@ -458,8 +461,8 @@ test("should find a take on an older page and keep the list when one can't be op
   await page.getByRole("searchbox").fill("")
   await page.reload()
   await visitor.see("This one can’t be opened with your key")
-  await page.keyboard.press("End")
-  await page.waitForFunction(() => document.querySelectorAll("article").length === 53)
+  await page.locator(".take").last().scrollIntoViewIfNeeded()
+  await page.waitForFunction(() => document.querySelectorAll(".take").length === 53)
   await visitor.finish(/ERR_FAILED/)
 }, 30_000)
 
@@ -472,9 +475,11 @@ test("should keep words and settings after a reload, and put back what couldn't 
   expect(await page.evaluate(() => document.activeElement!.textContent)).toBe("Words")
   await page.getByLabel("Add a name or term").fill("Threa, getUserById\nKristianstad,threa")
   await page.keyboard.press("Enter")
-  await visitor.button("Remove getUserById").click()
-  await visitor.button("Undo").click()
   await visitor.button("Remove Kristianstad").click()
+  // A press anywhere else takes the question back.
+  await page.getByText("Kristianstad", { exact: true }).click()
+  await visitor.button("Remove Kristianstad").click()
+  await visitor.button("Remove Kristianstad for good").click()
   const saved = async () => (await visitor.settings(key)).get()
   while ((await saved()).words.join() !== "threa,getUserById") await Bun.sleep(20)
   await page.reload()
@@ -482,12 +487,12 @@ test("should keep words and settings after a reload, and put back what couldn't 
   expect(await page.locator(".words li").allInnerTexts()).toEqual(["threa", "getUserById"])
 
   await page.getByRole("link", { name: "Settings" }).click()
-  const level = page.locator("summary", { hasText: "Tidies up" })
-  await level.click()
-  await page.locator(".option", { hasText: "Light" }).click()
-  await visitor.see("Saved")
+  const level = (name: string) => page.getByRole("radio", { name })
+  await page.getByText("Light", { exact: true }).click()
+  await visitor.see("So, um, can we move the meeting")
+  while ((await saved()).cleanupLevel !== "light") await Bun.sleep(20)
   await page.reload()
-  await level.getByText("Light").waitFor()
+  await level("Light").and(page.locator(":checked")).waitFor({ state: "attached" })
 
   const instructions = page.getByLabel("How should your text turn out?")
   await page.getByText("Your instructions").click()
@@ -500,10 +505,13 @@ test("should keep words and settings after a reload, and put back what couldn't 
   expect(await visitor.button("Save instructions").isDisabled()).toBe(true)
 
   await visitor.context.setOffline(true)
-  await level.click()
-  await page.locator(".option", { hasText: "Off" }).click()
+  await page.getByText("Off", { exact: true }).click()
   await visitor.see("That wasn’t saved. Can’t reach Sooth.")
-  expect(await page.getByRole("radio", { name: /^Light/ }).isChecked()).toBe(true)
+  expect(await level("Light").isChecked()).toBe(true)
+  // It covers none of what is in the stone.
+  await page.setViewportSize({ width: 390, height: 780 })
+  const [notice, stone] = [await page.locator(".notice p").boundingBox(), await page.locator(".held").boundingBox()]
+  expect(notice!.y + notice!.height).toBeLessThanOrEqual(stone!.y)
   await visitor.finish(/ERR_INTERNET_DISCONNECTED/)
 }, 20_000)
 
@@ -750,7 +758,7 @@ test("should make no key for another account than the one it is shown to", async
   await visitor.finish(/status of 409/)
 }, 20_000)
 
-test("should show takes in order when an earlier one is saved later, and open and close one that was found", async () => {
+test("should show takes in order when an earlier one is saved later, and put the one that is pressed in the stone", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
@@ -767,40 +775,75 @@ test("should show takes in order when an earlier one is saved later, and open an
   server.openRouter.answer = () => completion("Something else.")
   await dictate(4)
   await visitor.see("Something else.")
-  expect(await page.locator("article").allInnerTexts()).toEqual(
+  expect(await page.locator(".take").allInnerTexts()).toEqual(
     ["Something else.", "ZEBRA3", "ZEBRA2", "ZEBRA1"].map((text) => expect.stringContaining(text)),
   )
 
-  await page.getByRole("searchbox").fill("zebra4")
-  await page.locator(".preview").click()
-  await page.locator("del", { hasText: "zebra4" }).waitFor()
-  await page.getByText("Something else.").selectText()
-  await page.locator("article time").click()
-  await page.getByText("Something else.").dblclick()
-  // Longer than a click waits for a second one.
-  await page.waitForTimeout(400)
-  expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(false)
-  await visitor.button("Close").waitFor()
-  await page.getByText("Something else.").click()
-  await page.getByText("Something else.").click()
-  await page.locator(".preview").waitFor()
+  await page.getByRole("searchbox").fill("zebra1")
+  await page.locator(".held", { hasText: "ZEBRA1" }).waitFor()
+  await visitor.button("Stop searching").click()
+  const [stone, row] = [page.locator(".held"), page.locator(".take", { hasText: "ZEBRA2" })]
+  await row.click()
+  await stone.getByText("ZEBRA2").first().waitFor()
+  await row.click()
+  await stone.locator("del", { hasText: "zebra4" }).waitFor()
+
+  // Without room beside it, the newest text is in the stone only.
+  await page.setViewportSize({ width: 390, height: 780 })
+  expect(await page.locator(".take").count()).toBe(3)
+  await row.click()
+  await stone.getByText("ZEBRA2").first().waitFor()
+  expect(await page.locator(".take").count()).toBe(4)
+  // Someone with a keyboard goes on in the stone, also when the row is gone.
+  await page.locator(".take", { hasText: "Something else." }).press("Enter")
+  expect(await stone.evaluate((stone) => stone === document.activeElement)).toBe(true)
+  expect(await page.locator(".take").count()).toBe(3)
+  await page.getByRole("link", { name: "Words" }).click()
+  await page.getByRole("link", { name: "Search" }).click()
+  await page.locator("input[type=search]:focus").waitFor()
+  await page.keyboard.type("zebra3")
+  await visitor.see("1 found")
+  await stone.waitFor({ state: "detached" })
   await visitor.finish()
 }, 20_000)
 
-test("should say there is no room when undoing a removal with 100 words", async () => {
+test("should choose several words by holding one, and remove them together", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const settings = await visitor.settings(await visitor.setUp())
+  await settings.changeWords({ add: ["Threa", "Bun", "Rust", "Kotlin"] })
+  await page.goto("/words")
+  await page.getByLabel("Add a name or term").fill("Zig")
+  const { x, y } = (await page.getByText("Bun").boundingBox())!
+  await page.mouse.move(x + 4, y + 4)
+  await page.mouse.down()
+  await visitor.see("1 selected")
+  await page.mouse.up()
+  await page.getByRole("checkbox", { name: "Kotlin" }).click()
+  await visitor.button("Remove 2 words").click()
+  await visitor.see("Remove 2 words?")
+  await visitor.button("Remove 2 words for good").click()
+  expect(await page.getByLabel("Add a name or term").inputValue()).toBe("Zig")
+  expect(await page.locator(".words li").allInnerTexts()).toEqual(["Threa", "Rust"])
+
+  await visitor.button("Remove Rust").click({ modifiers: ["Shift"] })
+  await visitor.see("1 selected")
+  await page.keyboard.press("Escape")
+  await visitor.button("Remove Rust").waitFor()
+  await visitor.finish()
+}, 20_000)
+
+test("should say there is no room for more than 100 words", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
   const key = await visitor.setUp()
   await (await visitor.settings(key)).changeWords({ add: Array.from({ length: 100 }, (_, i) => `word ${i}`) })
   await page.goto("/words")
-  await visitor.button("Remove word 5").click()
-  let other = await visitor.settings(key)
-  while (other.get().words.length === 100) other = await visitor.settings(key)
-  await other.changeWords({ add: ["Kubernetes"] })
-  await visitor.button("Remove Kubernetes").waitFor()
-  await visitor.button("Undo").click()
-  await visitor.see("There’s no room for more than 100 words. Remove one first.")
+  await page.getByLabel("Add a name or term").fill("Kubernetes")
+  await visitor.button("Add").click()
+  await visitor.see("There’s room for 100 words, and this is 1 too many.")
   expect(await page.locator(".words li").count()).toBe(100)
   await visitor.finish()
 
@@ -810,11 +853,11 @@ test("should say there is no room when undoing a removal with 100 words", async 
   await narrow.unlock(key)
   await narrow.notNow()
   const [field, button] = [narrow.page.getByLabel("Add a name or term"), narrow.button("Add")]
-  const bottom = async (locator: Locator) => {
+  const middle = async (locator: Locator) => {
     const { y, height } = (await locator.boundingBox())!
-    return y + height
+    return y + height / 2
   }
-  expect(await bottom(field)).toBe(await bottom(button))
+  expect(await middle(field)).toBe(await middle(button))
   await narrow.finish()
 }, 20_000)
 

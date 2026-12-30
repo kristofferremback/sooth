@@ -12,7 +12,8 @@
 }
 
 .setup {
-  margin-bottom: 36px;
+  flex: none;
+  padding: 14px 20px;
 }
 
 .setup h2 {
@@ -20,11 +21,12 @@
 }
 
 .setup p {
+  max-width: 48em;
   margin: 2px 0 10px;
 }
 
 .setup li + li {
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .code {

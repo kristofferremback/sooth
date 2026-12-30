@@ -10,14 +10,14 @@ const LINED_UP_LENGTH = 9_000
 export function SaidText({ raw, text }: { raw: string; text: string }) {
   const segments = useMemo(() => (raw.length > LINED_UP_LENGTH ? null : lineUp(raw, text)), [raw, text])
   return (
-    <Words size="take" voice="said" color="voice" selectable style={styles.text}>
+    <Words size="said" voice="said" color="voice" selectable style={styles.text}>
       {segments
         ?.filter(({ said }) => said)
         .map(({ said, written }, i) =>
           written ? (
             said
           ) : (
-            <Words key={i} size="take" voice="said" color="quiet" style={styles.left}>
+            <Words key={i} size="said" voice="said" color="struck" style={styles.left}>
               {said}
             </Words>
           ),
@@ -27,6 +27,6 @@ export function SaidText({ raw, text }: { raw: string; text: string }) {
 }
 
 const styles = StyleSheet.create({
-  text: { maxWidth: 580, marginBottom: 14 },
+  text: { marginBottom: 8 },
   left: { textDecorationLine: "line-through" },
 })

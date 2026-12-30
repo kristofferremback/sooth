@@ -12,33 +12,40 @@ export const PAGES = [
   ["/settings", "Settings", "settings"],
 ] as const satisfies [string, string, IconName][]
 
+/** The history, with the cursor in its search field. */
+export const SEARCH = "/#search"
+
 /** What is around every page: the navigation, for someone who is signed in, and what the app has to say. */
 export function Frame({ pathname, hasNav, children }: { pathname: string; hasNav: boolean; children: ReactNode }) {
   const [notice, setNotice] = useState<Notice | null>(null)
   useEffect(() => setNotice(null), [pathname])
   return (
     <NoticeContext value={setNotice}>
-      <div className="app">
-        <header>
-          <Link className="brand" href="/" aria-label="Sooth">
-            <Mark expression={notice && !notice.failed ? "written" : "rest"} />
-            <span>Sooth</span>
-          </Link>
-          {hasNav && (
-            <nav>
-              {PAGES.map(([path, name, icon]) => (
-                <Link key={path} href={path} aria-current={path === pathname ? "page" : undefined}>
-                  <Icon name={icon} />
-                  <span>{name}</span>
-                  <svg className="smile" width="16" height="5" viewBox="0 0 16 5" aria-hidden="true">
-                    <path d="M1.5 1q6.5 4 13 0" />
-                  </svg>
-                </Link>
-              ))}
-            </nav>
-          )}
-        </header>
-        {children}
+      <div className={hasNav ? "app has-nav" : "app"}>
+        {hasNav ? (
+          <nav>
+            {PAGES.map(([path, name, icon]) => (
+              <Link key={path} href={path} title={name} aria-current={path === pathname ? "page" : undefined}>
+                <Icon name={icon} />
+                <span className="unseen">{name}</span>
+              </Link>
+            ))}
+            {pathname !== "/" && (
+              <Link className="find" href={SEARCH} title="Search">
+                <Icon name="search" size={22} />
+                <span className="unseen">Search</span>
+              </Link>
+            )}
+          </nav>
+        ) : (
+          <header>
+            <Link className="brand" href="/" aria-label="Sooth">
+              <Mark size={28} />
+              <span>Sooth</span>
+            </Link>
+          </header>
+        )}
+        <div className="page">{children}</div>
         <NoticeBar notice={notice} close={() => setNotice(null)} />
       </div>
     </NoticeContext>
@@ -49,24 +56,15 @@ function NoticeBar({ notice, close }: { notice: Notice | null; close: () => void
   useEffect(() => {
     // Failures stay until something else happens.
     if (!notice || notice.failed) return
-    const timer = setTimeout(close, notice.undo ? 10_000 : 3_000)
+    const timer = setTimeout(close, 3_000)
     return () => clearTimeout(timer)
   }, [notice])
   return (
     <div className="notice" role="status">
       {notice && (
-        <p>
+        <p className={notice.unseen ? "unseen" : undefined}>
           <span>{notice.text}</span>
-          {(notice.undo || notice.failed) && (
-            <button
-              onClick={() => {
-                close()
-                notice.undo?.()
-              }}
-            >
-              {notice.undo ? "Undo" : "Close"}
-            </button>
-          )}
+          {notice.failed && <button onClick={close}>Close</button>}
         </p>
       )}
     </div>

@@ -36,7 +36,7 @@ export class MainWindow {
       height: 760,
       minWidth: 420,
       minHeight: 480,
-      backgroundColor: "#07090d",
+      backgroundColor: "#05070b",
       title: "Sooth",
       // A Mac shows the app's own.
       icon: join(app.getAppPath(), "icon.png"),

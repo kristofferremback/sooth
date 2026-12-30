@@ -1,3 +1,4 @@
+import { StyleSheet } from "react-native"
 import Stone from "./StoneNativeComponent"
 
 export type Expression = "rest" | "chewing" | "written"
@@ -18,3 +19,13 @@ export function Mark({ expression = "rest", size }: { expression?: Expression; s
     />
   )
 }
+
+/** The mark's mouth, for a stone that the app draws itself. */
+export function Mouth({ expression = "rest" }: { expression?: Expression }) {
+  return <Stone mouthOnly expression={expression} style={styles.mouth} importantForAccessibility="no" />
+}
+
+const styles = StyleSheet.create({
+  // It is low in the stone, and here in the middle.
+  mouth: { width: 84, height: 84, transform: [{ translateY: -10 }] },
+})

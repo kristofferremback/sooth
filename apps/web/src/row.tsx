@@ -2,6 +2,7 @@ import type { IconName } from "@sooth/client/icons"
 import { useId, type ComponentProps, type ReactNode } from "react"
 import { Icon } from "./icon"
 import { Link } from "./router"
+import { keepInPlace } from "./ui"
 
 interface RowProps {
   icon: IconName
@@ -74,7 +75,16 @@ export function LinkRow({ href, ...props }: RowProps & { href: string }) {
 export function OpenableRow({ children, onClose, ...props }: RowProps & { children: ReactNode; onClose?: () => void }) {
   return (
     <details onToggle={({ currentTarget }) => currentTarget.open || onClose?.()}>
-      <summary className="row">
+      <summary
+        className="row"
+        onClick={(event) => {
+          event.preventDefault()
+          const details = event.currentTarget.parentElement as HTMLDetailsElement
+          const { top } = details.getBoundingClientRect()
+          details.open = !details.open
+          keepInPlace(details, top)
+        }}
+      >
         <Content {...props} />
       </summary>
       <div className="under">{children}</div>

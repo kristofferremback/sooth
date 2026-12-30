@@ -195,6 +195,11 @@ export class Phone {
     await this.shell(`input tap ${at[0]} ${at[1]}`)
   }
 
+  async pressLong(name: string): Promise<void> {
+    const at = (await this.see(name)).at.join(" ")
+    await this.shell(`input swipe ${at} ${at} 900`)
+  }
+
   /** Where the cursor is, once there is one. Typed keys come so slowly on an emulator that Android drops some. */
   async paste(text: string): Promise<void> {
     for (const deadline = Date.now() + 10_000; !(await this.keyboardOpen()); await Bun.sleep(100)) {
@@ -204,7 +209,7 @@ export class Phone {
     await this.shell("input keyevent KEYCODE_PASTE")
   }
 
-  /** Down, until it is on the screen and nothing moves any more. */
+  /** Up, until it is on the screen and nothing moves any more. */
   async scrollTo(name: string | RegExp): Promise<void> {
     let last = ""
     for (let i = 0; i < 40; i++) {
@@ -212,7 +217,7 @@ export class Phone {
       const at = found ? found.at.join() : ""
       if (at && at === last) return
       last = at
-      if (!found) await this.shell("input swipe 500 1500 500 900 300")
+      if (!found) await this.shell("input swipe 500 500 500 1100 300")
       await Bun.sleep(400)
     }
     throw new Error(`${name} isn't on the screen`)
@@ -314,8 +319,10 @@ export class Phone {
   }
 
   /** The field keeps the focus. */
-  closeKeyboard(): Promise<string> {
-    return this.shell("input keyevent KEYCODE_BACK")
+  async closeKeyboard(): Promise<void> {
+    await this.shell("input keyevent KEYCODE_BACK")
+    // What stood on the keyboard moves down with it.
+    await Bun.sleep(600)
   }
 
   /** What the field holds since something was last typed there, or null when nothing was. */

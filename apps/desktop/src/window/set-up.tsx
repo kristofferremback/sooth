@@ -1,5 +1,5 @@
 import { OpenableRow } from "@sooth/web/row"
-import { Screen } from "@sooth/web/ui"
+import { Screen, StoneFoot } from "@sooth/web/ui"
 import { useEffect } from "react"
 import { Keys, sooth, useDesktop } from "./desktop"
 
@@ -8,7 +8,7 @@ export function SetUp() {
   const { allowed, platform } = useDesktop()
   if (allowed.microphone && allowed.typing) return null
   return (
-    <section className="setup inset" aria-label="Before you can dictate">
+    <section className="setup sheet" aria-label="Before you can dictate">
       <ul>
         {!allowed.microphone && (
           <li>
@@ -63,11 +63,17 @@ function HowToTalk() {
 
 export function NoTakes() {
   return (
-    <Screen title="What you say will show up here">
-      <div className="inset">
-        <HowToTalk />
-      </div>
-    </Screen>
+    <Screen
+      title="What you say will show up here"
+      stone={
+        <>
+          <div className="texts">
+            <HowToTalk />
+          </div>
+          <StoneFoot />
+        </>
+      }
+    />
   )
 }
 

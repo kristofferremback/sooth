@@ -1,3 +1,8 @@
+:root {
+  /* The bubble has a brighter ground than the pages, to be seen on any window. */
+  --lifted: #121722;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
