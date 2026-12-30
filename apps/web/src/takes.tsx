@@ -1,4 +1,4 @@
-import { describeSearch, findInRecording } from "@sooth/client"
+import { describeSearch, fillIn, findInRecording } from "@sooth/client"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { Take } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
@@ -48,6 +48,8 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   const pages = live.takes
   const { takes, status, error } = useSyncExternalStore(pages.subscribe, pages.getState)
   const { loadMore } = pages
+  const snippets = useSyncExternalStore(live.settings.subscribe, live.settings.getSnippets)
+  const fill = (text: string) => fillIn(text, snippets)
   const { runs, start, stop, keep, drop } = useRuns(live.runs, privateKey)
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
@@ -69,7 +71,9 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   }, [])
 
   const newest = takes[0]
-  const found = query ? takes.filter(({ opened }) => opened && findInRecording(opened, query)) : takes
+  const found = query
+    ? takes.filter(({ opened }) => opened && findInRecording({ raw: opened.raw, text: fill(opened.text) }, query))
+    : takes
   useEffect(() => {
     // What someone just said matters more, unless they wait for the one in the stone.
     if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
@@ -104,6 +108,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
       take={held}
       close={wide ? undefined : (event) => press(held.id, event)}
       run={runs.get(held.id)}
+      fill={fill}
       start={(take) => {
         setChosenId(held.id)
         void start(take)
@@ -146,6 +151,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
                   opens={!wide}
                   held={take === held}
                   run={runs.get(take.id)}
+                  fill={fill}
                   press={(event) => press(take.id, event)}
                 />
                 {isOpen && stone}

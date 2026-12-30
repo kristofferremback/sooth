@@ -6,14 +6,14 @@ import { SAMPLE_RATE } from "@sooth/protocol"
 const ATTEMPTS = 6
 
 export function writeAgainWith(api: Api, privateKey: CryptoKey, userId: string): WriteAgain {
-  return async ({ id, context }, settings, signal) => {
+  return async ({ id, context }, using, signal) => {
     const opus = await fetchAudio(api, privateKey, userId, id)
     signal.throwIfAborted()
     const pcm = await decode(opus)
     signal.throwIfAborted()
     const take = new TakeClient(
       api,
-      { context, settings, save: false },
+      { context, ...using, save: false },
       { interrupted: (attempt) => attempt >= ATTEMPTS && take.giveUp() },
     )
     signal.addEventListener("abort", () => take.cancel())

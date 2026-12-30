@@ -903,6 +903,58 @@ test("should choose several words by holding one, and remove them together", asy
   await visitor.finish()
 }, 20_000)
 
+test("should save a snippet and show its text wherever its phrase was said", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const settings = await visitor.settings(await visitor.setUp())
+  await settings.changeWords({ add: ["Threa"] })
+  await page.getByRole("link", { name: "Words" }).click()
+  const [phrase, text] = [page.getByLabel("When you say"), page.getByLabel("Sooth writes")]
+  await visitor.button(/^Add a snippet/).click()
+  await phrase.fill("Paste here.")
+  await visitor.button("Save").click()
+  await visitor.see("“Paste here” already pastes what you’ve copied.")
+  await phrase.fill("zebra1")
+  await page.keyboard.press("Enter")
+  await visitor.see("Write the text it stands for.")
+  await text.fill("ada@example.com\nor call me")
+  await visitor.button("Save").click()
+  const snippet = page.locator(".snippet")
+  expect(await snippet.innerText()).toBe("zebra1\nada@example.com or call me")
+
+  await snippet.click()
+  await phrase.fill("ZEBRA2")
+  await text.fill("ada@example.com")
+  await visitor.button("Save").click()
+  await page.getByLabel("Add a name or term").waitFor()
+  expect(await snippet.innerText()).toBe("ZEBRA2\nada@example.com")
+  for (const sent of visitor.sent) expect(sent).not.toContain("ada@example.com")
+
+  server.openRouter.answer = () => completion("Write to ⟦ZEBRA2⟧ and ⟦paste here⟧.")
+  const audio = speak(1, 2)
+  const token = await server.pairDevice(await visitor.cookie())
+  const phrases = ["ZEBRA2", "paste here"]
+  const take = await server.openTake(token, { takeId: newTakeId(), phrases, settings: FAKE_PROVIDER })
+  take.sendAudio(audio)
+  take.send({ type: "finish", bytes: audio.length })
+  await take.waitFor("saved")
+  await page.getByRole("link", { name: "History" }).click()
+  await visitor.see("Write to ada@example.com")
+  await page.getByRole("searchbox").fill("ada@")
+  await page.locator(".take mark").waitFor()
+
+  await page.getByRole("link", { name: "Words" }).click()
+  await snippet.click()
+  await visitor.button("Remove").click()
+  await visitor.button("Remove this for good").click()
+  await snippet.waitFor({ state: "detached" })
+  expect(await page.locator(".words li").allInnerTexts()).toEqual(["Threa"])
+  await page.getByRole("link", { name: "History" }).click()
+  await visitor.see("Write to ZEBRA2")
+  await visitor.finish()
+}, 20_000)
+
 test("should say there is no room for more than 100 words", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)

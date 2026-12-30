@@ -1,4 +1,4 @@
-import { diffWords, TakeClient, TakeError, type Api, type DiffPart } from "@sooth/client"
+import { diffWords, fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError, type Api, type DiffPart } from "@sooth/client"
 import {
   BYTES_PER_MS,
   CLEANUP_MODELS,
@@ -11,7 +11,7 @@ import {
 import { parseSetting } from "./account"
 import { decodeFile, decodeRecording } from "./audio"
 import { CliError, command, UsageError } from "./command"
-import { findRecording, openAudio, openSealed } from "./recordings"
+import { findRecording, openAudio, openSealed, withSnippets } from "./recordings"
 import { loadSettings, requireKey, requireSession, unlock } from "./session"
 import { bold, clearLive, formatDuration, green, progress, red, showLive } from "./terminal"
 
@@ -50,12 +50,15 @@ export const transcribe = command({
     const pcm = await decodeFile(file!)
     const durationMs = Math.round(pcm.length / BYTES_PER_MS)
     const unlocked = await unlock(session)
-    if (!unlocked) progress("Without your recovery key this doesn't use your words and settings.")
-    const settings = { ...(unlocked && (await loadSettings(unlocked)).get()), ...chosen }
+    if (!unlocked) progress("Without your recovery key this doesn't use your words, snippets and settings.")
+    const saved = unlocked && (await loadSettings(unlocked))
+    const settings = { ...saved?.get(), ...chosen }
+    const snippets = saved?.getSnippets() ?? []
     progress(`Transcribing ${formatDuration(durationMs)} of audio...`)
 
-    const take = await runTake(api, pcm, { settings, save }, showLive)
-    const { text, raw, cleanup } = take.result
+    const take = await runTake(api, pcm, { settings, phrases: phrasesOf(snippets, false), save }, showLive)
+    const { raw, cleanup } = take.result
+    const text = fillIn(take.result.text, snippets)
     if (raw) print(text)
     else progress("No speech found.")
     if (cleanup === "failed") progress("Cleanup failed, so some or all of this is the transcript as heard.")
@@ -63,10 +66,10 @@ export const transcribe = command({
       () => null,
       (error: unknown) => explain(error),
     )
-    const saved = save && raw !== "" && !problem
-    if (saved) progress(`Saved as ${take.id.slice(5, 13)}.`)
+    const isSaved = save && raw !== "" && !problem
+    if (isSaved) progress(`Saved as ${take.id.slice(5, 13)}.`)
     if (problem) progress(`The text is complete, but the recording wasn't saved: ${problem.message}`)
-    return { json: { id: saved ? take.id : null, durationMs, text, raw, cleanup }, failed: problem !== null }
+    return { json: { id: isSaved ? take.id : null, durationMs, text, raw, cleanup }, failed: problem !== null }
   },
 })
 
@@ -86,7 +89,11 @@ export const compare = command({
 
     const session = await requireKey()
     const { api } = session
-    const original = await openSealed(session, await findRecording(session, id!))
+    const settings = await loadSettings(session)
+    const snippets = settings.getSnippets()
+    const opened = await openSealed(session, await findRecording(session, id!))
+    const phrases = phrasesOf(snippets, hasPasteMark(opened.text))
+    const original = withSnippets(opened, snippets)
     const pcm = await decodeRecording(await openAudio(session, original.id))
     const { transcriptionModel, cleanupModel, context } = original
     let level: CleanupLevel = original.cleanupLevel
@@ -104,11 +111,11 @@ export const compare = command({
       })),
     )
 
-    const current = (await loadSettings(session)).get()
+    const current = settings.get()
     // Words removed since then come along as terms.
     const removed = original.words.filter((word) => !current.words.includes(word))
     const terms = [...new Set([...removed, ...context.terms])].slice(0, CONTEXT_TERMS_MAX)
-    const options = { context: { ...context, terms }, save: false }
+    const options = { context: { ...context, terms }, phrases, save: false }
 
     const outcomes: ((TakeResult & { diff: DiffPart[] }) | { error: { code: string; message: string } })[] = []
     const label = (run: (typeof runs)[number]) => {
@@ -121,7 +128,8 @@ export const compare = command({
       for (const [index, run] of queue) {
         try {
           const { result } = await runTake(api, pcm, { ...options, settings: { ...current, ...run } })
-          outcomes[index] = { ...result, diff: diffWords(original.text, result.text) }
+          const text = fillIn(result.text, snippets)
+          outcomes[index] = { ...result, text, diff: diffWords(original.text, text) }
         } catch (error) {
           if (!(error instanceof CliError) || error.code === "cancelled") throw error
           outcomes[index] = { error: { code: error.code, message: error.message } }

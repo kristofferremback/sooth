@@ -1,7 +1,7 @@
 import { ApiRequestError, TakeError } from "@sooth/client"
 import type { IconName } from "@sooth/client/icons"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
-import { WORDS_MAX } from "@sooth/protocol"
+import { SNIPPETS_MAX, WORDS_MAX } from "@sooth/protocol"
 import {
   Component,
   createContext,
@@ -26,6 +26,7 @@ const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
 export function explain(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
+    if (error.code === "too_many_snippets") return `There’s room for ${SNIPPETS_MAX} snippets. Remove one first.`
     if (error.code === "account_changed") return "This browser is signed in to another account now."
     if (error.code === "not_deleted") return "Your account isn’t deleted yet. Try again in a moment."
     if (error.status === null) return UNREACHABLE

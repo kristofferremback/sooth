@@ -21,6 +21,9 @@ const Length = ({ ms }: { ms: number }) => (
 
 const Clock = ({ at }: { at: number }) => <time dateTime={new Date(at).toISOString()}>{clock(at)}</time>
 
+/** Puts the snippets in a text. */
+export type Fill = (text: string) => string
+
 /** A text in the list. `held` when the stone has it, and one that `opens` is then the first line of the stone. */
 export function TakeRow(props: {
   take: Take
@@ -28,16 +31,17 @@ export function TakeRow(props: {
   opens: boolean
   held: boolean
   run: Run | undefined
+  fill: Fill
   press: (event: MouseEvent<HTMLElement>) => void
 }) {
-  const { take, query, opens, held, run, press } = props
+  const { take, query, opens, held, run, fill, press } = props
   return (
     <button className="take" {...(opens ? { "aria-expanded": held } : { "aria-pressed": held })} onClick={press}>
       <Clock at={take.createdAt} />
       {opens && held ? (
         <Icon name="fold" size={18} />
       ) : take.opened ? (
-        <Preview take={take.opened} query={query} />
+        <Preview raw={take.opened.raw} text={fill(take.opened.text)} query={query} />
       ) : (
         <span className="lines quiet">Can’t be opened</span>
       )}
@@ -47,9 +51,9 @@ export function TakeRow(props: {
 }
 
 /** The start of the take, or the part that was searched for in the voice it was found in. */
-function Preview({ take, query }: { take: OpenedRecording; query: string }) {
-  const match = query && findInRecording(take, query)
-  if (!match) return <span className="lines written">{take.text.slice(0, PREVIEW_LENGTH)}</span>
+function Preview({ raw, text, query }: { raw: string; text: string; query: string }) {
+  const match = query && findInRecording({ raw, text }, query)
+  if (!match) return <span className="lines written">{text.slice(0, PREVIEW_LENGTH)}</span>
   const part = excerpt(match, query, PREVIEW_LENGTH)
   return (
     <span className={`lines ${match.voice}`}>
@@ -72,13 +76,14 @@ export function HeldTake(props: {
   /** When it is in the list, which says when it was said and how long it is. */
   close: ((event: MouseEvent<HTMLElement>) => void) | undefined
   run: Run | undefined
+  fill: Fill
   start: (take: OpenedRecording) => void
   stop: () => void
   keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
   drop: () => void
   remove: () => Promise<void>
 }) {
-  const { take, close, run, start, stop, keep, drop, remove } = props
+  const { take, close, run, fill, start, stop, keep, drop, remove } = props
   const { opened, createdAt } = take
   const say = useNotice()
   const [version, setVersion] = useState<Version>("new")
@@ -118,15 +123,16 @@ export function HeldTake(props: {
   }
   const done = run?.state === "done" ? run : null
   const shown = done && version === "new" ? done.result : opened
+  const text = fill(shown.text)
   return (
     <>
       {/* A shortcut for the finger: the button for it is the line above. */}
       <div
-        className={shown.text.length > LONG ? "texts long" : "texts"}
+        className={text.length > LONG ? "texts long" : "texts"}
         onClick={close && ((event) => getSelection()?.isCollapsed !== false && close(event))}
       >
         {shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
-        <p className="text written">{shown.text}</p>
+        <p className="text written">{text}</p>
         {shown.cleanup === "failed" && (
           <p className="small">Tidying up didn’t work this time, so some of this is exactly as you said it.</p>
         )}
@@ -172,7 +178,7 @@ export function HeldTake(props: {
                   }}
                 />
                 {deleteButton}
-                <CopyIcon text={shown.text} />
+                <CopyIcon text={text} />
               </>
             }
           >

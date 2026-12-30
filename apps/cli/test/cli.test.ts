@@ -273,13 +273,35 @@ test("should change words and settings, also on two devices at once", async () =
   expect(machine.server.provider.urls[0]!.searchParams.getAll("keyterm").toSorted()).toEqual(["Anna", "Bo", "Cy", "Sooth"])
 }, 20_000)
 
+test("should write a snippet's text when its phrase is said, without the server getting to know the text", async () => {
+  const machine = await signedIn()
+  const [phrase, text] = [said(2), "ada@example.com"]
+  expect((await machine.run("snippets", "add", phrase)).code).toBe(2)
+  await machine.json("snippets", "add", phrase, "old")
+  expect(await machine.json("snippets", "add", ` ${phrase.toUpperCase()} `, text)).toEqual({
+    snippets: [{ phrase: phrase.toUpperCase(), text }],
+  })
+  machine.server.openRouter.answer = () => completion(`Write to ⟦${phrase}⟧.`)
+  const spoken = await machine.json<{ id: string; text: string }>("transcribe", machine.writeWav(speak(1, 2)))
+  expect(spoken.text).toBe(`Write to ${text}.`)
+  expect(await machine.json("show", spoken.id)).toMatchObject({ text: spoken.text, raw: said(1, 2) })
+  expect((await machine.run("search", text)).stdout).toContain(text)
+  const requests = JSON.stringify(machine.server.openRouter.requests)
+  expect(requests.toLowerCase()).toContain(phrase)
+  expect(requests).not.toContain(text)
+
+  expect(await machine.run("snippets", "remove", "nope")).toMatchObject({ code: 1 })
+  expect(await machine.json("snippets", "remove", phrase)).toEqual({ snippets: [] })
+  expect((await machine.run("show", spoken.id)).stdout).toBe(`Write to ${phrase.toUpperCase()}.\n`)
+}, 20_000)
+
 test("should only transcribe, and say what is missing, when signed in without a key", async () => {
   const machine = await createMachine()
   expect(await machine.login(["--no-key"])).toMatchObject({ code: 0 })
   const file = machine.writeWav(speak(1, 2))
   const { code, stdout, stderr } = await machine.run("transcribe", file, "--model", "deepgram/nova-3")
   expect({ code, stdout }).toEqual({ code: 0, stdout: `${said(1, 2).toUpperCase()}\n` })
-  expect(stderr).toContain("Without your recovery key this doesn't use your words and settings.")
+  expect(stderr).toContain("Without your recovery key this doesn't use your words, snippets and settings.")
   for (const command of [["list"], ["words"], ["words", "add", "Anna"], ["settings"]]) {
     const refused = { code: 1, stdout: "", stderr: "This needs your recovery key. Add it with `sooth key`.\n" }
     expect(await machine.run(...command)).toEqual(refused)
@@ -487,7 +509,7 @@ test("should show help with an example for every command", async () => {
   const { stdout, code } = await machine.run("--help")
   expect(code).toBe(0)
   const names = [...stdout.matchAll(/^  (\w+)/gm)].map((match) => match[1]!)
-  expect(names).toHaveLength(14)
+  expect(names).toHaveLength(15)
   for (const help of await Promise.all(names.map((name) => machine.run(name, "--help")))) {
     expect(help.code).toBe(0)
     expect(help.stdout).toMatch(/^Example: sooth /m)
