@@ -1,14 +1,16 @@
+import type { IconName } from "@sooth/client/icons"
 import { useEffect, useState, type ReactNode } from "react"
+import { Icon } from "./icon"
 import { Mark } from "./mark"
 import { Link } from "./router"
 import { NoticeContext, type Notice } from "./ui"
 
 /** In the navigation. */
 export const PAGES = [
-  ["/", "Takes"],
-  ["/words", "Words"],
-  ["/settings", "Settings"],
-] as const
+  ["/", "History", "history"],
+  ["/words", "Words", "words"],
+  ["/settings", "Settings", "settings"],
+] as const satisfies [string, string, IconName][]
 
 /** What is around every page: the navigation, for someone who is signed in, and what the app has to say. */
 export function Frame({ pathname, hasNav, children }: { pathname: string; hasNav: boolean; children: ReactNode }) {
@@ -24,9 +26,13 @@ export function Frame({ pathname, hasNav, children }: { pathname: string; hasNav
           </Link>
           {hasNav && (
             <nav>
-              {PAGES.map(([path, name]) => (
+              {PAGES.map(([path, name, icon]) => (
                 <Link key={path} href={path} aria-current={path === pathname ? "page" : undefined}>
-                  {name}
+                  <Icon name={icon} />
+                  <span>{name}</span>
+                  <svg className="smile" width="16" height="5" viewBox="0 0 16 5" aria-hidden="true">
+                    <path d="M1.5 1q6.5 4 13 0" />
+                  </svg>
                 </Link>
               ))}
             </nav>

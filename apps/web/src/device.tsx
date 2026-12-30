@@ -114,7 +114,7 @@ function Request({ code, answered }: { code: string; answered(answer: Answer): v
         </p>
         <p>
           {!isBrowser && `It will act as ${me.email}. `}
-          {handsOver && "It gets your key, so it can open your takes, words and settings. "}
+          {handsOver && "It gets your key, so it can open your recordings, words and settings. "}
           {!isBrowser && !handsOver && "It will ask for your recovery key. "}
           Only allow it if your {place} shows this code:
         </p>

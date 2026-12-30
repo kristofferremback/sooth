@@ -20,30 +20,24 @@
   --stone: #1e3766;
   /* Text on it, and its mouth. */
   --on-stone: #f4f7fc;
+  /* What was said, and small signs of the stone's mouth. */
+  --voice: #7fa2e8;
   --danger: #ff9a8f;
 
   --label-column: 120px;
   --gap: 24px;
   --target: 44px;
   --tool-inset: 14px;
-  --morph: 240ms cubic-bezier(0.3, 0, 0.2, 1);
 
-  --text-latest: clamp(26px, 4.2vw, 44px);
-  --text-words: clamp(24px, 3.4vw, 34px);
+  --text-latest: clamp(27px, 3.4vw, 36px);
   --text-title: 28px;
-  --text-reading: 21px;
+  --text-reading: 20px;
   --text-heading: 22px;
   --text-take: 18px;
   --text-ui: 17px;
-  --text-small: 15px;
+  --text-small: 14px;
 
   --axes-ui: "FLAR" 0, "VOLM" 0, "slnt" 0;
   --axes-said: "FLAR" 0, "VOLM" 0, "slnt" -12;
   --axes-written: "FLAR" 100, "VOLM" 100, "slnt" 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --morph: 0s;
-  }
 }

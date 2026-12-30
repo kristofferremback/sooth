@@ -18,7 +18,7 @@ import {
   BehindStatusBar,
   Button,
   Failure,
-  Heading,
+  IconButton,
   Input,
   Labelled,
   Loading,
@@ -70,11 +70,17 @@ export function Takes(props: {
   const status = !connecting ? loaded.status : notConnected ? "failed" : "loading"
   const { runs, start, stop, keep, drop } = useRuns(account?.live?.runs)
 
+  const [searching, setSearching] = useState(false)
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [isCopied, startCopied] = useMoment(COPIED_MS)
   const [openId, setOpenId] = useState<string | null>(null)
+  const stopSearching = () => {
+    setSearching(false)
+    setTyped("")
+  }
+  useBack(visible && searching, stopSearching)
   useBack(visible && openId !== null, () => setOpenId(null))
 
   const tryAgain = () => {
@@ -106,19 +112,16 @@ export function Takes(props: {
     : items
   const rows: Row[] = found.map((item, i) => {
     const newest = !query && i === 0
-    const isFirst = i === (query ? 0 : 1)
+    const before = found[i - 1]?.createdAt ?? Date.now()
     const { id } = item
     return {
       id,
       view: (
         <>
-          {!newest && (isFirst || midnight(found[i - 1]!.createdAt) !== midnight(item.createdAt)) && (
-            <DayHeading at={item.createdAt} />
-          )}
+          {!newest && midnight(before) !== midnight(item.createdAt) && <DayHeading at={item.createdAt} />}
           <TakeView
             item={item}
             newest={newest}
-            primary={newest && state.signedIn && runs.get(id)?.state !== "done"}
             query={query}
             open={openId === id}
             toggle={(at) => toggle(id, at)}
@@ -168,13 +171,33 @@ export function Takes(props: {
         ListHeaderComponent={
           <>
             <View style={styles.header}>
-              <View style={styles.brand} accessible accessibilityLabel="Sooth">
-                <Mark size={36} expression={isCopied ? "written" : "rest"} />
-                <Words size="heading" voice="heading">
-                  Sooth
-                </Words>
-              </View>
-              <BubbleSwitch on={state.bubbleShown} />
+              {searching ? (
+                <>
+                  <Input
+                    style={styles.search}
+                    accessibilityLabel="Search what you’ve said"
+                    placeholder="Search"
+                    autoFocus
+                    onChangeText={setTyped}
+                    inputMode="search"
+                    autoCorrect={false}
+                    spellCheck={false}
+                  />
+                  <IconButton icon="close" label="Stop searching" style={styles.atEnd} onPress={stopSearching} />
+                </>
+              ) : (
+                <>
+                  <BubbleSwitch on={state.bubbleShown} />
+                  {state.unlocked && state.signedIn && (
+                    <IconButton
+                      icon="search"
+                      label="Search what you’ve said"
+                      style={styles.atEnd}
+                      onPress={() => setSearching(true)}
+                    />
+                  )}
+                </>
+              )}
             </View>
             {!state.signedIn && <SignedOut unsent={state.unsentTakes} signIn={signIn} />}
             {state.signedIn && state.lateTakes > 0 && (
@@ -185,17 +208,6 @@ export function Takes(props: {
               </Labelled>
             )}
             {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
-            {state.unlocked && state.signedIn && (
-              <Input
-                style={styles.search}
-                accessibilityLabel="Search what you’ve said"
-                placeholder="Search what you’ve said"
-                onChangeText={setTyped}
-                inputMode="search"
-                autoCorrect={false}
-                spellCheck={false}
-              />
-            )}
             {query !== "" && (
               <Words color="quiet" accessibilityLiveRegion="polite">
                 {describeSearch(found.length, items.length, status)}
@@ -216,8 +228,7 @@ export function Takes(props: {
             {state.signedIn && !account && notConnected !== null && <Failure error={notConnected} retry={connect} />}
             {!state.signedIn && (
               <View style={styles.account}>
-                <Words color="quiet">{state.email}</Words>
-                <SignOut unsent={state.unsentTakes} signOut={signIn.signOut} />
+                <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />
               </View>
             )}
           </>
@@ -237,7 +248,9 @@ interface Row {
 function DayHeading({ at }: { at: number }) {
   return (
     <Labelled>
-      <Heading>{day(at)}</Heading>
+      <Words size="small" voice="firm" color="quiet" accessibilityRole="header" style={styles.day}>
+        {day(at)}
+      </Words>
     </Labelled>
   )
 }
@@ -265,10 +278,11 @@ function Locked({ unlock }: { unlock: () => void }) {
     <View style={styles.locked}>
       <Labelled>
         <Words textBreakStrategy="balanced">
-          Your older takes, words and settings are locked. With your recovery key you can use them here, and so can the
-          bubble.
+          Your older texts, your words and your settings are locked until this phone has your recovery key.
         </Words>
-        <Button onPress={unlock}>Enter your recovery key</Button>
+        <Button primary onPress={unlock}>
+          Enter your recovery key
+        </Button>
       </Labelled>
     </View>
   )
@@ -277,7 +291,7 @@ function Locked({ unlock }: { unlock: () => void }) {
 function Empty({ shown }: { shown: boolean }) {
   return (
     <Labelled>
-      <Title>Your takes will show up here</Title>
+      <Title>What you say will show up here</Title>
       <Words>
         {shown
           ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap the checkmark. Sooth types what you meant."
@@ -302,22 +316,20 @@ function BubbleSwitch({ on }: { on: boolean }) {
   return (
     <Press
       style={styles.switch}
+      hitSlop={7}
       onPress={() => NativeSooth.setBubbleShown(!on)}
       accessibilityRole="switch"
       accessibilityLabel="Bubble"
       accessibilityState={{ checked: on }}
     >
-      <Words color={on ? "ink" : "quiet"}>{on ? "Bubble on" : "Bubble off"}</Words>
-      <View style={styles.track}>
-        <Animated.View
-          style={{
-            opacity: place.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-            transform: [{ translateX: place.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }],
-          }}
-        >
-          <Mark size={24} />
-        </Animated.View>
-      </View>
+      <Animated.View
+        style={{
+          opacity: place.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
+          transform: [{ translateX: place.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }],
+        }}
+      >
+        <Mark size={26} />
+      </Animated.View>
     </Press>
   )
 }
@@ -358,28 +370,21 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   header: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    columnGap: 16,
-    marginBottom: 20,
+    gap: 12,
+    minHeight: 48,
+    marginBottom: 32,
   },
-  brand: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 },
-  switch: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 },
-  track: {
-    width: 56,
-    height: 36,
-    borderRadius: 18,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: colors.quiet,
-    backgroundColor: colors.lifted,
-  },
+  switch: { width: 54, height: 34, borderRadius: 17, padding: 3, borderWidth: 1, borderColor: colors.edge },
+  search: { flex: 1 },
+  // The icon itself is as far from the edge as the text is.
+  atEnd: { marginRight: -12 },
+  day: { marginTop: 44, marginBottom: 4 },
   signedOut: { marginBottom: 44 },
   unsent: { marginBottom: 24 },
   refused: { marginBottom: 36 },
   refusedButton: { marginTop: 8 },
-  search: { marginBottom: 24 },
   locked: { marginTop: 36, gap: 4 },
   account: { marginTop: 40 },
 })

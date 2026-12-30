@@ -28,6 +28,8 @@ import {
   type TextProps,
   type ViewStyle,
 } from "react-native"
+import type { IconName } from "@sooth/client/icons"
+import { Icon } from "./icon"
 import { colors, sizes, useWide, voices, type Color } from "./look"
 import { Mark, type Expression } from "./mark"
 import { explain } from "./server"
@@ -57,7 +59,7 @@ export function Title({ children, size = "title" }: { children: ReactNode; size?
     <Words
       ref={heading}
       size={size}
-      voice="heading"
+      voice="written"
       accessibilityRole="header"
       textBreakStrategy="balanced"
       style={styles.title}
@@ -102,7 +104,7 @@ export function AboveBar({ bar, children }: { bar: ReactNode; children: ReactNod
 /** For whatever scrolls. It does so under the system's bars, but only the lower one is see-through. */
 export function useScreenPadding() {
   const { top, right, bottom, left } = useInsets()
-  return { paddingTop: top + 14, paddingRight: right + 20, paddingBottom: bottom + 32, paddingLeft: left + 20 }
+  return { paddingTop: top + 14, paddingRight: right + 24, paddingBottom: bottom + 48, paddingLeft: left + 24 }
 }
 
 export function BehindStatusBar() {
@@ -192,25 +194,20 @@ export function Press({ style, ...props }: Omit<PressableProps, "style"> & { sty
 export function Button({
   children,
   primary = false,
-  danger = false,
-  icon,
   style,
   ...props
 }: Omit<PressableProps, "style" | "children"> & {
   children: ReactNode
   primary?: boolean
-  danger?: boolean
-  icon?: ReactNode
   style?: StyleProp<ViewStyle>
 }) {
   return (
     <Press
       accessibilityRole="button"
       {...props}
-      style={[styles.button, primary ? styles.primary : styles.tool, icon ? styles.withIcon : undefined, style]}
+      style={[styles.button, primary ? styles.primary : styles.tool, style]}
     >
-      {icon}
-      <Words voice="strong" color={primary ? "onStone" : danger ? "danger" : "ink"} style={primary && styles.centred}>
+      <Words voice="firm" color={primary ? "onStone" : "ink"} style={primary && styles.centred}>
         {children}
       </Words>
     </Press>
@@ -228,47 +225,80 @@ export function useMoment(ms: number): [active: boolean, start: () => void, stop
   return [startedAt !== null, () => setStartedAt(Date.now()), () => setStartedAt(null)]
 }
 
-/** Acts on the second press. A double tap counts as one. */
-export function ConfirmButton({
+export function IconButton({
+  icon,
   label,
-  question,
-  busyLabel = question,
-  name,
-  action,
-}: {
+  color,
+  size,
+  style,
+  ...props
+}: Omit<PressableProps, "style" | "children"> & {
+  icon: IconName
   label: string
-  /** What the button says until it is pressed again. Null when there is nothing to lose. */
-  question: string | null
-  busyLabel?: string | null
-  /** What it is about, for who can't see where the button is. */
-  name?: string
-  action: () => Promise<unknown>
+  color?: Color
+  size?: number
+  style?: StyleProp<ViewStyle>
 }) {
+  return (
+    <Press accessibilityRole="button" accessibilityLabel={label} {...props} style={[styles.icon, style]}>
+      <Icon name={icon} color={color} size={size} />
+    </Press>
+  )
+}
+
+/** Acts on the second press. A double tap counts as one. */
+export function useConfirm({ asks, action }: { asks: boolean; action: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false)
   const [armed, arm, disarm] = useMoment(5_000)
   const armedAt = useRef(0)
-  const asks = armed && question !== null
   const press = () => {
-    if (question && !armed) {
+    if (asks && !armed) {
       armedAt.current = Date.now()
       return arm()
     }
-    if (question && Date.now() - armedAt.current < 400) return
+    if (asks && Date.now() - armedAt.current < 400) return
     setBusy(true)
     disarm()
     void action().finally(() => setBusy(false))
   }
-  const text = (busy && busyLabel) || (asks ? question : label)
+  return { busy, asking: asks && armed, press }
+}
+
+/** An icon that becomes its question. */
+export function ConfirmButton({
+  icon,
+  label,
+  question,
+  name,
+  action,
+}: {
+  icon: IconName
+  label: string
+  question: string
+  /** What it is about, for who can't see where the button is. */
+  name?: string
+  action: () => Promise<unknown>
+}) {
+  const { busy, asking, press } = useConfirm({ asks: true, action })
+  const asks = busy || asking
+  const text = asks ? question : label
   return (
-    <Button
-      danger={asks}
+    <Press
+      style={asks ? [styles.button, styles.tool, styles.question] : styles.icon}
       disabled={busy}
       onPress={press}
-      accessibilityLabel={name && `${text}, ${name}`}
+      accessibilityRole="button"
+      accessibilityLabel={name ? `${text}, ${name}` : text}
       accessibilityLiveRegion="polite"
     >
-      {text}
-    </Button>
+      {asks ? (
+        <Words voice="firm" color="danger">
+          {question}
+        </Words>
+      ) : (
+        <Icon name={icon} />
+      )}
+    </Press>
   )
 }
 
@@ -290,7 +320,7 @@ export function Switch<T extends string>(props: {
             accessibilityRole="button"
             accessibilityState={{ selected }}
           >
-            <Words voice="strong" color={selected ? "ink" : "quiet"}>
+            <Words voice={selected ? "firm" : "plain"} color={selected ? "ink" : "quiet"}>
               {name}
             </Words>
           </Press>
@@ -314,7 +344,7 @@ export function Input({ style, ...props }: TextInputProps & { ref?: Ref<Componen
       {...props}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={[sizes.ui, voices.plain, styles.input, focused && styles.inputFocused, style]}
+      style={[sizes.ui, voices.plain, styles.input, props.multiline && styles.inputBox, focused && styles.inputFocused, style]}
     />
   )
 }
@@ -323,7 +353,9 @@ export function Field({ label, problem, ...props }: TextInputProps & { label: st
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   return (
     <View style={styles.field}>
-      <Words onPress={() => input.current?.focus()}>{label}</Words>
+      <Words size="small" voice="firm" color="quiet" onPress={() => input.current?.focus()}>
+        {label}
+      </Words>
       <Input ref={input} accessibilityLabel={label} {...props} />
       <Problem>{problem}</Problem>
     </View>
@@ -356,14 +388,6 @@ export function Loading() {
   )
 }
 
-export function Heading({ children }: { children: string }) {
-  return (
-    <Words size="heading" voice="heading" accessibilityRole="header" style={styles.heading}>
-      {children}
-    </Words>
-  )
-}
-
 /** Runs instead of leaving the app, while `active`. */
 export function useBack(active: boolean, back: () => void) {
   useEffect(() => {
@@ -393,7 +417,8 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.stone, paddingHorizontal: 24, paddingVertical: 8, alignSelf: "flex-start" },
   // The text lines up with what is above it, and the finger has room on both sides.
   tool: { minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, marginHorizontal: -12, alignSelf: "flex-start" },
-  withIcon: { flexDirection: "row", alignItems: "center", gap: 10 },
+  question: { marginHorizontal: 0 },
+  icon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24 },
   pressed: { opacity: 0.7 },
   focused: { outlineColor: colors.ink, outlineWidth: 2, outlineOffset: 2 },
   centred: { textAlign: "center" },
@@ -402,18 +427,16 @@ const styles = StyleSheet.create({
   selected: { backgroundColor: colors.edge },
   input: {
     minHeight: 48,
-    paddingVertical: 11,
-    paddingHorizontal: 18,
-    borderWidth: 1,
-    borderColor: colors.quiet,
-    borderRadius: 24,
-    backgroundColor: colors.lifted,
+    paddingVertical: 10,
+    paddingHorizontal: 0,
+    borderBottomWidth: 1,
+    borderColor: colors.edge,
     color: colors.ink,
   },
-  inputFocused: { borderColor: colors.ink },
+  inputBox: { paddingHorizontal: 16, borderWidth: 1, borderRadius: 16 },
+  inputFocused: { borderColor: colors.voice },
   field: { gap: 6 },
   problem: { marginTop: 12 },
   failure: { marginTop: 24, gap: 4 },
   loading: { marginTop: 24, minHeight: 48 },
-  heading: { marginTop: 44, marginBottom: 4 },
 })

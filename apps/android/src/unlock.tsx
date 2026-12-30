@@ -58,8 +58,8 @@ export function Unlock({ close }: { close: () => void }) {
     <Screen>
       <Title>Enter your recovery key</Title>
       <Words style={styles.why}>
-        Your takes, words and settings are locked with the key you saved when you first signed in on the web. This phone
-        asks for it once, and never sends it anywhere.
+        What you’ve said, your words and your settings are locked with the key you saved when you first signed in on the
+        web. This phone asks for it once, and never sends it anywhere.
       </Words>
       {/* As a visible password no keyboard learns it, and the bubble stays away. */}
       <Field

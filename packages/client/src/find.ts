@@ -31,10 +31,9 @@ export function excerpt({ text, at }: Found, query: string, length: number) {
   }
 }
 
-/** How a search through the takes goes, which are fetched while it does. */
+/** How a search goes, which fetches what it searches. */
 export function describeSearch(found: number, searched: number, status: TakePagesState["status"]): string {
-  const takes = (n: number) => `${n} ${n === 1 ? "take" : "takes"}`
-  if (status === "failed") return `${takes(found)} found in the ${searched} searched so far.`
-  if (status !== "all") return `${takes(found)} found. Still searching, ${searched} so far.`
-  return found ? `${takes(found)} found` : "Nothing found. Try fewer or other words."
+  if (status === "failed") return `${found} found in the ${searched} searched so far.`
+  if (status !== "all") return `${found} found. Still searching, ${searched} so far.`
+  return found ? `${found} found` : "Nothing found. Try fewer or other words."
 }

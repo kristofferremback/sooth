@@ -1,17 +1,18 @@
 import { excerpt, findInRecording } from "@sooth/client"
 import type { Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
-import { clock, day, duration } from "@sooth/client/time"
+import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react"
 import { RunView } from "./run-again"
-import { SaidOrWritten } from "./said-or-written"
-import { ConfirmButton, CopyButton, explain, useNotice } from "./ui"
+import { SaidText } from "./said-text"
+import { ConfirmButton, CopyIcon, explain, IconButton, useNotice } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */
 const LONG = 500
-/** More than fits in the three lines of a closed take. */
+/** More than fits in the lines of a closed take. */
 const PREVIEW_LENGTH = 500
+const DOUBLE_CLICK_MS = 250
 
 export function TakeView(props: {
   take: Take
@@ -31,13 +32,10 @@ export function TakeView(props: {
   const [version, setVersion] = useState<"new" | "old">("new")
   // Someone waits for what they asked for, also when a newer take has taken the place of this one.
   const open = isOpen || (!!run && !newest)
-  const [said, setSaid] = useState(false)
   const textId = useId()
   const article = useRef<HTMLElement>(null)
   const toggle = () => {
     setOpen(!open)
-    const match = !open && opened && query && findInRecording(opened, query)
-    if (match) setSaid(match.voice === "said")
     // The button that was pressed is replaced, so the focus moves to the one that undoes it.
     requestAnimationFrame(() => {
       article.current!.querySelector<HTMLElement>("[aria-expanded]")?.focus({ preventScroll: true })
@@ -52,49 +50,67 @@ export function TakeView(props: {
     before.current = state
     // The button that had the focus is gone.
     if (document.activeElement !== document.body) return
-    article.current!.querySelector<HTMLElement>(state ? ".tools button" : ".again, [aria-expanded]")?.focus({ preventScroll: true })
+    const next = state ? ".run button" : "[aria-label='Transcribe again'], [aria-expanded]"
+    article.current!.querySelector<HTMLElement>(next)?.focus({ preventScroll: true })
   }, [state])
   const deleteButton = (
     <ConfirmButton
+      icon="trash"
       label="Delete"
       question="Delete for good"
       action={() => remove().catch((error: unknown) => say({ text: explain(error), failed: true }))}
     />
   )
 
-  const toggleButton = (
-    <button className="tool" aria-expanded={open} aria-controls={textId} onClick={toggle}>
-      {open ? (newest ? "Show less" : "Close") : "Show all"}
-    </button>
-  )
-
   const long = (opened?.text.length ?? 0) > LONG
-  const full = open || newest
   const done = run?.state === "done" ? run : null
+  const folded = newest && long && !open && !done
   const shown = done && version === "new" ? done.result : opened
+  const label = !newest ? "Close" : open ? "Show less" : "Show all"
+  const canToggle = !!opened && (newest ? long && !done : !run)
+  /** Anywhere on it, except to select some of the text or to let go of what was selected. */
+  const hadSelection = useRef(false)
+  const closing = useRef<Timer>(undefined)
+  useEffect(() => () => clearTimeout(closing.current), [])
+  const press = (event: MouseEvent<HTMLElement>) => {
+    const { target } = event.nativeEvent
+    clearTimeout(closing.current)
+    if (!canToggle || hadSelection.current || !getSelection()?.isCollapsed) return
+    if (!(target instanceof Element) || target.closest("button, .run, .tools")) return
+    // A second click selects a word.
+    closing.current = setTimeout(toggle, DOUBLE_CLICK_MS)
+  }
   return (
-    <article ref={article} className={`${newest ? "latest" : "take"}${long ? " long" : ""}${open ? " open" : ""}`}>
+    <article
+      ref={article}
+      className={`${newest ? "latest" : "take"}${long ? " long" : ""}${open ? " open" : ""}`}
+      onPointerDown={() => (hadSelection.current = !getSelection()?.isCollapsed)}
+      onClick={press}
+    >
       <p className="when">
-        {newest && day(take.createdAt) !== "Today" && <span>{day(take.createdAt)}</span>}
-        <time dateTime={new Date(take.createdAt).toISOString()}>{clock(take.createdAt)}</time>
-        {full && <span>{duration(take.durationMs)}</span>}
+        {newest && day(take.createdAt) !== "Today" && <span>{day(take.createdAt)} </span>}
+        <time dateTime={new Date(take.createdAt).toISOString()}>{clock(take.createdAt)}</time>{" "}
+        <span className="length" aria-label={duration(take.durationMs)} role="img">
+          {shortDuration(take.durationMs)}
+        </span>
       </p>
-      {!opened ? (
+      {!opened || !shown ? (
         <div>
-          <p>This take can’t be opened with your key. It may be damaged.</p>
+          <p>This one can’t be opened with your key. It may be damaged.</p>
           <div className="tools">{deleteButton}</div>
         </div>
-      ) : full && shown ? (
+      ) : open || newest ? (
         <div>
-          <div id={textId} className={newest && long && !open && !done ? "folded" : undefined}>
-            <SaidOrWritten raw={shown.raw} text={shown.text} said={said && !done} />
+          <div id={textId} className={folded ? "folded" : undefined}>
+            {!folded && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
+            <p className="text written">{shown.text}</p>
           </div>
           {shown.cleanup === "failed" && (
             <p className="quiet">Tidying up didn’t work this time, so some of this is exactly as you said it.</p>
           )}
+          {/* Holding the key down would start and cancel in turns, as each button takes the place of the other. */}
           <div
-            className="tools"
-            // Holding the key down would start and cancel in turns, as each button takes the place of the other.
+            className="controls"
             onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
           >
             {run && (
@@ -107,38 +123,29 @@ export function TakeView(props: {
                 drop={() => drop(take.id)}
               />
             )}
-            <CopyButton
-              className={newest && !done ? "primary" : "tool"}
-              text={said && !done ? opened.raw : shown.text}
-            />
-            {!run && (
-              <button
-                className="tool again"
-                onClick={() => {
-                  setVersion("new")
-                  start(opened)
-                }}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M20 12a8 8 0 1 1-2.5-5.8L20 8.5" />
-                  <path d="M20 3.5v5h-5" />
-                </svg>
-                Transcribe again
-              </button>
-            )}
-            {long && (newest || !run) && toggleButton}
-            {!done && opened.raw !== opened.text && (
-              <div className="switch" role="group" aria-label="Show">
-                <button aria-pressed={!said} onClick={() => setSaid(false)}>
-                  Written
-                </button>
-                <button aria-pressed={said} onClick={() => setSaid(true)}>
-                  Said
-                </button>
-              </div>
-            )}
-            {!run && deleteButton}
-            {!newest && !long && !run && toggleButton}
+            <div className="tools">
+              <CopyIcon text={shown.text} />
+              {!run && (
+                <IconButton
+                  icon="again"
+                  label="Transcribe again"
+                  onClick={() => {
+                    setVersion("new")
+                    start(opened)
+                  }}
+                />
+              )}
+              {!run && deleteButton}
+              {canToggle && (
+                <IconButton
+                  icon={open ? "fold" : "unfold"}
+                  label={label}
+                  aria-expanded={open}
+                  aria-controls={textId}
+                  onClick={toggle}
+                />
+              )}
+            </div>
           </div>
         </div>
       ) : (

@@ -65,7 +65,7 @@ export function App() {
         <Screen title="There’s nothing here">
           <p className="inset">The address may be mistyped, or the page has moved.</p>
           <Link className="primary inset" href="/">
-            Go to your takes
+            Go to your history
           </Link>
         </Screen>
       )

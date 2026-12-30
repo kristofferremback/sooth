@@ -90,7 +90,7 @@ test("should get from a fresh install to the first dictation", async () => {
   await phone.press("Skip")
   await phone.see("Keep the bubble around")
   await phone.press("Skip")
-  await phone.see("Your takes will show up here")
+  await phone.see("What you say will show up here")
 
   await dictate(1, 2, 3)
   await phone.until(({ state }) => state === "Done", "the tick")
@@ -173,19 +173,20 @@ test("should say why a recording waits until the server takes it", async () => {
     await phone.openField("text")
     await phone.tap("stone")
     const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
-    expect(notice).toStartWith("The server can’t use the model you chose under Speech to text.")
+    expect(notice).toStartWith("The server can’t use the model you chose under Listens.")
     // The bubble has a button with the same name.
     await phone.until(({ state }) => state === "Rest", "the notice to go", 30_000)
     await phone.openApp()
     await phone.see(notice!)
     await phone.press("Open settings")
     // Another model solves it, without leaving the app.
+    await phone.press("Listens")
     await phone.press("Deepgram Nova-3")
     await phone.until(({ unsent }) => unsent === 0, "the recording to be saved")
   } finally {
     await backend.useModel(true)
   }
-  await phone.press("Takes")
+  await phone.press("History")
   await phone.see(written(12, 13))
 })
 
@@ -223,9 +224,7 @@ test("should transcribe again and delete a take once the phone has the recovery 
     await phone.openApp()
     await phone.see(five)
     await giveRecoveryKey()
-    await phone.press("Said")
     await phone.see(/^(zebra5 ?)+$/)
-    await phone.press("Written")
 
     provider.hears = 6
     await phone.press("Transcribe again")
@@ -276,7 +275,14 @@ test("should find a take by what was said, also one from another device", async 
   await phone.see(written(21, 22))
   await phone.press("Search what you’ve said")
   await phone.paste("zebra22")
-  await phone.see("1 take found")
+  await phone.see("1 found")
+  await phone.closeKeyboard()
+  // The same place opens it and closes it again.
+  await phone.press(written(21, 22))
+  await phone.see("Close")
+  await phone.press(written(21, 22))
+  await phone.seeGo(/^Close$/)
+  await phone.press("Search what you’ve said")
   await phone.paste("x")
   await phone.see("Nothing found. Try fewer or other words.")
 })
@@ -298,7 +304,7 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press("Words")
   await phone.see("Your words are locked. This phone needs your recovery key to open them.")
   await giveRecoveryKey()
-  await phone.press("Add words, separated by commas")
+  await phone.press("Add a name or term")
   await phone.paste("Seer,Kotlin")
   await phone.closeKeyboard()
   await phone.press("Add")
@@ -312,10 +318,11 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.see("Remove Anna")
 
   await phone.press("Settings")
+  await phone.press("Writes")
   await phone.press("Claude Haiku 5.5")
-  await phone.scrollTo(/^Light/)
+  await phone.press("Tidies up")
   await phone.press(/^Light/)
-  await phone.scrollTo("How should your text turn out?")
+  await phone.press("Your instructions")
   await phone.press("How should your text turn out?")
   await phone.paste("Never end with a period.")
   await phone.closeKeyboard()
@@ -328,7 +335,7 @@ test("should change words, settings and devices from the phone", async () => {
   await Bun.sleep(500)
   await phone.press(/^Remove for good, /)
   await phone.seeGo(/^Remove for good, /)
-  await phone.scrollTo(/^The code of /)
+  await phone.scrollTo("The code")
   expect(await backend.devices()).toHaveLength(devices.length - 1)
   const { words, cleanupModel, cleanupLevel, cleanupInstructions } = (await backend.settings()).get()
   expect({ words: words.toSorted(), cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({

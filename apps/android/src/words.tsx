@@ -5,11 +5,11 @@ import { WORDS_MAX } from "@sooth/protocol/models"
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useConnection, useSettings } from "./account"
-import { colors } from "./look"
+import { sizes } from "./look"
 import type { SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
 import { explain } from "./server"
-import { Button, Failure, Field, Loading, Press, Screen, Title, Words } from "./ui"
+import { Failure, IconButton, Input, Loading, Problem, Screen, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
 const NEAR_LIMIT = WORDS_MAX - 10
@@ -18,7 +18,6 @@ export function WordsScreen({ state, unlock }: { state: SoothState; unlock: () =
   const { account, error, connect } = useConnection()
   return (
     <Screen>
-      <Title>Words</Title>
       {account?.live ? (
         <WordList live={account.live.settings} />
       ) : error ? (
@@ -57,24 +56,24 @@ function WordList({ live }: { live: LiveSettings }) {
   }
   return (
     <>
-      <Words style={styles.why}>
-        Names and terms to spell your way. {words.length > 0 && "Press one to remove it."}
-      </Words>
-      <Field
-        label="Add words, separated by commas"
-        problem={problem}
-        value={typed}
-        onChangeText={setTyped}
-        onSubmitEditing={add}
-        submitBehavior="submit"
-        returnKeyType="done"
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-      />
-      <Button primary style={styles.add} onPress={add}>
-        Add
-      </Button>
+      <View style={styles.add}>
+        <Input
+          style={[sizes.reading, styles.field]}
+          accessibilityLabel="Add a name or term"
+          placeholder="Add a name or term"
+          value={typed}
+          onChangeText={setTyped}
+          onSubmitEditing={add}
+          submitBehavior="submit"
+          returnKeyType="done"
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+        />
+        <IconButton icon="add" label="Add" color={typed.trim() ? "ink" : "quiet"} style={styles.atEnd} onPress={add} />
+      </View>
+      <Problem>{problem}</Problem>
+      {!words.length && <Words style={styles.used}>Sooth spells what you add here your way.</Words>}
       {words.length >= NEAR_LIMIT && (
         <Words color="quiet" style={styles.used}>
           {words.length} of {WORDS_MAX} words used
@@ -82,17 +81,18 @@ function WordList({ live }: { live: LiveSettings }) {
       )}
       <View style={styles.words}>
         {words.map((word) => (
-          <Press
-            key={word.toLowerCase()}
-            style={styles.word}
-            onPress={() => remove(word)}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${word}`}
-          >
-            <Words size="take" voice="written">
+          <View key={word.toLowerCase()} style={styles.word}>
+            <Words size="word" voice="written" style={styles.field}>
               {word}
             </Words>
-          </Press>
+            <IconButton
+              icon="close"
+              label={`Remove ${word}`}
+              size={18}
+              style={styles.atEnd}
+              onPress={() => remove(word)}
+            />
+          </View>
         ))}
       </View>
     </>
@@ -100,18 +100,10 @@ function WordList({ live }: { live: LiveSettings }) {
 }
 
 const styles = StyleSheet.create({
-  why: { marginBottom: 24, maxWidth: 560 },
-  add: { marginTop: 16 },
+  add: { flexDirection: "row", alignItems: "center", gap: 12 },
+  field: { flex: 1 },
+  atEnd: { marginRight: -12 },
   used: { marginTop: 24 },
-  words: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 28 },
-  word: {
-    minHeight: 48,
-    minWidth: 48,
-    maxWidth: "100%",
-    justifyContent: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: 24,
-    backgroundColor: colors.lifted,
-  },
+  words: { marginTop: 28 },
+  word: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
 })

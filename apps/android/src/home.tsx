@@ -1,21 +1,23 @@
+import type { IconName } from "@sooth/client/icons"
 import { useState } from "react"
-import { StyleSheet, View } from "react-native"
+import { Image, StyleSheet, View } from "react-native"
 import { ConnectionProvider } from "./account"
+import { Icon } from "./icon"
 import { colors } from "./look"
 import type { RecentText, SoothState } from "./NativeSooth"
 import { NoticeProvider } from "./notice"
 import { SettingsScreen } from "./settings"
 import type { SignIn } from "./sign-in"
 import { Takes } from "./takes"
-import { AboveBar, Press, useBack, useInsets, Words } from "./ui"
+import { AboveBar, Press, useBack, useInsets } from "./ui"
 import { Unlock } from "./unlock"
 import { WordsScreen } from "./words"
 
 const TABS = [
-  { id: "takes", name: "Takes" },
-  { id: "words", name: "Words" },
-  { id: "settings", name: "Settings" },
-] as const
+  { id: "takes", name: "History", icon: "history" },
+  { id: "words", name: "Words", icon: "words" },
+  { id: "settings", name: "Settings", icon: "settings" },
+] as const satisfies { id: string; name: string; icon: IconName }[]
 export type Tab = (typeof TABS)[number]["id"]
 
 /** Signed out there is only what the phone itself has. */
@@ -55,6 +57,9 @@ export function Home({ state, recent, signIn }: { state: SoothState; recent: Rec
   )
 }
 
+/** In res/drawable. */
+const SMILE = { uri: "smile" }
+
 function TabBar({ tab, choose }: { tab: Tab; choose: (tab: Tab) => void }) {
   const { right, bottom, left } = useInsets()
   return (
@@ -62,20 +67,19 @@ function TabBar({ tab, choose }: { tab: Tab; choose: (tab: Tab) => void }) {
       style={[styles.bar, { paddingRight: right + 8, paddingBottom: bottom + 6, paddingLeft: left + 8 }]}
       accessibilityRole="tablist"
     >
-      {TABS.map(({ id, name }) => {
+      {TABS.map(({ id, name, icon }) => {
         const selected = id === tab
         return (
           <Press
             key={id}
-            style={[styles.tab, selected && styles.selected]}
+            style={styles.tab}
             onPress={() => choose(id)}
             accessibilityRole="tab"
+            accessibilityLabel={name}
             accessibilityState={{ selected }}
           >
-            {/* Three of them share the width, so they can't grow with every text size. */}
-            <Words voice="strong" color={selected ? "ink" : "quiet"} numberOfLines={1} maxFontSizeMultiplier={1.4}>
-              {name}
-            </Words>
+            <Icon name={icon} color={selected ? "ink" : "quiet"} size={26} />
+            <Image source={SMILE} tintColor={colors.voice} style={[styles.smile, !selected && styles.unseen]} />
           </Press>
         )
       })}
@@ -86,14 +90,8 @@ function TabBar({ tab, choose }: { tab: Tab; choose: (tab: Tab) => void }) {
 const styles = StyleSheet.create({
   shown: { flex: 1 },
   hidden: { display: "none" },
-  bar: {
-    flexDirection: "row",
-    gap: 4,
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.edge,
-    backgroundColor: colors.ground,
-  },
-  tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 28 },
-  selected: { backgroundColor: colors.lifted },
+  bar: { flexDirection: "row", gap: 4, paddingTop: 4, backgroundColor: colors.ground },
+  tab: { flex: 1, minHeight: 54, alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 28 },
+  smile: { width: 16, height: 5 },
+  unseen: { opacity: 0 },
 })

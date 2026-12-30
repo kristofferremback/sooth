@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { createLinkKey, createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
 import { withLinkKey, type DevicePoll, type DeviceStart, type Me } from "@sooth/protocol"
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
-import { completion, FAKE_PROVIDER, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core"
+import { completion, FAKE_PROVIDER, newTakeId, OWNER, range, speak, TestServer } from "../../server/test/harness"
 import { settingsOn } from "../../../packages/client/test/settings"
 import { buildDist, readWeb, serveWeb, type WebFiles } from "../build"
 
@@ -59,7 +59,7 @@ class Visitor {
     await this.signIn()
     const key = await this.saveKey()
     await this.notNow()
-    await this.heading("Your takes will show up here")
+    await this.heading("What you say will show up here")
     return key
   }
 
@@ -176,7 +176,7 @@ test("should make a key, keep it out of reach and open the first take when someo
   await page.getByLabel(/last four characters/i).fill(key.slice(-4).toLowerCase())
   await visitor.button("Continue").click()
   await visitor.notNow()
-  await visitor.heading("Your takes will show up here")
+  await visitor.heading("What you say will show up here")
   expect(await visitor.storedKeys()).toEqual([{ id: (await me()).id, key }])
 
   const bare = key.replaceAll("-", "")
@@ -256,7 +256,7 @@ test.each([
   await visitor.see(message)
   await visitor.see("save your recovery key in your password manager instead")
   await visitor.notNow()
-  await visitor.heading("Your takes will show up here")
+  await visitor.heading("What you say will show up here")
   await visitor.finish()
 }, 20_000)
 
@@ -276,20 +276,20 @@ test("should open takes in another browser with the right key only", async () =>
   expect(await second.storedKeys()).toEqual([])
 
   await second.page.getByRole("link", { name: "Settings" }).click()
-  await second.see("These settings are locked")
+  await second.see("Unlock this browser")
   await second.page.getByRole("link", { name: "Words" }).click()
   await second.heading("Unlock this browser")
   await second.unlock(key.toLowerCase())
   await second.notNow()
   await second.heading("Words")
-  await second.page.getByRole("link", { name: "Takes" }).click()
+  await second.page.getByRole("link", { name: "History" }).click()
   await second.see("ZEBRA7")
   await second.page.reload()
   await second.see("ZEBRA7")
 
   // What one page changes shows on the other.
   for (const { page } of [first, second]) await page.getByRole("link", { name: "Words" }).click()
-  await first.page.getByLabel(/Add words/).fill("Anna")
+  await first.page.getByLabel("Add a name or term").fill("Anna")
   await first.button("Add").click()
   await second.button("Remove Anna").waitFor()
   await first.finish()
@@ -318,7 +318,7 @@ test("should send someone to the existing key when another window made one first
   await late.see("A key was already made for this account")
   await late.unlock(key)
   await late.notNow()
-  await late.heading("Your takes will show up here")
+  await late.heading("What you say will show up here")
   await late.finish(/status of 409/)
   await first.finish()
 }, 20_000)
@@ -363,7 +363,7 @@ test("should transcribe a take again and leave the choice of text to whoever ask
   await take.getByText("ZEBRA9000").first().waitFor()
   // Also for someone who has been elsewhere.
   await page.getByRole("link", { name: "Words" }).click()
-  await page.getByRole("link", { name: "Takes" }).click()
+  await page.getByRole("link", { name: "History" }).click()
   await visitor.button("Keep the old one").click()
   await take.getByText("ZEBRA9000").first().click()
   await take.getByRole("button", { name: "Transcribe again" }).click()
@@ -379,7 +379,7 @@ test("should transcribe a take again and leave the choice of text to whoever ask
   await visitor.finish()
 }, 20_000)
 
-test("should show, copy and delete a take as written and as said", async () => {
+test("should show a take as said and as written, copy it and delete it", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
@@ -389,7 +389,6 @@ test("should show, copy and delete a take as written and as said", async () => {
   server.openRouter.answer = () => completion("Zebra1, zebra3!")
   await dictate(1, 2, 3)
   await page.reload()
-  const text = page.locator(".latest .text")
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 
   await visitor.see("Zebra1, zebra3!")
@@ -397,16 +396,8 @@ test("should show, copy and delete a take as written and as said", async () => {
   await visitor.see("Copied")
   expect(await clipboard()).toBe("Zebra1, zebra3!")
 
-  await visitor.button("Said").click()
-  await page.locator("del", { hasText: "zebra2" }).waitFor()
   expect(await page.locator("del").allInnerTexts()).toEqual(["zebra2"])
-  expect(await text.innerText()).toMatch(/^zebra1 zebra2 zebra3$/)
-  await visitor.see("Copy")
-  await visitor.button("Copy").click()
-  await visitor.see("Copied")
-  expect(await clipboard()).toBe(said(1, 2, 3))
-  await visitor.button("Written").click()
-  await page.locator("del").waitFor({ state: "hidden" })
+  expect(await page.locator(".latest .said").innerText()).toEndWith("zebra1 zebra2 zebra3")
 
   await visitor.button("Delete").focus()
   // Holding the key down repeats it.
@@ -445,11 +436,11 @@ test("should find a take on an older page and keep the list when one can't be op
     await route.fulfill({ response, json: body })
   })
   await page.reload()
-  await visitor.see("This take can’t be opened with your key")
+  await visitor.see("This one can’t be opened with your key")
   expect(await page.locator("article").count()).toBe(50)
 
   await page.getByRole("searchbox").fill("zebra999")
-  await visitor.see("1 take found")
+  await visitor.see("1 found")
   expect(await page.locator("article").allInnerTexts()).toEqual([expect.stringContaining("ZEBRA999")])
   await page.getByRole("searchbox").fill("okapi")
   await visitor.see("Nothing found")
@@ -457,16 +448,16 @@ test("should find a take on an older page and keep the list when one can't be op
   // What a page that fails leaves to be searched.
   await page.route(/before=/, (route) => route.abort())
   await page.reload()
-  await visitor.see("This take can’t be opened with your key")
+  await visitor.see("This one can’t be opened with your key")
   await page.getByRole("searchbox").fill("zebra999")
-  await visitor.see("0 takes found in the 50 searched so far.")
+  await visitor.see("0 found in the 50 searched so far.")
   await page.unroute(/before=/)
   await visitor.button("Try again").click()
-  await visitor.see("1 take found")
+  await visitor.see("1 found")
 
   await page.getByRole("searchbox").fill("")
   await page.reload()
-  await visitor.see("This take can’t be opened with your key")
+  await visitor.see("This one can’t be opened with your key")
   await page.keyboard.press("End")
   await page.waitForFunction(() => document.querySelectorAll("article").length === 53)
   await visitor.finish(/ERR_FAILED/)
@@ -479,7 +470,7 @@ test("should keep words and settings after a reload, and put back what couldn't 
   const key = await visitor.setUp()
   await page.getByRole("link", { name: "Words" }).click()
   expect(await page.evaluate(() => document.activeElement!.textContent)).toBe("Words")
-  await page.getByLabel(/Add words/).fill("Threa, getUserById\nKristianstad,threa")
+  await page.getByLabel("Add a name or term").fill("Threa, getUserById\nKristianstad,threa")
   await page.keyboard.press("Enter")
   await visitor.button("Remove getUserById").click()
   await visitor.button("Undo").click()
@@ -488,24 +479,29 @@ test("should keep words and settings after a reload, and put back what couldn't 
   while ((await saved()).words.join() !== "threa,getUserById") await Bun.sleep(20)
   await page.reload()
   await visitor.button("Remove getUserById").waitFor()
-  expect(await page.locator(".words li button").allInnerTexts()).toEqual(["threa", "getUserById"])
+  expect(await page.locator(".words li").allInnerTexts()).toEqual(["threa", "getUserById"])
 
   await page.getByRole("link", { name: "Settings" }).click()
-  await page.getByRole("radio", { name: /^Light/ }).check()
+  const level = page.locator("summary", { hasText: "Tidies up" })
+  await level.click()
+  await page.locator(".option", { hasText: "Light" }).click()
   await visitor.see("Saved")
   await page.reload()
-  expect(await page.getByRole("radio", { name: /^Light/ }).isChecked()).toBe(true)
+  await level.getByText("Light").waitFor()
 
   const instructions = page.getByLabel("How should your text turn out?")
+  await page.getByText("Your instructions").click()
   await instructions.fill("Never end with a period.\nWrite lists as bullets.")
   await visitor.button("Save instructions").click()
   while (!(await saved()).cleanupInstructions) await Bun.sleep(20)
   await page.reload()
+  await page.getByText("Your instructions").click()
   expect(await instructions.inputValue()).toBe("Never end with a period.\nWrite lists as bullets.")
   expect(await visitor.button("Save instructions").isDisabled()).toBe(true)
 
   await visitor.context.setOffline(true)
-  await page.getByRole("radio", { name: /^Off/ }).click()
+  await level.click()
+  await page.locator(".option", { hasText: "Off" }).click()
   await visitor.see("That wasn’t saved. Can’t reach Sooth.")
   expect(await page.getByRole("radio", { name: /^Light/ }).isChecked()).toBe(true)
   await visitor.finish(/ERR_INTERNET_DISCONNECTED/)
@@ -551,7 +547,8 @@ test("should let a device in through sign-in, and remove it again", async () => 
   await page.getByRole("link", { name: "Settings" }).click()
   await visitor.button("Remove Laptop").click()
   await visitor.button("Remove for good Laptop").click()
-  await visitor.see("None yet")
+  await visitor.see("Removed")
+  await page.getByText("Laptop").waitFor({ state: "detached" })
   await visitor.finish(/status of 404.* \/api\/device\/request$/)
 }, 20_000)
 
@@ -598,7 +595,7 @@ test("should unlock a browser from another one, and hand over nothing for the co
   await first.button("Allow").click()
   await first.heading("Go back to your other browser")
   await second.notNow()
-  await second.heading("Your takes will show up here")
+  await second.heading("What you say will show up here")
   expect((await second.storedKeys()).map(({ key }) => key)).toEqual([key])
   for (const text of [...first.sent, ...second.sent]) expect(text).not.toContain(link.split("#key=")[1]!)
   await first.finish()
@@ -612,19 +609,19 @@ test("should unlock with a passkey instead of the key", async () => {
   await visitor.signIn()
   const key = await visitor.saveKey()
   await visitor.button("Create a passkey").click()
-  await visitor.heading("Your takes will show up here")
+  await visitor.heading("What you say will show up here")
   for (const text of visitor.sent) expect(text).not.toContain(key.slice(0, 9))
 
   const { page } = visitor
   await page.getByRole("link", { name: "Settings" }).click()
   await visitor.see("Made in Chrome on Linux")
-  await visitor.button("Add a passkey").click()
+  await visitor.button(/^Add a passkey/).click()
   await visitor.see("You already have a passkey for Sooth there.")
-  await visitor.button("Sign out").click()
+  await visitor.button(/^Sign out/).click()
   await page.getByRole("link", { name: "Sign in with Google" }).click()
   await page.getByRole("link", { name: "Unlock this browser" }).click()
   await visitor.button("Use your passkey").click()
-  await visitor.heading("Your takes will show up here")
+  await visitor.heading("What you say will show up here")
   expect((await visitor.storedKeys()).map(({ key }) => key)).toEqual([key])
 
   await page.getByRole("link", { name: "Settings" }).click()
@@ -649,6 +646,7 @@ test("should turn away an address until an owner invites it", async () => {
   await friend.see("friend@example.com isn’t invited to Sooth. Ask an owner to invite this address.")
 
   await owner.page.getByRole("link", { name: "Settings" }).click()
+  await owner.page.getByText("Invite people").click()
   await owner.page.getByLabel(/email/).fill("friend@example.com")
   await owner.button("Invite").click()
   await owner.button("Copy link").click()
@@ -674,7 +672,7 @@ test("should forget the key when signing out, and keep it when the sign-in only 
   await visitor.heading("Settings")
   expect(await visitor.storedKeys()).toHaveLength(1)
 
-  await visitor.button("Sign out").click()
+  await visitor.button(/^Sign out/).click()
   await visitor.heading(/Sooth turns the way you talk/)
   expect(await visitor.storedKeys()).toEqual([])
   expect((await visitor.context.cookies()).map(({ name }) => name)).not.toContain("sooth_session")
@@ -690,9 +688,9 @@ test("should forget the key when signing out after the sign-in expired", async (
   const visitor = await Visitor.open(server)
   await visitor.setUp()
   await visitor.page.getByRole("link", { name: "Settings" }).click()
-  await visitor.see("None yet")
+  await visitor.see("Get the app")
   await visitor.context.clearCookies()
-  await visitor.button("Sign out").click()
+  await visitor.button(/^Sign out/).click()
   await visitor.heading(/Sooth turns the way you talk/)
   expect(await visitor.storedKeys()).toEqual([])
   await visitor.finish(/status of 401/)
@@ -710,7 +708,7 @@ test("should start over with the other account when it signed in in the same bro
   ).json()) as DeviceStart
   const settings = await context.newPage()
   await settings.goto("/settings")
-  await settings.getByText("None yet").waitFor()
+  await settings.getByText("Get the app").waitFor()
   await page.goto(`/device?code=${start.userCode}`)
   await visitor.see("It will act as owner@example.com")
 
@@ -752,7 +750,7 @@ test("should make no key for another account than the one it is shown to", async
   await visitor.finish(/status of 409/)
 }, 20_000)
 
-test("should show takes in order when an earlier one is saved later, and open a hit where it was found", async () => {
+test("should show takes in order when an earlier one is saved later, and open and close one that was found", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
@@ -775,8 +773,17 @@ test("should show takes in order when an earlier one is saved later, and open a 
 
   await page.getByRole("searchbox").fill("zebra4")
   await page.locator(".preview").click()
-  await visitor.button("Said").and(page.locator("[aria-pressed=true]")).waitFor()
   await page.locator("del", { hasText: "zebra4" }).waitFor()
+  await page.getByText("Something else.").selectText()
+  await page.locator("article time").click()
+  await page.getByText("Something else.").dblclick()
+  // Longer than a click waits for a second one.
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(false)
+  await visitor.button("Close").waitFor()
+  await page.getByText("Something else.").click()
+  await page.getByText("Something else.").click()
+  await page.locator(".preview").waitFor()
   await visitor.finish()
 }, 20_000)
 
@@ -802,8 +809,12 @@ test("should say there is no room when undoing a removal with 100 words", async 
   await narrow.signIn("/words")
   await narrow.unlock(key)
   await narrow.notNow()
-  const [field, button] = [narrow.page.getByLabel(/Add words/), narrow.button("Add")]
-  expect((await field.boundingBox())!.y).toBe((await button.boundingBox())!.y)
+  const [field, button] = [narrow.page.getByLabel("Add a name or term"), narrow.button("Add")]
+  const bottom = async (locator: Locator) => {
+    const { y, height } = (await locator.boundingBox())!
+    return y + height
+  }
+  expect(await bottom(field)).toBe(await bottom(button))
   await narrow.finish()
 }, 20_000)
 
@@ -864,20 +875,20 @@ test("should show an owner what everyone used, and anyone else their own", async
 
   const people = ({ page }: Visitor) => page.locator("section h2").allInnerTexts()
   await owner.page.getByRole("link", { name: "Settings" }).click()
-  await owner.page.getByRole("link", { name: "See usage" }).click()
-  await owner.see(/^2 takes, 2 minutes, \$0.0\d$/)
-  await owner.see("1 take, 1 second, under $0.01")
+  await owner.page.getByRole("link", { name: "Usage" }).click()
+  await owner.see(/^2 recordings, 2 minutes, \$0.0\d$/)
+  await owner.see("1 recording, 1 second, under $0.01")
   await owner.see("Tidy-up, 15 tokens")
   await owner.see(/^\$0.0\d in all.$/)
   expect(await people(owner)).toEqual([email, OWNER])
   await owner.page.getByRole("link", { name: "Earlier" }).click()
   await owner.see("Nothing was used this month.")
   await owner.page.getByRole("link", { name: "Later" }).click()
-  await owner.see("2 takes, 2 minutes")
+  await owner.see("2 recordings, 2 minutes")
   await owner.finish()
 
   await friend.page.goto("/usage")
-  await friend.see("2 takes, 2 minutes")
+  await friend.see("2 recordings, 2 minutes")
   expect(await people(friend)).toEqual([email])
   await friend.finish()
 }, 20_000)
