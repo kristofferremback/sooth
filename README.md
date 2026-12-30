@@ -135,7 +135,7 @@ bun run package     # after bun run build: out/ gets the app, and on Linux a .de
 also needs `xvfb`, `xfwm4` and `xdotool`, and `node node_modules/electron/install.js` in `apps/desktop` once. On a Mac
 it needs a packaged app that is allowed to use the microphone and to control the computer: see the workflow for how.
 
-The workflow "Signed desktop app", which every release runs, makes `sooth.dmg` and `sooth.deb`. The Mac app is signed
+The workflow "Signed desktop app", which every desktop release runs, makes `sooth.dmg` and `sooth.deb`. The Mac app is signed
 with a certificate of our own and Apple hasn't checked it, so macOS refuses to open it the first time. Allow it under
 System Settings, Privacy & Security, with Open Anyway.
 
@@ -192,9 +192,11 @@ failed jobs again within a day, or all of them later.
 A desktop release stays a pre-release until its files are there, so that sooth.seer.build/download keeps offering the one
 before. The desktop app asks its server a few times a day whether there is a newer version, and says so once.
 
-An Android release stays a pre-release for good, because the download page and the desktop app follow GitHub's latest
-release. The workflow also sends its `sooth.aab` to the internal test on Google Play, from where Play Console can take it
-further. It signs in to Google as this repository, so there is no key to keep.
+Publish an Android release as a pre-release and leave it one, because the download page and the desktop app follow
+GitHub's latest release. It needs a newer commit than the last one: Google Play takes each only once, so running all
+jobs again after an upload that worked fails there. The workflow also sends its `sooth.aab` to the internal test on
+Google Play, from where Play Console can take it further. It signs in to Google as this repository, so there is no key
+to keep.
 
 ## Deployment
 
