@@ -79,7 +79,7 @@ test("should write a snippet and what was copied where someone says so, if they 
   const { server } = computer
   const window = await computer.window()
   await window.press("Words")
-  await window.press("Add a snippet: a phrase that Sooth writes as another text")
+  await window.press("Add a snippet")
   await window.fill("When you say", "my address")
   await window.fill("Sooth writes", "ada@example.com")
   await window.press("Save")
