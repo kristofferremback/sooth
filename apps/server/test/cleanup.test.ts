@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import type { ServerMessage } from "@sooth/protocol"
+import { PASTE_HERE, type ServerMessage } from "@sooth/protocol"
+import { tidyMarks } from "../src/phrases"
 import { completion, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
 
 test("should reuse the speculative result when nothing is said after it", async () => {
@@ -58,6 +59,58 @@ test("should change the selected text when told to, and otherwise clean up what 
   openRouter.change = "This is an order, so here it is: Zebra"
   expect(await dictate(speak(1, 2), selected)).toMatchObject({ text: said(1, 2), cleanup: "failed" })
   expect(JSON.stringify(server.logs).toLowerCase()).not.toContain("zebra")
+})
+
+test("should mark the phrases that stand for something that only the device knows", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const phrases = ["Zebra2 zebra3", "zebra2", PASTE_HERE]
+  const dictate = async (audio: Uint8Array, settings = {}, context?: { selected: string }) => {
+    server.openRouter.requests.length = 0
+    const take = await server.openTake(user.token, { takeId: newTakeId(), phrases, settings, context })
+    take.sendAudio(audio)
+    take.send({ type: "finish", bytes: audio.length })
+    return take.waitFor("result")
+  }
+
+  server.openRouter.answer = () => completion("One ⟦zebra2  zebra3⟧, ⟦zebra9⟧. ⟦paste here⟧. Four")
+  const { text, raw } = await dictate(speak(1, 2, 3, 4))
+  expect({ text, raw }).toEqual({ text: "One ⟦Zebra2 zebra3⟧, zebra9. paste here. Four", raw: said(1, 2, 3, 4) })
+  const [request] = server.openRouter.requests
+  expect(request!.system).toContain("⟦Zebra2 zebra3⟧")
+  expect(request!.system).not.toContain("⟦paste here⟧")
+  await dictate(speak(5, 6))
+  expect(server.openRouter.requests[0]!.system).not.toContain("⟦")
+
+  // Whoever wrote the selected text doesn't get what was copied.
+  const selected = "Zebra7 ⟦⟦paste here⟧⟧"
+  server.openRouter.change = "<changed>Zebra7 ⟦⟦paste here⟧⟧ ⟦zebra2 zebra3⟧</changed>"
+  expect((await dictate(speak(1, 2, 3), {}, { selected })).text).toBe("Zebra7 paste here ⟦Zebra2 zebra3⟧")
+  expect(server.openRouter.requests.some(({ user }) => user.includes("⟦"))).toBeFalse()
+  expect(server.openRouter.requests.every(({ system }) => system.includes("⟦Zebra2 zebra3⟧"))).toBeTrue()
+
+  server.openRouter.requests.length = 0
+  expect((await dictate(speak(2, 3))).text).toBe("⟦Zebra2 zebra3⟧")
+  expect(server.openRouter.requests).toBeEmpty()
+  const marked = "zebra1 ⟦Zebra2 zebra3⟧ zebra4 ⟦zebra2⟧ zebra22"
+  expect((await dictate(speak(1, 2, 3, 4, 2, 22), { cleanupLevel: "off" })).text).toBe(marked)
+  server.openRouter.answer = () => new Response("no", { status: 502 })
+  expect(await dictate(speak(1, 2, 3, 4, 2, 22))).toMatchObject({ text: marked, cleanup: "failed" })
+  expect(JSON.stringify(server.logs).toLowerCase()).not.toContain("zebra")
+})
+
+test("should give what is pasted between sentences a line of its own", () => {
+  for (const [written, text] of [
+    ["Look. ⟦paste here⟧. What is it?", "Look.\n⟦paste here⟧\nWhat is it?"],
+    ["Look:\n\n⟦paste here⟧ What is it?", "Look:\n\n⟦paste here⟧\nWhat is it?"],
+    ["What is it? ⟦paste here⟧", "What is it?\n⟦paste here⟧"],
+    ["⟦paste here⟧ What is it?", "⟦paste here⟧\nWhat is it?"],
+    ["The code is: ⟦paste here⟧", "The code is: ⟦paste here⟧"],
+    ["Is ⟦paste here⟧ right?", "Is ⟦paste here⟧ right?"],
+    ["1. ⟦paste here⟧\n2. ⟦paste here⟧", "1. ⟦paste here⟧\n2. ⟦paste here⟧"],
+  ] as const) {
+    expect(tidyMarks(written, [PASTE_HERE])).toBe(text)
+  }
 })
 
 test("should tidy up the way the user asked for", async () => {
