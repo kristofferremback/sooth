@@ -3,7 +3,7 @@ import { WhatDeletingDoes } from "./delete-account"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
 import { SaidText } from "./said-text"
-import { Screen } from "./ui"
+import { Screen, StoneFoot } from "./ui"
 
 const EXAMPLE = {
   raw:
@@ -51,23 +51,30 @@ export function Welcome({ expired }: { expired: boolean }) {
     )
   }
   return (
-    <Screen title="Sooth turns the way you talk into the way you write">
-      <div className="latest example">
-        <p className="when">You say</p>
-        <SaidText {...EXAMPLE} />
-        <p className="when">Sooth writes</p>
-        <p className="text written">{EXAMPLE.text}</p>
+    <Screen
+      title="Sooth turns the way you talk into the way you write"
+      beside
+      stone={
+        <>
+          <div className="texts">
+            <SaidText {...EXAMPLE} />
+            <p className="text written">{EXAMPLE.text}</p>
+          </div>
+          <StoneFoot />
+        </>
+      }
+    >
+      <div className="inset welcome">
+        <p className="quiet">
+          Your recordings are locked. Only your own key opens them.{" "}
+          <Link href="/transparency">See who can see what</Link>
+        </p>
+        <SignIn next={next} />
+        <p className="quiet">
+          <Link href="/download">Get the app</Link>
+          <Link href="/privacy">Privacy policy</Link>
+        </p>
       </div>
-      <SignIn next={next} />
-      <p className="inset quiet">
-        Your recordings are locked. Only your own key opens them. <Link href="/transparency">See who can see what</Link>
-      </p>
-      <p className="inset quiet">
-        <Link href="/download">Get the app</Link>
-      </p>
-      <p className="inset quiet">
-        <Link href="/privacy">Privacy policy</Link>
-      </p>
     </Screen>
   )
 }

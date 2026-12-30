@@ -7,11 +7,17 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
+  useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
+  type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react"
 import { Icon } from "./icon"
+import { Mark } from "./mark"
 import { Stone } from "./stone"
 
 const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
@@ -37,7 +43,8 @@ export function explain(error: unknown): string {
 export interface Notice {
   text: string
   failed?: boolean
-  undo?: () => void
+  /** Only read out: whoever can see the page knows already. */
+  unseen?: boolean
 }
 export const NoticeContext = createContext<(notice: Notice) => void>(() => {})
 export const useNotice = () => useContext(NoticeContext)
@@ -45,18 +52,49 @@ export const useNotice = () => useContext(NoticeContext)
 /** For when the button that was pressed goes away with what it removed. */
 export const focusHeading = () => document.querySelector("h1")?.focus({ preventScroll: true })
 
+export const focusStone = () => document.querySelector<HTMLElement>(".held")?.focus({ preventScroll: true })
+
+/** Gives the stone the focus when what had it is gone. */
+export function useFocusStays() {
+  const last = useRef<Node>(null)
+  useEffect(() => {
+    const focused = ({ target }: FocusEvent) => (last.current = target as Node)
+    document.addEventListener("focusin", focused)
+    return () => document.removeEventListener("focusin", focused)
+  }, [])
+  useEffect(() => {
+    if (document.activeElement === document.body && last.current?.isConnected === false) focusStone()
+  })
+}
+
+/** When what is around `element` has changed: it stays where it was, or as near to that as all of it can be seen. */
+export function keepInPlace(element: HTMLElement, top: number) {
+  const sheet = element.closest(".sheet")
+  if (!sheet) return
+  const [now, room] = [element.getBoundingClientRect(), sheet.getBoundingClientRect()]
+  sheet.scrollTop += now.top - Math.max(room.top, Math.min(top, room.bottom - now.height - 8))
+}
+
 let firstScreen = true
 
-/** One page. Its heading takes the focus whenever it changes, except when the browser has just loaded it. */
+/**
+ * One page. Its heading takes the focus whenever it changes, except when the browser has just loaded it. A page with a
+ * stone fills the window: the stone at the bottom holds what matters most, and the rest is above it. In a wide window
+ * the stone can be `beside` it.
+ */
 export function Screen({
   title,
   hideTitle = false,
   mark,
+  stone,
+  beside = false,
   children,
 }: {
   title: string
   hideTitle?: boolean
   mark?: ReactNode
+  stone?: ReactNode
+  beside?: boolean
   children?: ReactNode
 }) {
   useEffect(() => {
@@ -64,14 +102,59 @@ export function Screen({
     if (!firstScreen) focusHeading()
     firstScreen = false
   }, [title])
+  const heading = (
+    <h1 tabIndex={-1} className={hideTitle ? "unseen" : undefined}>
+      {title}
+    </h1>
+  )
+  if (stone === undefined) {
+    return (
+      <main className="sheet">
+        {mark}
+        {heading}
+        {children}
+      </main>
+    )
+  }
   return (
-    <main>
-      {mark}
-      <h1 tabIndex={-1} className={hideTitle ? "unseen" : "inset"}>
-        {title}
-      </h1>
-      {children}
+    <main className={beside ? "split beside" : "split"}>
+      {children && (
+        <div className="sheet">
+          <div className="lines-up">
+            {heading}
+            {children}
+          </div>
+        </div>
+      )}
+      {stone && (
+        <section className="held" tabIndex={-1} aria-label={children ? "In the stone" : undefined}>
+          {!children && heading}
+          {stone}
+        </section>
+      )}
     </main>
+  )
+}
+
+const WIDE = matchMedia("(min-width: 760px)")
+const onWide = (changed: () => void) => {
+  WIDE.addEventListener("change", changed)
+  return () => WIDE.removeEventListener("change", changed)
+}
+/** Whether there is room for the stone beside the rest. The styles ask the same. */
+export const useWide = () => useSyncExternalStore(onWide, () => WIDE.matches)
+
+/** The end of what the stone holds, with its mouth. */
+export function StoneFoot(props: { chewing?: boolean; children?: ReactNode; tools?: ReactNode }) {
+  const size = useWide() ? 150 : 84
+  return (
+    <div className="foot">
+      <span className="mouth-place">
+        {props.chewing ? <Stone expression="chewing" size={size} /> : <Mark size={size} />}
+      </span>
+      <div className="when">{props.children}</div>
+      {props.tools && <div className="tools">{props.tools}</div>}
+    </div>
   )
 }
 
@@ -185,7 +268,35 @@ export function IconButton({ icon, label, ...props }: { icon: IconName; label: s
   )
 }
 
-/** Acts on the second press. A double click counts as one, and so does holding Enter. */
+/** For what acts on the second press. A double click counts as one, and a press anywhere else takes it back. */
+export function useConfirm(action: () => Promise<unknown>) {
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLButtonElement>(null)
+  useTimeout(armed, 5_000, () => setArmed(false))
+  useEffect(() => {
+    if (!armed) return
+    const elsewhere = ({ target }: PointerEvent) => ref.current!.contains(target as Node) || setArmed(false)
+    document.addEventListener("pointerdown", elsewhere)
+    return () => document.removeEventListener("pointerdown", elsewhere)
+  }, [armed])
+  const button = {
+    ref,
+    disabled: busy,
+    // Holding the key down would be the second press.
+    onKeyDown: (event: KeyboardEvent) => event.repeat && event.key === "Enter" && event.preventDefault(),
+    onClick: (event: MouseEvent) => {
+      if (!armed) return setArmed(true)
+      if (event.detail > 1) return
+      setArmed(false)
+      setBusy(true)
+      void action().finally(() => setBusy(false))
+    },
+  }
+  return { asks: armed || busy, button }
+}
+
+/** The second press is in the same place, on a wastebasket. Without an icon the words change. */
 export function ConfirmButton({
   icon,
   label,
@@ -193,34 +304,53 @@ export function ConfirmButton({
   name,
   action,
 }: {
-  /** In the place of the label, until it asks. */
   icon?: IconName
   label: string
   question: string
   /** What it acts on, for screen readers. */
   name?: string
-  action: () => Promise<void>
+  action: () => Promise<unknown>
 }) {
-  const [armed, setArmed] = useState(false)
-  const [busy, run] = useBusy()
-  useTimeout(armed && !busy, 5_000, () => setArmed(false))
+  const { asks, button } = useConfirm(action)
+  const text = asks ? question : label
   return (
     <button
-      className={armed ? "tool danger" : icon ? "tool only-icon" : "tool"}
-      title={icon && !armed ? label : undefined}
-      disabled={busy}
-      onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
-      onClick={(event) => {
-        if (!armed) setArmed(true)
-        else if (event.detail < 2) void run(action).finally(() => setArmed(false))
-      }}
+      className={`tool${icon ? " only-icon" : ""}${asks ? " asks" : ""}`}
+      title={icon ? text : undefined}
+      {...button}
     >
-      {icon && !armed && <Icon name={icon} />}
-      <span className={icon && !armed ? "unseen" : undefined} aria-live="polite">
-        {armed ? question : label}
+      {icon && <Icon name={asks ? "trash" : icon} />}
+      <span className={icon ? "unseen" : undefined} aria-live="polite">
+        {text}
       </span>
       {name && <span className="unseen"> {name}</span>}
     </button>
+  )
+}
+
+/** One of a few, next to each other. */
+export function Switch<T extends string>(props: {
+  label: string
+  options: readonly { id: T; name: string; description?: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  const name = useId()
+  return (
+    <div className="switch" role="radiogroup" aria-label={props.label}>
+      {props.options.map((option) => (
+        <label key={option.id} title={option.description}>
+          <input
+            className="unseen"
+            type="radio"
+            name={name}
+            checked={option.id === props.value}
+            onChange={() => props.onChange(option.id)}
+          />
+          {option.name}
+        </label>
+      ))}
+    </div>
   )
 }
 

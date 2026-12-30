@@ -9,35 +9,52 @@
 :root {
   /* One palette, whatever the system's mode. */
   color-scheme: dark;
-  --ground: #07090d;
-  --lifted: #121722;
-  /* What is selected, and the rim of what floats. */
+  --ground: #05070b;
+  /* The surfaces on it: a list, what lies on a list, and what someone chose there. */
+  --sheet: #0f141e;
+  --raised: #182030;
+  --chosen: #222d42;
   --edge: #2b3549;
   --ink: #e6e9ef;
   /* Also the outline of a field: `edge` is too close to the ground for that. */
   --quiet: #8f99ac;
-  /* The primary action, and the stone itself. */
+  /* What was said, and small signs of the stone's mouth. */
+  --voice: #7fa2e8;
+  --struck: var(--quiet);
+  --danger: #ff9a8f;
+  --on-danger: #2b0c08;
   --stone: #1e3766;
   /* Text on it, and its mouth. */
   --on-stone: #f4f7fc;
-  /* What was said, and small signs of the stone's mouth. */
-  --voice: #7fa2e8;
-  --danger: #ff9a8f;
+  /* The page someone is on. */
+  --here: #2b4a84;
+  --primary: var(--stone);
+  --on-primary: var(--on-stone);
 
-  --label-column: 120px;
-  --gap: 24px;
   --target: 44px;
   --tool-inset: 14px;
+  --gap: 6px;
 
-  --text-latest: clamp(27px, 3.4vw, 36px);
-  --text-title: 28px;
-  --text-reading: 20px;
-  --text-heading: 22px;
-  --text-take: 18px;
-  --text-ui: 17px;
-  --text-small: 14px;
+  --text-held: 23px;
+  --text-title: 26px;
+  --text-reading: 19px;
+  --text-ui: 16px;
+  --text-said: 15px;
+  --text-small: 13px;
 
   --axes-ui: "FLAR" 0, "VOLM" 0, "slnt" 0;
   --axes-said: "FLAR" 0, "VOLM" 0, "slnt" -12;
   --axes-written: "FLAR" 100, "VOLM" 100, "slnt" 0;
+}
+
+/* What lies on the stone keeps its part, in colours that can be read there. */
+.held {
+  --raised: #152a50;
+  --edge: #5871a3;
+  --ink: var(--on-stone);
+  --quiet: #a7b7d8;
+  --voice: #a9c2f5;
+  --struck: #8ea3cf;
+  --primary: var(--voice);
+  --on-primary: #0c1a35;
 }

@@ -55,7 +55,7 @@ export function Unlock({ close }: { close: () => void }) {
     }
   }
   return (
-    <Screen>
+    <Screen contentContainerStyle={styles.low}>
       <Title>Enter your recovery key</Title>
       <Words style={styles.why}>
         What you’ve said, your words and your settings are locked with the key you saved when you first signed in on the
@@ -86,7 +86,8 @@ export function Unlock({ close }: { close: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  why: { marginBottom: 24, maxWidth: 560 },
+  low: { justifyContent: "flex-end" },
+  why: { marginBottom: 16, maxWidth: 560 },
   key: { fontFamily: "monospace", minHeight: 104, textAlignVertical: "top" },
   buttons: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 8, marginTop: 24 },
 })

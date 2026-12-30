@@ -1,6 +1,7 @@
 import { ApiRequestError } from "@sooth/client"
 import { describeAllowance } from "@sooth/client/allowance"
 import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
+import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
@@ -16,7 +17,9 @@ import { useState, useSyncExternalStore, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
 import { Icon } from "./icon"
 import { useAddPasskey } from "./recovery-key"
+import { Link } from "./router"
 import { ButtonRow, Group, LinkRow, OpenableRow, Row } from "./row"
+import { SaidText } from "./said-text"
 import {
   ConfirmButton,
   CopyButton,
@@ -26,33 +29,44 @@ import {
   focusHeading,
   Loading,
   Screen,
+  StoneFoot,
+  Switch,
   useBusy,
   useLoad,
   useNotice,
 } from "./ui"
 
-/** `live` is null in a browser without the recovery key. */
+/** What is changed often comes first, next to the stone. `live` is null in a browser without the recovery key. */
 export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   const { me, signOut } = useAccount()
   const say = useNotice()
   const [busy, run] = useBusy()
   return (
-    <Screen title="Settings" hideTitle>
-      {live ? (
-        <Choices live={live.settings} />
-      ) : (
-        <Group title="Recovery key">
-          <LinkRow
-            icon="lock"
-            name="Unlock this browser"
-            about="How Sooth listens and writes is locked, and this browser doesn’t have your key yet."
-            href="/"
-          />
-        </Group>
-      )}
+    <Screen
+      title="Settings"
+      hideTitle
+      beside
+      stone={
+        live ? (
+          <TidiesUp live={live.settings} />
+        ) : (
+          <>
+            <p className="texts">
+              How Sooth listens and writes is locked, and this browser doesn’t have your key yet.
+            </p>
+            <Link className="primary" href="/">
+              Unlock this browser
+            </Link>
+            <StoneFoot />
+          </>
+        )
+      }
+    >
+      {live && <Choices live={live.settings} />}
       <Group title="Devices">
         <Devices />
         <LinkRow icon="download" name="Get the app" href="/download" />
+        {me.owner && <Invites />}
       </Group>
       <Group title="Recovery key and passkeys">
         {live && (
@@ -65,13 +79,8 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         )}
         <Passkeys />
       </Group>
-      {me.owner && <Invites />}
-      <Group title="Usage and privacy">
-        <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
-        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
-        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
-      </Group>
       <Group title="Account">
+        <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
         <ButtonRow
           icon="leave"
           name="Sign out"
@@ -83,18 +92,49 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         />
         <LinkRow icon="trash" name="Delete account" href="/delete-account" />
       </Group>
+      <Group title="Privacy">
+        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
+        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+      </Group>
     </Screen>
+  )
+}
+
+function useChange(live: LiveSettings) {
+  const say = useNotice()
+  return (patch: SettingsPatch) =>
+    live
+      .change(patch)
+      .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
+}
+
+/** Shows what each level does, instead of explaining it. */
+export function TidiesUp({ live }: { live: LiveSettings }) {
+  const { cleanupLevel } = useSyncExternalStore(live.subscribe, live.get)
+  const change = useChange(live)
+  return (
+    <>
+      <div className="texts">
+        <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[cleanupLevel]} />
+        <p className="text written" aria-live="polite">
+          {EXAMPLE.text[cleanupLevel]}
+        </p>
+      </div>
+      <div className="levels">
+        <Switch
+          label="Tidies up"
+          options={CLEANUP_LEVELS.toReversed()}
+          value={cleanupLevel}
+          onChange={(cleanupLevel) => void change({ cleanupLevel })}
+        />
+      </div>
+    </>
   )
 }
 
 export function Choices({ live }: { live: LiveSettings }) {
   const settings = useSyncExternalStore(live.subscribe, live.get)
-  const say = useNotice()
-  const change = (patch: SettingsPatch) =>
-    live.change(patch).then(
-      () => say({ text: "Saved" }),
-      (error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }),
-    )
+  const change = useChange(live)
   return (
     <Group title="How Sooth writes">
       <Choice
@@ -110,13 +150,6 @@ export function Choices({ live }: { live: LiveSettings }) {
         options={CLEANUP_MODELS}
         value={settings.cleanupModel}
         onChange={(cleanupModel) => change({ cleanupModel })}
-      />
-      <Choice
-        icon="level"
-        name="Tidies up"
-        options={CLEANUP_LEVELS}
-        value={settings.cleanupLevel}
-        onChange={(cleanupLevel) => change({ cleanupLevel })}
       />
       {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
     </Group>
@@ -154,7 +187,11 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
   const [busy, run] = useBusy()
   const cleanupInstructions = typed.trim()
   return (
-    <OpenableRow icon="note" name="Your instructions" value={cleanupInstructions === saved ? saved || "None" : "Not saved yet"}>
+    <OpenableRow
+      icon="note"
+      name="Your instructions"
+      value={cleanupInstructions === saved ? saved || "None" : "Not saved yet"}
+    >
       <form
         className="instructions"
         onSubmit={(event) => {
@@ -182,20 +219,25 @@ function Instructions({ saved, change }: { saved: string; change: (patch: Settin
   )
 }
 
-export function Devices() {
-  const { api } = useSession()
+/** For something in a list. The button that was pressed goes away with it. */
+function useRemove(remove: (id: string) => Promise<unknown>, reload: () => Promise<unknown>) {
   const say = useNotice()
-  const { data: devices, error, reload } = useLoad(api.devices)
-  const remove = async (id: string) => {
+  return async (id: string) => {
     try {
-      await api.revokeDevice(id)
+      await remove(id)
       await reload()
-      say({ text: "Removed" })
+      say({ text: "Removed", unseen: true })
       focusHeading()
     } catch (error) {
       say({ text: explain(error), failed: true })
     }
   }
+}
+
+export function Devices() {
+  const { api } = useSession()
+  const { data: devices, error, reload } = useLoad(api.devices)
+  const remove = useRemove(api.revokeDevice, reload)
   return (
     <>
       {error ? <Failure error={error} retry={reload} /> : !devices && <Loading />}
@@ -221,19 +263,9 @@ export function Devices() {
 
 function Passkeys() {
   const { api, key, refresh } = useAccount()
-  const say = useNotice()
   const { data: passkeys, error, reload } = useLoad(api.passkeys)
   const { add, busy, problem } = useAddPasskey(() => void reload())
-  const remove = async (id: string) => {
-    try {
-      await api.deletePasskey(id)
-      await Promise.all([reload(), refresh()])
-      say({ text: "Removed" })
-      focusHeading()
-    } catch (error) {
-      say({ text: explain(error), failed: true })
-    }
-  }
+  const remove = useRemove(api.deletePasskey, () => Promise.all([reload(), refresh()]))
   return (
     <>
       {error ? <Failure error={error} retry={reload} /> : !passkeys && <Loading />}
@@ -266,7 +298,6 @@ function Passkeys() {
 
 function Invites() {
   const { api } = useAccount()
-  const say = useNotice()
   const { data: invites, error, reload } = useLoad(api.invites)
   const [email, setEmail] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
@@ -286,18 +317,8 @@ function Invites() {
       }
     })
   }
-  const remove = async (token: string) => {
-    try {
-      await api.deleteInvite(token)
-      await reload()
-      say({ text: "Removed" })
-      focusHeading()
-    } catch (error) {
-      say({ text: explain(error), failed: true })
-    }
-  }
+  const remove = useRemove(api.deleteInvite, reload)
   return (
-    <Group title="Invites">
       <OpenableRow icon="invite" name="Invite people">
         <p className="quiet">
           Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
@@ -334,6 +355,5 @@ function Invites() {
           ))}
         </ul>
       </OpenableRow>
-    </Group>
   )
 }

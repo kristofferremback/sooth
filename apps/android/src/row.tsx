@@ -2,6 +2,7 @@ import type { IconName } from "@sooth/client/icons"
 import type { ReactNode } from "react"
 import { StyleSheet, View, type PressableProps } from "react-native"
 import { Icon } from "./icon"
+import { colors } from "./look"
 import { Press, Words } from "./ui"
 
 /** One thing to press, with how it is now at its end. */
@@ -10,16 +11,19 @@ export function Row({
   name,
   value,
   danger = false,
+  children,
   ...props
 }: Omit<PressableProps, "style" | "children"> & {
   icon: IconName
   name: string
   value?: string | null
   danger?: boolean
+  /** At its end, instead of a value. */
+  children?: ReactNode
 }) {
   return (
     <Press accessibilityRole="button" {...props} style={styles.row}>
-      <Icon name={icon} />
+      <Icon name={icon} color="voice" size={20} />
       <View style={styles.words}>
         <Words color={danger ? "danger" : "ink"}>{name}</Words>
         {!!value && (
@@ -28,6 +32,7 @@ export function Row({
           </Words>
         )}
       </View>
+      {children}
     </Press>
   )
 }
@@ -43,10 +48,11 @@ export function Group({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 56, paddingVertical: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48, paddingHorizontal: 14, paddingVertical: 6 },
   // With large text the value goes under the name.
   words: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16 },
   value: { flexGrow: 1, flexShrink: 1, textAlign: "right" },
-  under: { marginLeft: 40, paddingBottom: 12 },
-  group: { marginBottom: 36 },
+  under: { marginLeft: 48, marginRight: 14, paddingBottom: 8 },
+  // The ground shows between them.
+  group: { borderBottomWidth: 6, borderColor: colors.ground, paddingVertical: 2 },
 })

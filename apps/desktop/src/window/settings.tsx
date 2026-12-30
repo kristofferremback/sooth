@@ -4,7 +4,7 @@ import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { useSession } from "@sooth/web/account"
 import { Icon } from "@sooth/web/icon"
 import { ButtonRow, Group, LinkRow } from "@sooth/web/row"
-import { Choice, Choices, Devices } from "@sooth/web/settings"
+import { Choice, Choices, Devices, TidiesUp } from "@sooth/web/settings"
 import { Screen, useBusy } from "@sooth/web/ui"
 import type { ReactNode } from "react"
 import { sooth, useDesktop } from "./desktop"
@@ -60,10 +60,9 @@ function SignOut({ email }: { email?: string }) {
 /** For when the server can't be reached, with why. */
 export function SettingsOffline({ children }: { children: ReactNode }) {
   return (
-    <Screen title="Settings" hideTitle>
+    <Screen title="Settings" hideTitle beside stone={children}>
       <ThisComputer />
       <Group title="Account">
-        {children}
         <SignOut />
       </Group>
     </Screen>
@@ -74,14 +73,18 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
   const { me } = useSession()
   const { version } = useDesktop()
   return (
-    <Screen title="Settings" hideTitle>
-      <ThisComputer />
+    <Screen title="Settings" hideTitle beside stone={<TidiesUp live={live} />}>
       <Choices live={live} />
+      <ThisComputer />
       <Group title="Devices">
         <Devices />
       </Group>
-      <Group title="Usage and privacy">
+      <Group title="Account">
         <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
+        <SignOut email={me.email} />
+        <ButtonRow icon="browser" name="More settings on the web" onClick={() => sooth.openWeb("/settings")} />
+      </Group>
+      <Group title="Privacy">
         <ButtonRow icon="eye" name="Who can see what" onClick={() => sooth.openWeb("/transparency")} />
         <ButtonRow icon="lock" name="Privacy policy" onClick={() => sooth.openWeb("/privacy")} />
         <ButtonRow
@@ -90,10 +93,6 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
           about={source ? `This is Sooth ${version}, made from ${source.short}.` : `This is Sooth ${version}.`}
           onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}
         />
-      </Group>
-      <Group title="Account">
-        <ButtonRow icon="browser" name="More settings on the web" onClick={() => sooth.openWeb("/settings")} />
-        <SignOut email={me.email} />
       </Group>
     </Screen>
   )
