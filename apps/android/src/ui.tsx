@@ -193,20 +193,23 @@ export function Button({
   children,
   primary = false,
   danger = false,
+  icon,
   style,
   ...props
 }: Omit<PressableProps, "style" | "children"> & {
   children: ReactNode
   primary?: boolean
   danger?: boolean
+  icon?: ReactNode
   style?: StyleProp<ViewStyle>
 }) {
   return (
     <Press
       accessibilityRole="button"
       {...props}
-      style={[styles.button, primary ? styles.primary : styles.tool, style]}
+      style={[styles.button, primary ? styles.primary : styles.tool, icon ? styles.withIcon : undefined, style]}
     >
+      {icon}
       <Words voice="strong" color={primary ? "onStone" : danger ? "danger" : "ink"} style={primary && styles.centred}>
         {children}
       </Words>
@@ -348,7 +351,7 @@ export function Failure({ error, retry }: { error: unknown; retry: () => unknown
 export function Loading() {
   return (
     <View style={styles.loading} accessible accessibilityLabel="Loading">
-      <Mark size={36} expression="talking" />
+      <Mark size={36} expression="chewing" />
     </View>
   )
 }
@@ -390,6 +393,7 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.stone, paddingHorizontal: 24, paddingVertical: 8, alignSelf: "flex-start" },
   // The text lines up with what is above it, and the finger has room on both sides.
   tool: { minWidth: 48, paddingHorizontal: 12, paddingVertical: 8, marginHorizontal: -12, alignSelf: "flex-start" },
+  withIcon: { flexDirection: "row", alignItems: "center", gap: 10 },
   pressed: { opacity: 0.7 },
   focused: { outlineColor: colors.ink, outlineWidth: 2, outlineOffset: 2 },
   centred: { textAlign: "center" },

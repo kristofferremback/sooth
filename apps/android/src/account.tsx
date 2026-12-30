@@ -1,7 +1,7 @@
 import { Api } from "@sooth/client/api"
 import { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
-import type { Me, OpenedRecording, RecordingSummary, Settings } from "@sooth/protocol"
+import type { Me, OpenedRecording, RecordingPayload, RecordingSummary, Settings } from "@sooth/protocol"
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { AppState } from "react-native"
 import NativeSooth, { type SoothState } from "./NativeSooth"
@@ -32,6 +32,7 @@ const KEYS = {
   pieces: { idOf: NativeSooth.pieceId, seal: NativeSooth.sealPiece, open: NativeSooth.openPiece },
   openTake: async ({ payload, ...summary }: RecordingSummary) =>
     ({ ...summary, ...JSON.parse(await NativeSooth.openPayload(summary.id, payload)) }) as OpenedRecording,
+  sealTake: (id: string, payload: RecordingPayload) => NativeSooth.sealPayload(id, JSON.stringify(payload)),
 }
 
 /** The account as the server has it. Someone who looks at the app sees it change. */

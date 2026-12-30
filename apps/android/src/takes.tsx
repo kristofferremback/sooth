@@ -14,7 +14,6 @@ import { explain, openWeb, server } from "./server"
 import { SignOut } from "./settings"
 import { SignInButton, type SignIn } from "./sign-in"
 import { TakeView, type Item } from "./take"
-import { stopPlaying } from "./take-player"
 import {
   BehindStatusBar,
   Button,
@@ -69,7 +68,7 @@ export function Takes(props: {
   const { takes, error } = loaded
   const connecting = state.signedIn && state.unlocked && !pages
   const status = !connecting ? loaded.status : notConnected ? "failed" : "loading"
-  const { runs, start, keep, drop } = useRuns(account)
+  const { runs, start, stop, keep, drop } = useRuns(account?.live?.runs)
 
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
@@ -130,13 +129,13 @@ export function Takes(props: {
               startCopied()
             }}
             run={runs.get(id)}
-            runAgain={(take) => void start(take)}
-            useNew={keep}
-            keepOld={() => drop(id)}
+            start={start}
+            stop={stop}
+            keep={keep}
+            drop={drop}
             remove={async () => {
               try {
                 await pages!.remove(id)
-                stopPlaying(id)
                 setOpenId((open) => (open === id ? null : open))
                 await NativeSooth.changeRecentText(id, null)
               } catch (error) {

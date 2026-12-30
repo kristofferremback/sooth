@@ -55,7 +55,6 @@ private const val POINTS = 48
 
 private const val LEVEL_MS = 50f
 private const val MOUTH_MS = 48f
-private const val MURMUR_MS = 1_800f
 
 /** A few bites and a gulp. */
 private const val MEAL_MS = 1_900L
@@ -65,7 +64,7 @@ private const val BITE_MS = 375f
 /** What the stone needs above its view to stretch and hop. */
 const val HEADROOM_DP = 8f
 
-enum class Expression { REST, LISTENING, MURMURING, EATING, CHEWING, WRITTEN }
+enum class Expression { REST, LISTENING, EATING, CHEWING, WRITTEN }
 
 fun mix(from: Float, to: Float, part: Float) = from + (to - from) * part
 
@@ -204,7 +203,6 @@ class StoneMotion(private val look: Look) {
         val half = mix(23f, 53f, stretch)
         val ends = mix(62f, 50f, stretch)
         val depth = mix(7f, 11f, stretch) * smile
-        val talk = if (expression == Expression.MURMURING) murmur() else 0f
         val gulp = if (chews) gulp() else 0f
         val jaw = if (chews) cos(bite()) else 0f
         val side = if (chews) -6 * ahead * sin(bite()) else 0f
@@ -242,8 +240,8 @@ class StoneMotion(private val look: Look) {
                     toY = 63 - 3 * jaw + 6.5f * jaw * (1 - v * v)
                 }
                 else -> {
-                    toX = v * mix(half, 28f, talk)
-                    toY = mix(ends + (1 - v * v) * depth, 62 - 7.5f * sin(4 * PI * u).toFloat(), talk)
+                    toX = v * half
+                    toY = ends + (1 - v * v) * depth
                 }
             }
             away = maxOf(away, abs(toX - x[i]), abs(toY - y[i]))
@@ -251,12 +249,6 @@ class StoneMotion(private val look: Look) {
             y[i] += (toY - y[i]) * part
         }
         return away
-    }
-
-    private fun murmur(): Float {
-        if (!look.moves) return 1f
-        val turns = (steppedAt - since) / MURMUR_MS
-        return minOf(1f, 0.6f - 0.6f * cos(turns * 2 * PI).toFloat())
     }
 
     fun shapeMouth(path: Path) {
@@ -276,7 +268,7 @@ class StoneMotion(private val look: Look) {
 
 /**
  * The pebble with its mouth, which can grow long. As a view it is as high as [STONE_VIEW_DP], or in that proportion.
- * It draws outside of the view when it leans, stretches or hops, which it only does after a take.
+ * It draws outside of the view when it leans, stretches or hops.
  */
 @SuppressLint("ViewConstructor")
 class Stone(context: Context, private val look: Look, val motion: StoneMotion = StoneMotion(look)) : View(context) {

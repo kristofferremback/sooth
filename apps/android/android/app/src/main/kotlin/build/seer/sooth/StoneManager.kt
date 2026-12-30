@@ -20,7 +20,7 @@ class StoneManager : SimpleViewManager<Stone>(), SoothStoneManagerInterface<Ston
 
     override fun setExpression(view: Stone, expression: String?) {
         view.expression = when (expression) {
-            "talking" -> Expression.MURMURING
+            "chewing" -> Expression.CHEWING
             "written" -> Expression.WRITTEN
             else -> Expression.REST
         }

@@ -20,7 +20,6 @@ export function servePages(server: string, getToken: () => string | null): void 
   const policy = [
     "default-src 'self'",
     `connect-src 'self' ${sockets}`,
-    "media-src 'self' blob:",
     "img-src 'self' data:",
     "object-src 'none'",
     "base-uri 'none'",

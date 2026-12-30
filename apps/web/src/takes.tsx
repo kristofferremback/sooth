@@ -1,15 +1,18 @@
 import { describeSearch, findInRecording } from "@sooth/client"
-import type { TakePages } from "@sooth/client/take-pages"
+import type { LiveAccount } from "@sooth/client/live-account"
 import { day } from "@sooth/client/time"
 import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { Link } from "./router"
+import { useRuns } from "./run-again"
 import { TakeView } from "./take"
 import { Failure, Loading, Screen, useNotice } from "./ui"
 
-export function Takes(props: { pages: TakePages; privateKey: CryptoKey; empty: ReactNode }) {
-  const { pages, privateKey, empty } = props
+export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: ReactNode }) {
+  const { live, privateKey, empty } = props
+  const pages = live.takes
   const { takes, status, error } = useSyncExternalStore(pages.subscribe, pages.getState)
   const { loadMore } = pages
+  const { runs, ...run } = useRuns(live.runs, privateKey)
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
   const say = useNotice()
@@ -42,7 +45,7 @@ export function Takes(props: { pages: TakePages; privateKey: CryptoKey; empty: R
           {describeSearch(found.length, takes.length, status)}
         </p>
       )}
-      {/* One flat list, so that a take plays on when a newer one takes its place at the top. */}
+      {/* One flat list, so that a take stays as it is when a newer one takes its place at the top. */}
       {found.flatMap((take, i) => {
         const at = newest ? i - 1 : i
         const name = day(take.createdAt)
@@ -56,7 +59,8 @@ export function Takes(props: { pages: TakePages; privateKey: CryptoKey; empty: R
           <TakeView
             key={take.id}
             take={take}
-            privateKey={privateKey}
+            run={runs.get(take.id)}
+            {...run}
             query={query}
             newest={take === newest}
             remove={async () => {

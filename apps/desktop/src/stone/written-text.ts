@@ -1,4 +1,4 @@
-import { moves } from "./motion"
+import { moves } from "@sooth/web/stone-motion"
 
 const LIST_ITEM = /^\s*(-|\d+\.) /
 

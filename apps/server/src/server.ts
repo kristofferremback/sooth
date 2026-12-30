@@ -143,7 +143,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   }
 
   const openTake: Handler = (req) => {
-    const { user } = auth.requireDevice(req)
+    const { user } = auth.requireActor(req)
     if (takes.closing) throw new HttpError(503, "restarting", "The server is restarting. Try again.")
     return upgrade(req, { kind: "take", userId: user.id, take: null, client: null, heartbeat: undefined })
   }

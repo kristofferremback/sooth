@@ -206,7 +206,8 @@ export class TakeClient {
     if (this.over) return
     // The server closes normally once it has read the cancel, or when it had already saved the take.
     if (this.cancelled && this.ready && (code === 1000 || code === 1005)) {
-      const deleted = !this.finished || (await this.deleteRecording())
+      const saves = this.finished && this.options.save !== false
+      const deleted = !saves || (await this.deleteRecording())
       if (this.over) return
       if (deleted) return this.end(cancelled())
     }

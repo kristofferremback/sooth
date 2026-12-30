@@ -1,5 +1,5 @@
 import type { LineWord } from "./line-words"
-import { follow, moves } from "./motion"
+import { follow, moves } from "@sooth/web/stone-motion"
 
 const STAGGER_MS = 70
 const STAGGERED = 6

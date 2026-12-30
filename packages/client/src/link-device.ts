@@ -2,7 +2,7 @@ import { createLinkKey, identityFromRecoveryKey, toBase64, type Identity } from 
 import { withLinkKey, type DeviceKind } from "@sooth/protocol"
 import { ApiRequestError, type Api } from "./api"
 import type { AccountKeys } from "./live-account"
-import { openRecording } from "./recordings"
+import { openRecording, sealPayload } from "./recordings"
 
 export class LinkError extends Error {
   constructor(readonly code: "denied" | "expired" | "cancelled") {
@@ -55,7 +55,8 @@ export async function unlockAccount(publicKey: string | null, recoveryKey: strin
   return toBase64(identity.publicKey) === publicKey ? identity : null
 }
 
-export const accountKeys = (userId: string, { pieces, privateKey }: Identity): AccountKeys => ({
+export const accountKeys = (userId: string, { pieces, privateKey, publicKey }: Identity): AccountKeys => ({
   pieces,
   openTake: (sealed) => openRecording(privateKey, userId, sealed),
+  sealTake: (id, payload) => sealPayload(publicKey, userId, id, payload),
 })

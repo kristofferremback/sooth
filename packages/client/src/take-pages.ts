@@ -62,8 +62,10 @@ export class TakePages {
     this.forget(id)
   }
 
-  replace(take: Take): void {
-    this.set({ takes: merge(this.state.takes, [take]) })
+  /** This device has given it another text. */
+  replace(opened: OpenedRecording): void {
+    const { id, createdAt, durationMs, number } = opened
+    this.add([{ id, createdAt, durationMs, number, opened }])
   }
 
   /** New ones, and those that have another text now. */

@@ -48,7 +48,7 @@ function tone(ms: number): Uint8Array {
   return new Uint8Array(samples.buffer)
 }
 
-/** One that the server has saved, with a few seconds of silence to play. */
+/** One that the server has saved, with a few seconds of silence. */
 async function dictateTone(): Promise<void> {
   await phone.hear(joinAudio(tone(300), PAUSE, PAUSE, PAUSE, PAUSE, PAUSE))
   await phone.openField("text")
@@ -212,7 +212,7 @@ test("should keep the texts and send what waits after signing in again when the 
   await phone.see(written(8, 9))
 })
 
-test("should play, run again and delete a take once the phone has the recovery key", async () => {
+test("should transcribe again and delete a take once the phone has the recovery key", async () => {
   await signIn()
   const { provider } = backend.server
   try {
@@ -223,28 +223,36 @@ test("should play, run again and delete a take once the phone has the recovery k
     await phone.openApp()
     await phone.see(five)
     await giveRecoveryKey()
-    await phone.press("Play")
-    await phone.see("Pause")
-    await phone.see("Play")
-
     await phone.press("Said")
     await phone.see(/^(zebra5 ?)+$/)
     await phone.press("Written")
 
     provider.hears = 6
-    await phone.press("Run again")
+    await phone.press("Transcribe again")
     await phone.see(six)
     await phone.press("Old")
     await phone.see(five)
     await phone.press("Keep the old one")
-    await phone.press("Run again")
+    await phone.press("Transcribe again")
     await phone.see(six)
     await phone.press("Use the new text")
-    await phone.see("Run again")
+    await phone.see("Transcribe again")
     await phone.see(six)
     const [saved] = await backend.recordings()
     expect(saved!.text).toMatch(six)
     expect((await phone.look()).recent).toEqual([saved!.text])
+
+    // The choice waits for someone who says something else first.
+    provider.hears = 7
+    await phone.press("Transcribe again")
+    await phone.see("Use the new text")
+    provider.hears = 8
+    await dictateTone()
+    await phone.openApp()
+    await phone.see(/^(ZEBRA8 ?)+$/)
+    await phone.see(/^(ZEBRA7 ?)+$/)
+    await phone.press("Keep the old one")
+    await phone.see(six)
 
     const before = (await backend.recordings()).length
     await phone.press("Delete")
@@ -253,7 +261,7 @@ test("should play, run again and delete a take once the phone has the recovery k
     await phone.press("Delete for good")
     await phone.see("Deleted")
     expect(await backend.recordings()).toHaveLength(before - 1)
-    expect((await phone.look()).recent).toEqual([])
+    expect((await phone.look()).recent).toEqual([saved!.text])
   } finally {
     provider.hears = null
   }

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./build.ts",
+    "./stone-motion": "./src/stone-motion.ts",
     "./zod": "./src/zod.ts",
     "./*": "./src/*.tsx"
   },

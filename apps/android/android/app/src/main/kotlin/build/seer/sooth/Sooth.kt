@@ -61,8 +61,6 @@ class Sooth(private val context: Context) {
         onChange = ::changed,
     ) { notifyReady(context, it) }
 
-    val player = Player(context, scope)
-    private val opening = OneAtATime()
     private val again = OneAtATime()
 
     /** Audio of recordings that run again, as in [takes]. An earlier process may have left some. */
@@ -128,24 +126,10 @@ class Sooth(private val context: Context) {
     }
 
     private fun forgetRecordings() {
-        opening.stop()
         again.stop()
-        player.unload()
         vault.clear()
         accountSettings.clear()
         recent.clear()
-    }
-
-    /** From the start, unless it is the one that was playing last. */
-    suspend fun play(id: String) = opening.run {
-        if (player.id != id) player.load(id, ask { fetchAudio(it, vault, id) })
-        player.play()
-    }
-
-    /** Also what would have played in a moment. */
-    fun stopPlaying() {
-        opening.stop()
-        player.pause()
     }
 
     /** What the server makes of a recording now. Nothing is saved. */

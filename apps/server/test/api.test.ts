@@ -192,6 +192,26 @@ test("should refuse a revoked device but let its running take finish", async () 
   await take.waitFor("saved")
 })
 
+test("should let a signed-in browser send a take, and no other website through it", async () => {
+  const server = new TestServer()
+  const { cookie } = await server.createUser()
+  const connect = async (origin: string) =>
+    (
+      await fetch(`${server.baseUrl}/api/take`, {
+        headers: {
+          cookie,
+          origin,
+          upgrade: "websocket",
+          connection: "upgrade",
+          "sec-websocket-version": "13",
+          "sec-websocket-key": btoa("0123456789abcdef"),
+        },
+      })
+    ).status
+  expect(await connect(server.baseUrl)).toBe(101)
+  expect(await connect("https://elsewhere.example")).toBe(403)
+})
+
 test("should keep one user's recordings and devices from another", async () => {
   const server = new TestServer()
   const owner = await server.createUser()

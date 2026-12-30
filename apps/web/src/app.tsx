@@ -127,7 +127,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (live) {
     if (pathname === "/settings") return <SettingsScreen live={live} />
     if (pathname === "/words") return <Words settings={live.settings} />
-    return <Takes pages={live.takes} privateKey={key.identity.privateKey} empty={<NoTakes />} />
+    return <Takes live={live} privateKey={key.identity.privateKey} empty={<NoTakes />} />
   }
   if (!error) return <Loading />
   return (

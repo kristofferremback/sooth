@@ -4,7 +4,7 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import { createLinkKey, createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
 import { withLinkKey, type DevicePoll, type DeviceStart, type Me } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core"
-import { completion, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
+import { completion, FAKE_PROVIDER, newTakeId, OWNER, range, said, speak, TestServer } from "../../server/test/harness"
 import { settingsOn } from "../../../packages/client/test/settings"
 import { buildDist, readWeb, serveWeb, type WebFiles } from "../build"
 
@@ -192,15 +192,8 @@ test("should make a key, keep it out of reach and open the first take when someo
   await dictate(8)
   await dictate(1, 2)
   await visitor.see("ZEBRA1 ZEBRA2")
-  // It plays on when a newer take takes its place at the top.
-  await visitor.button("Play").click()
-  await visitor.button("Pause").waitFor()
-  const player = await page.locator("audio").elementHandle()
-  await player!.evaluate((audio: HTMLAudioElement) => (audio.loop = true))
   await dictate(3)
   await visitor.see("ZEBRA3")
-  await page.locator(".take audio").waitFor({ state: "attached" })
-  expect(await player!.evaluate((audio: HTMLAudioElement) => audio.isConnected && !audio.paused)).toBe(true)
   const newestFirst = ["ZEBRA3", "ZEBRA1 ZEBRA2", "ZEBRA8"].map((text) => expect.stringContaining(text))
   expect(await page.locator("article").allInnerTexts()).toEqual(newestFirst)
   await page.reload()
@@ -330,7 +323,63 @@ test("should send someone to the existing key when another window made one first
   await first.finish()
 }, 20_000)
 
-test("should show, copy, play and delete a take as written and as said", async () => {
+test("should transcribe a take again and leave the choice of text to whoever asked", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  await (await visitor.settings(await visitor.setUp())).change(FAKE_PROVIDER)
+  const dictate = await visitor.dictation()
+  // Loud, and never the same for long, or nothing would be left of it after Opus.
+  const sound = [9000, -9000, 9000, -9000]
+  await dictate(...sound)
+  await visitor.see("ZEBRA9000")
+  const take = page.locator("article", { hasText: /zebra(9000|1)/i })
+  const again = visitor.button("Transcribe again")
+
+  server.provider.hears = 1
+  const waiting = Promise.withResolvers<void>()
+  server.openRouter.answer = async ({ transcript }) => {
+    await waiting.promise
+    return completion(transcript.toUpperCase())
+  }
+  await again.click()
+  await visitor.see("Transcribing again")
+  await visitor.button("Cancel").click()
+  await again.waitFor()
+  expect(await again.evaluate((button) => button === document.activeElement)).toBe(true)
+
+  // It stays in sight when a newer take takes its place at the top.
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter")
+  await page.keyboard.up("Enter")
+  await visitor.see("Transcribing again")
+  waiting.resolve()
+  await visitor.button("Use the new text").waitFor()
+  server.provider.hears = 2
+  await dictate(...sound)
+  await page.locator(".latest", { hasText: "ZEBRA2" }).waitFor()
+  server.provider.hears = 1
+  await take.getByText("ZEBRA1").first().waitFor()
+  await visitor.button("Old").click()
+  await take.getByText("ZEBRA9000").first().waitFor()
+  // Also for someone who has been elsewhere.
+  await page.getByRole("link", { name: "Words" }).click()
+  await page.getByRole("link", { name: "Takes" }).click()
+  await visitor.button("Keep the old one").click()
+  await take.getByText("ZEBRA9000").first().click()
+  await take.getByRole("button", { name: "Transcribe again" }).click()
+  await visitor.button("Use the new text").click()
+  await take.getByRole("button", { name: "Transcribe again" }).waitFor()
+  await take.getByText("ZEBRA1").first().waitFor()
+
+  await take.getByRole("button", { name: "Transcribe again" }).click()
+  await visitor.see("It came out the same")
+  await page.reload()
+  await take.getByText("ZEBRA1").first().waitFor()
+  expect(await page.getByText("ZEBRA9000").count()).toBe(0)
+  await visitor.finish()
+}, 20_000)
+
+test("should show, copy and delete a take as written and as said", async () => {
   const server = startServer()
   const visitor = await Visitor.open(server)
   const { page } = visitor
@@ -358,9 +407,6 @@ test("should show, copy, play and delete a take as written and as said", async (
   expect(await clipboard()).toBe(said(1, 2, 3))
   await visitor.button("Written").click()
   await page.locator("del").waitFor({ state: "hidden" })
-
-  await visitor.button("Play").click()
-  await page.waitForFunction(() => (document.querySelector("audio")?.currentTime ?? 0) > 0)
 
   await visitor.button("Delete").focus()
   // Holding the key down repeats it.

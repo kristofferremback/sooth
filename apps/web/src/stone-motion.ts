@@ -1,7 +1,8 @@
 /** The height of the stone, which all its other measures follow. The other numbers here are in the mark's own units. */
 export const STONE = 40
 const HEIGHT = 90
-const UNIT = STONE / HEIGHT
+/** In pixels. */
+export const UNIT = STONE / HEIGHT
 const BASE_Y = 98
 const MIDDLE_Y = 53
 const HALF = 43

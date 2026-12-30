@@ -85,7 +85,7 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
       ) : (
         <>
           <SetUp />
-          <Takes pages={live.takes} privateKey={privateKey} empty={<NoTakes />} />
+          <Takes live={live} privateKey={privateKey} empty={<NoTakes />} />
         </>
       )}
     </SessionContext>

@@ -2,7 +2,7 @@ import * as z from "zod"
 import { settingsSchema } from "./settings"
 
 /**
- * One take over `GET /api/take` (WebSocket, bearer token in the Authorization header).
+ * One take over `GET /api/take` (WebSocket, with a device's bearer token in the Authorization header or a browser's cookie).
  *
  * The client keeps the whole take until it receives `saved`. Audio is mono 16 kHz s16le PCM.
  * Every binary frame starts with a uint32 LE byte offset into the take, so the client can resend

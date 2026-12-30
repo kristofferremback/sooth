@@ -1,37 +1,41 @@
-import { excerpt, fetchAudio, findInRecording } from "@sooth/client"
+import { excerpt, findInRecording } from "@sooth/client"
+import type { Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration } from "@sooth/client/time"
+import type { OpenedRecording } from "@sooth/protocol"
 import { useEffect, useId, useRef, useState } from "react"
-import { useSession } from "./account"
+import { RunView } from "./run-again"
 import { SaidOrWritten } from "./said-or-written"
 import { ConfirmButton, CopyButton, explain, useNotice } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */
 const LONG = 500
-const SEEKABLE_MS = 30_000
 /** More than fits in the three lines of a closed take. */
 const PREVIEW_LENGTH = 500
 
 export function TakeView(props: {
   take: Take
-  privateKey: CryptoKey
   query: string
   newest: boolean
+  run: Run | undefined
+  start: (take: OpenedRecording) => void
+  stop: () => void
+  keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
+  drop: (id: string) => void
   remove: () => Promise<void>
 }) {
-  const { take, privateKey, query, newest, remove } = props
+  const { take, query, newest, run, start, stop, keep, drop, remove } = props
   const { opened } = take
   const say = useNotice()
   const [isOpen, setOpen] = useState(false)
-  const [started, setStarted] = useState(false)
-  // Playing goes on when a newer take takes the place of this one.
-  const open = isOpen || (started && !newest)
+  const [version, setVersion] = useState<"new" | "old">("new")
+  // Someone waits for what they asked for, also when a newer take has taken the place of this one.
+  const open = isOpen || (!!run && !newest)
   const [said, setSaid] = useState(false)
   const textId = useId()
   const article = useRef<HTMLElement>(null)
   const toggle = () => {
     setOpen(!open)
-    if (!newest) setStarted(false)
     const match = !open && opened && query && findInRecording(opened, query)
     if (match) setSaid(match.voice === "said")
     // The button that was pressed is replaced, so the focus moves to the one that undoes it.
@@ -41,6 +45,15 @@ export function TakeView(props: {
       if (open) article.current!.scrollIntoView({ block: "nearest" })
     })
   }
+  const state = run?.state
+  const before = useRef(state)
+  useEffect(() => {
+    if (before.current === state) return
+    before.current = state
+    // The button that had the focus is gone.
+    if (document.activeElement !== document.body) return
+    article.current!.querySelector<HTMLElement>(state ? ".tools button" : ".again, [aria-expanded]")?.focus({ preventScroll: true })
+  }, [state])
   const deleteButton = (
     <ConfirmButton
       label="Delete"
@@ -57,6 +70,8 @@ export function TakeView(props: {
 
   const long = (opened?.text.length ?? 0) > LONG
   const full = open || newest
+  const done = run?.state === "done" ? run : null
+  const shown = done && version === "new" ? done.result : opened
   return (
     <article ref={article} className={`${newest ? "latest" : "take"}${long ? " long" : ""}${open ? " open" : ""}`}>
       <p className="when">
@@ -69,18 +84,50 @@ export function TakeView(props: {
           <p>This take can’t be opened with your key. It may be damaged.</p>
           <div className="tools">{deleteButton}</div>
         </div>
-      ) : full ? (
+      ) : full && shown ? (
         <div>
-          <div id={textId} className={newest && long && !open ? "folded" : undefined}>
-            <SaidOrWritten raw={opened.raw} text={opened.text} said={said} />
+          <div id={textId} className={newest && long && !open && !done ? "folded" : undefined}>
+            <SaidOrWritten raw={shown.raw} text={shown.text} said={said && !done} />
           </div>
-          {opened.cleanup === "failed" && (
+          {shown.cleanup === "failed" && (
             <p className="quiet">Tidying up didn’t work this time, so some of this is exactly as you said it.</p>
           )}
-          <div className="tools">
-            <Player id={take.id} durationMs={take.durationMs} privateKey={privateKey} started={() => setStarted(true)} />
-            {long && toggleButton}
-            {opened.raw !== opened.text && (
+          <div
+            className="tools"
+            // Holding the key down would start and cancel in turns, as each button takes the place of the other.
+            onKeyDown={(event) => event.repeat && event.key === "Enter" && event.preventDefault()}
+          >
+            {run && (
+              <RunView
+                run={run}
+                version={version}
+                choose={setVersion}
+                stop={stop}
+                use={() => keep(opened, done!)}
+                drop={() => drop(take.id)}
+              />
+            )}
+            <CopyButton
+              className={newest && !done ? "primary" : "tool"}
+              text={said && !done ? opened.raw : shown.text}
+            />
+            {!run && (
+              <button
+                className="tool again"
+                onClick={() => {
+                  setVersion("new")
+                  start(opened)
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 12a8 8 0 1 1-2.5-5.8L20 8.5" />
+                  <path d="M20 3.5v5h-5" />
+                </svg>
+                Transcribe again
+              </button>
+            )}
+            {long && (newest || !run) && toggleButton}
+            {!done && opened.raw !== opened.text && (
               <div className="switch" role="group" aria-label="Show">
                 <button aria-pressed={!said} onClick={() => setSaid(false)}>
                   Written
@@ -90,9 +137,8 @@ export function TakeView(props: {
                 </button>
               </div>
             )}
-            <CopyButton text={said ? opened.raw : opened.text} />
-            {deleteButton}
-            {!newest && !long && toggleButton}
+            {!run && deleteButton}
+            {!newest && !long && !run && toggleButton}
           </div>
         </div>
       ) : (
@@ -115,85 +161,5 @@ function Preview({ take, query }: { take: NonNullable<Take["opened"]>; query: st
       <mark>{part.match}</mark>
       {part.after}
     </span>
-  )
-}
-
-let playing: HTMLAudioElement | null = null
-
-function Player(props: { id: string; durationMs: number; privateKey: CryptoKey; started(): void }) {
-  const { id, durationMs, privateKey, started } = props
-  const { api, me } = useSession()
-  const say = useNotice()
-  const audio = useRef<HTMLAudioElement>(null)
-  const [url, setUrl] = useState<string | null>(null)
-  const [state, setState] = useState<"paused" | "opening" | "playing">("paused")
-  const [position, setPosition] = useState(0)
-  useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url])
-
-  const play = async () => {
-    started()
-    try {
-      if (!url) {
-        setState("opening")
-        const opus = await fetchAudio(api, privateKey, me.id, id)
-        // Rendering the source starts it, see autoPlay below.
-        return setUrl(URL.createObjectURL(new Blob([opus], { type: "audio/ogg" })))
-      }
-      await audio.current!.play()
-    } catch (error) {
-      setState("paused")
-      const damaged = error instanceof Error && error.name === "OpenError"
-      say({ text: damaged ? "This recording can’t be opened. It may be damaged." : explain(error), failed: true })
-    }
-  }
-  return (
-    <>
-      <button
-        className="play"
-        disabled={state === "opening"}
-        onClick={() => (state === "playing" ? audio.current!.pause() : play())}
-      >
-        <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true">
-          {state === "playing" ? (
-            <path d="M1 1h4v14H1zM9 1h4v14H9z" />
-          ) : (
-            <path d="M1 1.8v12.4c0 .8.9 1.3 1.6.8l10-6.2a1 1 0 0 0 0-1.6l-10-6.2C1.9.5 1 1 1 1.8Z" />
-          )}
-        </svg>
-        {state === "playing" ? "Pause" : "Play"}
-      </button>
-      {durationMs >= SEEKABLE_MS && (
-        <input
-          className="position"
-          type="range"
-          aria-label="Position in the recording"
-          aria-valuetext={`${duration(position * 1000)} of ${duration(durationMs)}`}
-          max={durationMs / 1000}
-          step="any"
-          value={position}
-          disabled={!url}
-          onChange={(event) => (audio.current!.currentTime = event.target.valueAsNumber)}
-        />
-      )}
-      {url && (
-        <audio
-          ref={audio}
-          src={url}
-          autoPlay
-          onPlay={(event) => {
-            if (playing !== event.currentTarget) playing?.pause()
-            playing = event.currentTarget
-            setState("playing")
-          }}
-          onPause={() => setState("paused")}
-          onCanPlay={(event) => event.currentTarget.paused && setState("paused")}
-          onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
-          onError={() => {
-            setState("paused")
-            say({ text: "The recording can’t be played here. Try another device.", failed: true })
-          }}
-        />
-      )}
-    </>
   )
 }

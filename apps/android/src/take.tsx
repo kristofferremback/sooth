@@ -1,12 +1,13 @@
 import { excerpt, findInRecording } from "@sooth/client/find"
+import type { Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
-import { clock, day } from "@sooth/client/time"
-import { useEffect, useRef, useState } from "react"
-import { StyleSheet, View, type HostInstance } from "react-native"
+import { clock, day, duration } from "@sooth/client/time"
+import type { OpenedRecording } from "@sooth/protocol"
+import { useRef, useState } from "react"
+import { Image, StyleSheet, View, type HostInstance } from "react-native"
 import { colors, useWide } from "./look"
-import { Choosing, Running, type Run } from "./run-again"
+import { RunView, type Version } from "./run-again"
 import { SaidText } from "./said-text"
-import { stopPlaying, TakePlayer } from "./take-player"
 import { Button, ConfirmButton, Labelled, Press, Switch, Words } from "./ui"
 
 /** Beyond this the newest take is set smaller, and folded until someone wants all of it. */
@@ -35,25 +36,23 @@ interface TakeProps {
   copied: boolean
   copy: (text: string) => void
   run: Run | undefined
-  runAgain: (take: Take) => void
-  useNew: (take: Take, run: Run & { state: "done" }) => Promise<void>
-  keepOld: () => void
+  start: (take: OpenedRecording) => void
+  stop: () => void
+  keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
+  drop: (id: string) => void
   remove: () => Promise<unknown>
 }
 
 export function TakeView(props: TakeProps) {
-  const { item, newest, primary, query, open, toggle, copied, copy, run, remove } = props
+  const { item, newest, primary, query, open, toggle, copied, copy, run, start, stop, keep, drop, remove } = props
   const { id, createdAt, text, take } = item
   const opened = take?.opened ?? null
   const wide = useWide()
   const place = useRef<HostInstance>(null)
   const [voice, setVoice] = useState<"written" | "said">("written")
-  const [version, setVersion] = useState<"new" | "old">("new")
-  const full = open || newest
-  // Closing takes the button away that stops it.
-  useEffect(() => {
-    if (!full) stopPlaying(id)
-  }, [full])
+  const [version, setVersion] = useState<Version>("new")
+  // Someone waits for what they asked for, also when a newer take has taken the place of this one.
+  const full = open || newest || !!run
 
   const at = clock(createdAt)
   const long = (text?.length ?? 0) > LONG
@@ -89,6 +88,7 @@ export function TakeView(props: TakeProps) {
       style={[styles.time, wide && (!newest ? styles.besideTake : long ? styles.besideReading : styles.besideLatest)]}
     >
       {newest && name !== "Today" ? `${name} at ${at}` : at}
+      {full && take && `, ${duration(take.durationMs)}`}
     </Words>
   )
   const label =
@@ -122,7 +122,7 @@ export function TakeView(props: TakeProps) {
         </Press>
       )
     }
-    const unfold = (newest ? long : true) && (
+    const unfold = (newest ? long : !run) && (
       <Button onPress={press} accessibilityState={{ expanded: open }}>
         {!newest ? "Close" : open ? "Show less" : "Show all"}
       </Button>
@@ -147,17 +147,15 @@ export function TakeView(props: TakeProps) {
             Tidying up didn’t work this time, so some of this is exactly as you said it.
           </Words>
         )}
-        {take && opened && (
-          <View style={styles.player}>
-            <TakePlayer id={id} durationMs={take.durationMs} />
-          </View>
-        )}
-        {run?.state === "running" && <Running />}
-        {done && take && (
-          <>
-            <Switch options={VERSIONS} value={version} onChange={setVersion} />
-            <Choosing settings={done.settings} use={() => props.useNew(take, done)} drop={props.keepOld} />
-          </>
+        {run && opened && (
+          <RunView
+            run={run}
+            version={version}
+            choose={setVersion}
+            stop={stop}
+            use={() => keep(opened, done!)}
+            drop={() => drop(id)}
+          />
         )}
         <View style={styles.tools}>
           {newest && copyButton}
@@ -166,14 +164,15 @@ export function TakeView(props: TakeProps) {
           )}
         </View>
         <View style={styles.tools}>
-          {take && opened && !run && (
+          {opened && !run && (
             <Button
+              icon={<Image source={AGAIN} tintColor={colors.ink} style={styles.icon} />}
               onPress={() => {
                 setVersion("new")
-                props.runAgain(take)
+                start(opened)
               }}
             >
-              Run again
+              Transcribe again
             </Button>
           )}
           {take && !run && <ConfirmButton label="Delete" question="Delete for good" action={remove} />}
@@ -198,10 +197,8 @@ const VOICES = [
   { id: "written", name: "Written" },
   { id: "said", name: "Said" },
 ] as const
-const VERSIONS = [
-  { id: "new", name: "New" },
-  { id: "old", name: "Old" },
-] as const
+/** In res/drawable. */
+const AGAIN = { uri: "ic_again" }
 
 /** The start of the take, or the part that was searched for in the voice it was found in. */
 function Preview({ text, found, query }: { text: string; found: ReturnType<typeof findInRecording>; query: string }) {
@@ -233,7 +230,7 @@ const styles = StyleSheet.create({
   copyBeside: { marginTop: -11 },
   reading: { maxWidth: 580 },
   untidied: { marginTop: 12, maxWidth: 580 },
-  player: { marginTop: 8 },
+  icon: { width: 20, height: 20 },
   tools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 28, rowGap: 8, marginTop: 8 },
   copy: { minWidth: 104 },
   top: {
