@@ -102,7 +102,6 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private var added = false
     private var leaving = false
     private var tappedAt = 0L
-    private var talkingSince = 0L
 
     var state: BubbleState = BubbleState.Rest
         private set
@@ -131,7 +130,6 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             if (problem != (old as? BubbleState.Recording)?.problem) say(problem)
             return update()
         }
-        if (next is BubbleState.Recording) talkingSince = SystemClock.uptimeMillis()
         closePanels()
         describe()
         openPanel()
@@ -344,7 +342,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         when (val state = state) {
             is BubbleState.Recording -> {
                 removeLive()
-                live = LivePanel(context, look, motion, talkingSince, liveActions).apply { size = settings.size }
+                live = LivePanel(context, look, motion, liveActions).apply { size = settings.size }
             }
             is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice).apply {
                 setOnClickListener { actions.touchNotice() }
