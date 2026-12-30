@@ -1,4 +1,5 @@
 import { Api, ApiRequestError } from "@sooth/client/api"
+import { WHY_NOT_AGAIN } from "@sooth/client/runs"
 import { Linking } from "react-native"
 import NativeSooth from "./NativeSooth"
 
@@ -22,12 +23,8 @@ export function explain(error: unknown): string {
       return "This recording can’t be opened. It may be damaged."
     case "not_found":
       return "This recording is no longer there. It was deleted somewhere else."
-    case "audio_busy":
-      return "Something else needs the sound now, such as a call. Try again after it."
-    case "transcription_unavailable":
-      return "That speech-to-text model isn’t available now. Choose another one under Settings."
     default:
-      return "Something went wrong. Try again in a moment."
+      return WHY_NOT_AGAIN[codeOf(error) ?? ""] ?? "Something went wrong. Try again in a moment."
   }
 }
 

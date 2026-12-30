@@ -1,6 +1,14 @@
-import type { Change, LiveMessage, LiveRequest, OpenedRecording, RecordingSummary } from "@sooth/protocol"
+import type {
+  Change,
+  LiveMessage,
+  LiveRequest,
+  OpenedRecording,
+  RecordingPayload,
+  RecordingSummary,
+} from "@sooth/protocol"
 import type { Api } from "./api"
 import { LiveSettings, type PieceKeys } from "./live-settings"
+import { Runs } from "./runs"
 import { TakePages } from "./take-pages"
 
 const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 5_000, 15_000, 60_000]
@@ -13,6 +21,7 @@ const STALE_MS = 30_000
 export interface AccountKeys {
   pieces: PieceKeys
   openTake(sealed: RecordingSummary): Promise<OpenedRecording>
+  sealTake(id: string, payload: RecordingPayload): Promise<string>
 }
 
 /**
@@ -21,6 +30,7 @@ export interface AccountKeys {
  */
 export class LiveAccount {
   readonly takes: TakePages
+  readonly runs: Runs
   private socket: WebSocket | null = null
   private listening = false
   private attempt = 0
@@ -35,6 +45,7 @@ export class LiveAccount {
     private number: number,
   ) {
     this.takes = new TakePages(api, keys.openTake)
+    this.runs = new Runs(api, this.takes, settings, keys.sealTake)
   }
 
   static async load(api: Api, keys: AccountKeys): Promise<LiveAccount> {

@@ -124,8 +124,6 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return notice(R.string.notice_no_microphone_permission, Notice.Action(text(R.string.open_app), ::openApp))
         }
-        // Or the microphone would hear it.
-        sooth.stopPlaying()
         val (file, start) = sooth.takes.begin(account)
         val id = file.id
         val recorder = Recorder(

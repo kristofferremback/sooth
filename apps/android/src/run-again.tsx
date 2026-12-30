@@ -1,114 +1,105 @@
-import type { Take } from "@sooth/client/take-pages"
-import type { Settings } from "@sooth/protocol"
-import { CLEANUP_MODELS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
-import { useState } from "react"
+import { describeNew, NOTHING_NEW, type Run, type Runs, type WriteAgain } from "@sooth/client/runs"
+import type { OpenedRecording, TakeResult } from "@sooth/protocol"
+import { useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
-import type { Account } from "./account"
 import { Mark } from "./mark"
-import NativeSooth, { type WrittenAgain } from "./NativeSooth"
+import NativeSooth from "./NativeSooth"
 import { useNotice } from "./notice"
 import { explain, isStopped } from "./server"
-import { Button, Words } from "./ui"
+import { Button, Switch, Words } from "./ui"
 
-/** A take that is being written out once more, or was and waits for someone to choose between the two. */
-export type Run = { state: "running" } | { state: "done"; result: WrittenAgain; settings: Settings }
+const NONE: ReadonlyMap<string, Run> = new Map()
+const none = () => NONE
+const never = () => () => {}
 
-/** One at a time: starting another one stops the one before. */
-export function useRuns(account: Account | null) {
+const writeAgain: WriteAgain = ({ id, context }, settings, signal) => {
+  signal.addEventListener("abort", () => NativeSooth.stopRunningAgain())
+  return NativeSooth.runAgain(id, JSON.stringify(context), JSON.stringify(settings)) as Promise<TakeResult>
+}
+
+/** The takes that are being transcribed again, and what someone can do about it. */
+export function useRuns(live: Runs | undefined) {
   const say = useNotice()
-  const [runs, setRuns] = useState<ReadonlyMap<string, Run>>(new Map())
-  const set = (id: string, run: Run | null) =>
-    setRuns((runs) => {
-      const next = new Map(runs)
-      if (run) next.set(id, run)
-      else next.delete(id)
-      return next
-    })
-
   return {
-    runs,
-    async start({ id, opened }: Take) {
-      if (!account?.live || !opened) return
-      const settings = account.live.settings.get()
-      set(id, { state: "running" })
+    runs: useSyncExternalStore(live?.subscribe ?? never, live?.getState ?? none),
+    async start(take: OpenedRecording) {
       try {
-        const result = await NativeSooth.runAgain(id, JSON.stringify(opened.context), JSON.stringify(settings))
-        const same = result.text === opened.text
-        set(id, same ? null : { state: "done", result, settings })
-        if (same) say({ text: "It came out the same" })
+        const outcome = await live?.start(take, writeAgain)
+        if (outcome === "same" || outcome === "nothing") say({ text: NOTHING_NEW[outcome] })
       } catch (error) {
-        set(id, null)
         if (!isStopped(error)) say({ text: explain(error), failed: true })
       }
     },
-    drop: (id: string) => set(id, null),
-    /** The phone seals it, because the server can't. */
-    async keep(take: Take, { result, settings }: Run & { state: "done" }) {
-      const { id, opened } = take
-      if (!account?.live || !opened) return
-      const { words, transcriptionModel, cleanupModel, cleanupLevel } = settings
-      const models = { transcriptionModel, cleanupModel, cleanupLevel }
-      const written = { ...result, words, context: opened.context }
+    stop: () => live?.stop(),
+    async keep(take: OpenedRecording, run: Run & { state: "done" }) {
       try {
-        const payload = await NativeSooth.sealPayload(id, JSON.stringify(written))
-        await account.api.replacePayload(id, { payload, ...models })
+        await live?.keep(take, run)
       } catch (error) {
         return say({ text: `The new text wasn’t saved. ${explain(error)}`, failed: true })
       }
-      account.live.takes.replace({ ...take, opened: { ...opened, ...models, ...written, cleanup: written.cleanup as typeof opened.cleanup } })
-      set(id, null)
       // Only a copy, which the next look at the list doesn't need.
-      await NativeSooth.changeRecentText(id, result.text).catch(() => {})
+      await NativeSooth.changeRecentText(take.id, run.result.text).catch(() => {})
     },
+    drop: (id: string) => live?.drop(id),
   }
 }
 
-export function Running() {
+const VERSIONS = [
+  { id: "new", name: "New" },
+  { id: "old", name: "Old" },
+] as const
+export type Version = (typeof VERSIONS)[number]["id"]
+
+/** What becomes of a take while it is transcribed again, and then the choice between the two texts. */
+export function RunView(props: {
+  run: Run
+  version: Version
+  choose: (version: Version) => void
+  stop: () => void
+  use: () => Promise<void>
+  drop: () => void
+}) {
+  const { run, version, choose, stop, use, drop } = props
+  const [busy, setBusy] = useState(false)
+  const running = run.state === "running"
   return (
-    <View style={styles.running} accessibilityLiveRegion="polite">
-      <Mark size={32} expression="talking" />
-      <Words style={styles.text}>Running it again</Words>
-      <Button onPress={() => NativeSooth.stopRunningAgain()}>Cancel</Button>
+    <View style={styles.run}>
+      <View style={styles.state} accessibilityLiveRegion="polite">
+        <Mark size={36} expression={running ? "chewing" : "written"} />
+        <Words style={styles.text}>{running ? "Transcribing again" : describeNew(run.settings)}</Words>
+        {running && <Button onPress={stop}>Cancel</Button>}
+      </View>
+      {!running && (
+        <>
+          <View style={styles.versions}>
+            <Switch options={VERSIONS} value={version} onChange={choose} />
+          </View>
+          <View style={styles.choices}>
+            <Button
+              primary
+              disabled={busy}
+              onPress={() => {
+                setBusy(true)
+                void use().finally(() => setBusy(false))
+              }}
+            >
+              Use the new text
+            </Button>
+            <Button disabled={busy} onPress={drop}>
+              Keep the old one
+            </Button>
+          </View>
+        </>
+      )}
     </View>
   )
 }
 
-const nameOf = (models: readonly { id: string; name: string }[], id: string) =>
-  models.find((model) => model.id === id)?.name ?? id
-
-export function Choosing({ settings, use, drop }: { settings: Settings; use: () => Promise<void>; drop: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const speech = nameOf(TRANSCRIPTION_MODELS, settings.transcriptionModel)
-  const tidied = settings.cleanupLevel !== "off"
-  return (
-    <>
-      <Words size="small" color="quiet" style={styles.models}>
-        {tidied
-          ? `The new one is by ${speech} and ${nameOf(CLEANUP_MODELS, settings.cleanupModel)}.`
-          : `The new one is by ${speech}, and not tidied up.`}
-      </Words>
-      <View style={styles.choices}>
-        <Button
-          primary
-          disabled={busy}
-          onPress={() => {
-            setBusy(true)
-            void use().finally(() => setBusy(false))
-          }}
-        >
-          Use the new text
-        </Button>
-        <Button disabled={busy} onPress={drop}>
-          Keep the old one
-        </Button>
-      </View>
-    </>
-  )
-}
-
 const styles = StyleSheet.create({
-  running: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14, minHeight: 48 },
-  text: { flexGrow: 1 },
-  models: { marginTop: 8 },
-  choices: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 8, marginTop: 12 },
+  run: { gap: 12, marginTop: 12 },
+  state: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 48 },
+  text: { flex: 1 },
+  // Its first option is under the stone, and not under text that it would have to line up with.
+  versions: { marginLeft: 12 },
+  choices: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 8 },
 })

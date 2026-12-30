@@ -20,7 +20,7 @@ is made in your browser, never sent to the server, and is the only thing that un
 settings. If you lose it, nobody can open them again, including whoever runs the server.
 
 When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
-Reading, searching and playing recordings happens on your own device.
+Reading and searching recordings happens on your own device.
 
 Your custom words, your instructions for the cleanup and your choice of models are locked by your devices before the
 server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the rest. A

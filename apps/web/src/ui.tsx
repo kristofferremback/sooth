@@ -1,4 +1,5 @@
-import { ApiRequestError } from "@sooth/client"
+import { ApiRequestError, TakeError } from "@sooth/client"
+import { WHY_NOT_AGAIN } from "@sooth/client/runs"
 import { WORDS_MAX } from "@sooth/protocol"
 import {
   Component,
@@ -9,15 +10,21 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react"
-import { Mark } from "./mark"
+import { Stone } from "./stone"
+
+const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
 
 /** What went wrong and what to do, for anything a request or the browser can throw. */
 export function explain(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
     if (error.code === "account_changed") return "This browser is signed in to another account now."
-    if (error.status === null) return "Can’t reach Sooth. Check your connection and try again."
+    if (error.status === null) return UNREACHABLE
     if (error.status === 404) return "That’s already gone. Reload the page to see what’s left."
+  }
+  if (error instanceof TakeError) {
+    const why = error.code === "unreachable" ? UNREACHABLE : WHY_NOT_AGAIN[error.code]
+    if (why) return why
   }
   if (error instanceof DOMException && error.name === "NotSupportedError") {
     return "This browser is too old to keep recordings locked. Update it and try again."
@@ -69,7 +76,7 @@ export function Screen({
 export function Loading({ children = "Loading" }: { children?: string }) {
   return (
     <p className="loading inset" role="status">
-      <Mark expression="talking" size={44} />
+      <Stone expression="chewing" size={44} />
       <span className="unseen">{children}</span>
     </p>
   )

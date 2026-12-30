@@ -1,7 +1,7 @@
 import { codegenNativeComponent, type HostComponent, type ViewProps } from "react-native"
 
 interface NativeProps extends ViewProps {
-  /** `rest`, `talking` or `written`. */
+  /** `rest`, `chewing` or `written`. */
   expression: string
 }
 

@@ -36,12 +36,6 @@ export interface RecentText {
   createdAt: number
 }
 
-export interface Playback {
-  id: string
-  playing: boolean
-  positionMs: number
-}
-
 export interface WrittenAgain {
   text: string
   raw: string
@@ -77,13 +71,6 @@ export interface Spec extends TurboModule {
   pieceId(name: string): Promise<string>
   sealPiece(id: string, version: number, text: string): Promise<string>
   openPiece(id: string, version: number, sealed: string): Promise<string>
-
-  /** Goes on where it was paused if it is the last one that played. Resolves once it plays. `pause` also stops it before. */
-  play(id: string): Promise<void>
-  pause(): void
-  /** Of the recording that was played last. */
-  seek(positionMs: number): void
-  readonly onPlayback: CodegenTypes.EventEmitter<Playback>
 
   /** The server writes the recording out once more, with this context and these settings as JSON. Saves nothing. */
   runAgain(id: string, context: string, settings: string): Promise<WrittenAgain>

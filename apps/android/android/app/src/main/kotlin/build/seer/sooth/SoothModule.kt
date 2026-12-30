@@ -36,23 +36,11 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun initialize() {
         super.initialize()
-        sooth.scope.launch {
-            sooth.addListener(listener)
-            sooth.player.onChange = { (id, playing, positionMs) ->
-                val playback = Arguments.createMap()
-                playback.putString("id", id)
-                playback.putBoolean("playing", playing)
-                playback.putInt("positionMs", positionMs)
-                emitOnPlayback(playback)
-            }
-        }
+        sooth.scope.launch { sooth.addListener(listener) }
     }
 
     override fun invalidate() {
-        sooth.scope.launch {
-            sooth.removeListener(listener)
-            sooth.player.onChange = {}
-        }
+        sooth.scope.launch { sooth.removeListener(listener) }
         super.invalidate()
     }
 
@@ -132,19 +120,6 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     private fun fromBase64(text: String) = Base64.decode(text, Base64.DEFAULT)
-
-    override fun play(id: String, promise: Promise) = start(promise) {
-        sooth.play(id)
-        null
-    }
-
-    override fun pause() {
-        sooth.scope.launch { sooth.stopPlaying() }
-    }
-
-    override fun seek(positionMs: Double) {
-        sooth.scope.launch { sooth.player.seek(positionMs.toInt()) }
-    }
 
     override fun runAgain(id: String, takeContext: String, settings: String, promise: Promise) = start(promise) {
         val result = sooth.runAgain(id, json.decodeFromString(takeContext), json.decodeFromString(settings))

@@ -24,10 +24,4 @@ class MainActivity : ReactActivity() {
         // The person may have solved what kept a take from being sent.
         sooth.takes.retryHeld()
     }
-
-    override fun onStop() {
-        super.onStop()
-        // Android cuts off what plays without a service of its own.
-        sooth.stopPlaying()
-    }
 }

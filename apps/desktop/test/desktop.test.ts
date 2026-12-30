@@ -138,6 +138,24 @@ test("should start, cancel and finish with clicks that leave the cursor where it
   await until(async () => (await takesOf(computer)) === 1, "the one take")
 })
 
+test("should transcribe a take again in the window", async () => {
+  const computer = await Computer.ready()
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await typed()
+  const window = await computer.window()
+  await window.see("Zebra1.")
+  computer.server.openRouter.answer = () => completion("Zebra2.")
+  await window.press("Transcribe again")
+  await window.see("Use the new text")
+  await shoot("again")
+  await window.press("Use the new text")
+  await window.see("Transcribe again")
+  await window.see("Zebra2.")
+})
+
 test("should stay where someone drags it, also after a restart", async () => {
   const computer = await Computer.ready()
   const from = await computer.middleOf("#pebble")

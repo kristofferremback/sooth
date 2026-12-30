@@ -51,7 +51,7 @@ export class Auth {
     return { user: this.requireBrowser(req), deviceId: null }
   }
 
-  requireDevice(req: Request): Actor {
+  private requireDevice(req: Request): Actor {
     const token = req.headers.get("authorization")?.match(/^Bearer (sooth_.+)$/)?.[1]
     const device =
       token &&

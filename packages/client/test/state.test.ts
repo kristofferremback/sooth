@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
 import type { RecordingSummary } from "@sooth/protocol"
+import type { WriteAgain } from "../src/runs"
 import { FAKE_PROVIDER, joinAudio, PAUSE, speak, TestServer } from "../../../apps/server/test/harness"
-import { Api, ApiRequestError, openRecording, TakeClient } from "../src"
+import { Api, ApiRequestError, TakeClient } from "../src"
+import { accountKeys } from "../src/link-device"
 import { LiveAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
 import { Proxy } from "./proxy"
@@ -19,8 +21,7 @@ async function setUp() {
     return take.id
   }
   const { identity } = user
-  const openTake = (sealed: RecordingSummary) => openRecording(identity.privateKey, user.id, sealed)
-  const load = (through: Api) => LiveAccount.load(through, { pieces: identity.pieces, openTake })
+  const load = (through: Api) => LiveAccount.load(through, accountKeys(user.id, identity))
   const loadFrom = (url: string) => load(new Api(url, user.token))
   const settings = () => settingsOn(server.baseUrl, user.token, identity.pieces)
   return { server, api, record, load, loadFrom, settings }
@@ -162,4 +163,48 @@ test("should take a take off the list also when another device had deleted it", 
   await api.deleteRecording(id)
   await pages.remove(id)
   expect(ids(pages)).toEqual([])
+})
+
+test("should put the new text in the place of the old one for every device only once someone chose it", async () => {
+  const { record, load, api, settings } = await setUp()
+  const id = await record()
+  const [here, there] = [await load(api), await load(api)]
+  await Promise.all([here.takes.loadMore(), there.takes.loadMore()])
+  const stop = there.listen()
+  const { runs, takes } = here
+  const textOf = (pages: TakePages) => pages.getState().takes[0]!.opened!.text
+  const take = takes.getState().takes[0]!.opened!
+  const writes = (text: string, raw = text): WriteAgain => async () => ({ text, raw, cleanup: "cleaned" })
+
+  expect(await runs.start(take, writes(take.text))).toBe("same")
+  expect(await runs.start(take, writes(""))).toBe("nothing")
+  const failed = runs.start(take, async () => Promise.reject(new Error("no model")))
+  expect(await failed.catch(({ message }) => message)).toBe("no model")
+  expect(runs.getState().size).toBe(0)
+
+  // Whoever stops it, or starts another one, isn't surprised by its text afterwards.
+  const waits: WriteAgain = (_take, _settings, signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  const first = runs.start(take, waits)
+  const second = runs.start(take, waits)
+  expect(await first).toBe("stopped")
+  expect(runs.getState().get(id)).toEqual({ state: "running" })
+  runs.stop()
+  expect(await second).toBe("stopped")
+  expect(runs.getState().size).toBe(0)
+
+  await (await settings()).change({ transcriptionModel: "soniox/stt-rt-v6" })
+  await here.settings.change({ transcriptionModel: "soniox/stt-rt-v6" })
+  expect(await runs.start(take, writes("Better.", "better"))).toBe("new")
+  expect(textOf(takes)).toBe(take.text)
+  const run = runs.getState().get(id)!
+  if (run.state === "done") await runs.keep(take, run)
+  expect(runs.getState().size).toBe(0)
+  expect(textOf(takes)).toBe("Better.")
+  await until(() => textOf(there.takes) === "Better.")
+  expect(there.takes.getState().takes[0]!.opened).toMatchObject({
+    raw: "better",
+    transcriptionModel: "soniox/stt-rt-v6",
+  })
+  stop()
 })

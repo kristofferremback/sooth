@@ -219,28 +219,6 @@ h2 {
   stroke-linejoin: round;
 }
 
-.talking .mouth {
-  opacity: 0;
-  animation: speak 0.9s step-end infinite;
-}
-
-.talking .talk {
-  animation-delay: -0.3s;
-}
-
-.talking .loud {
-  animation-delay: -0.6s;
-}
-
-@keyframes speak {
-  0% {
-    opacity: 1;
-  }
-  33.3% {
-    opacity: 0;
-  }
-}
-
 /* Most loading is over before anyone needs to be told about it. */
 .loading {
   animation: appear 0s 0.4s both;
@@ -252,19 +230,9 @@ h2 {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .talking .mouth {
-    animation: none;
-  }
-  .talking .talk {
-    opacity: 1;
-  }
-}
-
 /* Controls */
 
 .primary,
-.play,
 .tool {
   display: inline-flex;
   align-items: center;
@@ -275,30 +243,30 @@ h2 {
   text-decoration: none;
 }
 
-.primary,
-.play {
+.primary {
   background: var(--stone);
   color: var(--on-stone);
   padding: 0 22px;
 }
 
-.play {
-  gap: 12px;
-  padding: 0 20px 0 16px;
-  min-width: 112px;
-}
-
-.play svg {
-  fill: currentColor;
-}
-
-.play:disabled,
 .primary:disabled {
   opacity: 0.75;
 }
 
 .tool {
   padding: 0 var(--tool-inset);
+}
+
+.again {
+  gap: 10px;
+}
+
+.again svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tool:hover {
@@ -345,15 +313,8 @@ h2 {
   font-weight: 600;
 }
 
-input[type="range"],
 input[type="radio"] {
   accent-color: var(--ink);
-}
-
-.position {
-  flex: 1 1 80px;
-  max-width: 160px;
-  height: var(--target);
 }
 
 .field {
@@ -674,6 +635,27 @@ form > .tools {
 .latest .tools,
 .take .tools {
   margin-top: 24px;
+}
+
+.take .tools {
+  margin-left: calc(-1 * var(--tool-inset));
+}
+
+/* A row of its own above the other controls. */
+.run {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--target);
+}
+
+.take .run {
+  padding-left: var(--tool-inset);
+}
+
+.take .run + .switch {
+  margin-left: var(--tool-inset);
 }
 
 /* The controls stay in reach while reading. */

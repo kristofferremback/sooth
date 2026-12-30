@@ -128,7 +128,7 @@ function phoneName(): string {
 export function Welcome({ signIn }: { signIn: SignIn }) {
   const starting = signIn.state.kind === "starting"
   return (
-    <Step expression={starting ? "talking" : "rest"}>
+    <Step expression={starting ? "chewing" : "rest"}>
       <Title size="welcome">
         <Words size="welcome" voice="said">
           Sooth turns the way you talk
@@ -162,7 +162,7 @@ export function SigningIn({ signIn }: { signIn: SignIn }) {
   if (waiting) {
     const { userCode } = state.request
     return (
-      <Step key="waiting" expression="talking">
+      <Step key="waiting" expression="chewing">
         <Title>Allow this phone in your browser</Title>
         <Words>Only press Allow if the page shows this code:</Words>
         <Words size="title" style={styles.code} accessibilityLabel={userCode.split("").join(" ")}>
