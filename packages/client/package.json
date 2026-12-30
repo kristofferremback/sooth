@@ -13,6 +13,7 @@
     "./link-device": "./src/link-device.ts",
     "./live-account": "./src/live-account.ts",
     "./live-settings": "./src/live-settings.ts",
+    "./one-stone": "./src/one-stone.ts",
     "./runs": "./src/runs.ts",
     "./said": "./src/said.ts",
     "./screen-terms": "./src/screen-terms.ts",
