@@ -816,6 +816,59 @@ mark {
   padding: 4px 8px;
 }
 
+.snippets {
+  margin-top: 4px;
+}
+
+.snippet {
+  display: grid;
+  width: calc(100% - 12px);
+  min-height: 48px;
+  align-content: center;
+  margin: 0 6px;
+  padding: 5px 9px;
+  border-radius: 18px;
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .snippet:hover {
+    background: var(--raised);
+  }
+}
+
+.snippet > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet > .quiet {
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.snippet[aria-pressed="true"] {
+  background: var(--chosen);
+}
+
+.snippet-form {
+  display: grid;
+  gap: 10px;
+  max-width: none !important;
+}
+
+.snippet-form .field textarea {
+  max-height: 30dvh;
+  padding: 10px 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.snippet-form .bar {
+  margin-top: -4px;
+}
+
 .words li {
   max-width: 100%;
 }

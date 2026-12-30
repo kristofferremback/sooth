@@ -1,8 +1,8 @@
-import { fetchAudio, findInRecording, openRecording } from "@sooth/client"
-import type { OpenedRecording, RecordingSummary } from "@sooth/protocol"
+import { fetchAudio, fillIn, findInRecording, openRecording } from "@sooth/client"
+import type { OpenedRecording, RecordingSummary, Snippet } from "@sooth/protocol"
 import { pickByPrefix } from "./account"
 import { CliError, command, UsageError } from "./command"
-import { requireKey, requireSession, type Session, type UnlockedSession } from "./session"
+import { loadSettings, requireKey, requireSession, type Session, type UnlockedSession } from "./session"
 import { formatDuration, formatTime, progress } from "./terminal"
 
 const DEFAULT_LIMIT = 20
@@ -19,9 +19,10 @@ export const list = command({
     const limit = Number(values.limit ?? DEFAULT_LIMIT)
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError("--limit must be a whole number above 0.")
     const session = await requireKey()
+    const snippets = (await loadSettings(session)).getSnippets()
     const recordings: (OpenedRecording | Unopened)[] = []
     for await (const sealed of session.api.recordings(Math.min(limit, 200))) {
-      recordings.push(await openIfPossible(session, sealed))
+      recordings.push(await openIfPossible(session, sealed, snippets))
       if (recordings.length === limit) break
     }
     if (!recordings.length) progress("No recordings yet.")
@@ -38,9 +39,10 @@ export const search = command({
   async run({ args: [text], print }) {
     if (!text!.trim()) throw new UsageError("Say what to search for.")
     const session = await requireKey()
+    const snippets = (await loadSettings(session)).getSnippets()
     const recordings: (OpenedRecording | Unopened)[] = []
     for await (const sealed of session.api.recordings()) {
-      const recording = await openIfPossible(session, sealed)
+      const recording = await openIfPossible(session, sealed, snippets)
       if ("error" in recording) {
         recordings.push(recording)
         print(formatRow(recording))
@@ -64,7 +66,8 @@ export const show = command({
   options: { raw: { type: "boolean" } },
   async run({ args: [id], values, print }) {
     const session = await requireKey()
-    const recording = await openSealed(session, await findRecording(session, id!))
+    const sealed = await findRecording(session, id!)
+    const recording = withSnippets(await openSealed(session, sealed), (await loadSettings(session)).getSnippets())
     print(values.raw ? recording.raw : recording.text)
     return { json: recording }
   },
@@ -118,10 +121,19 @@ export async function openSealed(
   })
 }
 
+export const withSnippets = (recording: OpenedRecording, snippets: Snippet[]): OpenedRecording => ({
+  ...recording,
+  text: fillIn(recording.text, snippets),
+})
+
 /** One damaged recording must not hide the others. */
-async function openIfPossible(session: UnlockedSession, sealed: RecordingSummary): Promise<OpenedRecording | Unopened> {
+async function openIfPossible(
+  session: UnlockedSession,
+  sealed: RecordingSummary,
+  snippets: Snippet[],
+): Promise<OpenedRecording | Unopened> {
   try {
-    return await openSealed(session, sealed)
+    return withSnippets(await openSealed(session, sealed), snippets)
   } catch (error) {
     if (!(error instanceof CliError)) throw error
     const { payload: _, ...summary } = sealed

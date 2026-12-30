@@ -23,9 +23,14 @@ settings. If you lose it, nobody can open them again, including whoever runs the
 When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
 Reading and searching recordings happens on your own device.
 
-Your custom words, your instructions for the cleanup and your choice of models are locked by your devices before the
-server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the rest. A
-device without the recovery key can dictate, but without your words and settings.
+Your custom words, your snippets, your instructions for the cleanup and your choice of models are locked by your devices
+before the server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the
+rest. A device without the recovery key can dictate, but without your words, snippets and settings.
+
+A snippet is a phrase you say and a text that takes its place, such as "my email address". The server and the models only
+get the phrases. They leave a mark where you said one, and your device puts the text there. "Paste here" works the same
+way with whatever you copied last, once you switch it on under Settings on that device. What is stored of a recording
+has the marks and not the texts. A text that is already in the field you write in is screen text like any other.
 
 You rarely have to type the recovery key:
 
@@ -40,10 +45,11 @@ Removing a device stops it from getting anything new. It keeps the key and what 
 
 What the server can see:
 
-- While you dictate, and until the recording is saved: the audio, the text, your words and settings, and any screen text
-  the app sends along. It has to, to transcribe. They are kept in memory only, never written to disk or logs.
+- While you dictate, and until the recording is saved: the audio, the text, your words, phrases and settings, and any
+  screen text the app sends along, which you can switch off on each device. It has to, to transcribe. They are kept in
+  memory only, never written to disk or logs.
 - Always: your email address, your devices and when each was last used, your passkeys (never their secrets), how many
-  custom words you have and when they changed, and each recording's date, duration, size and models.
+  custom words and snippets you have and when they changed, and each recording's date, duration, size and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
   kept when a recording is deleted, and without your email address when you delete your account. You see your own under
   Settings, and an owner sees everyone's.
@@ -97,6 +103,7 @@ sooth search "release notes"
 sooth show 3f9a2c10
 sooth compare 3f9a2c10             # the same recording through other models
 sooth words add Threa getUserById
+sooth snippets add "my email address" you@example.com
 sooth settings level light
 sooth settings instructions "Never end with a period."
 ```

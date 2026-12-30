@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { ApiRequestError } from "@sooth/client"
-import { devices, key, login, logout, settings, whoami, words } from "./account"
+import { devices, key, login, logout, settings, snippets, whoami, words } from "./account"
 import { CliError, UsageError, type Command } from "./command"
 import { audio, list, remove, search, show } from "./recordings"
 import { clearLive } from "./terminal"
@@ -19,6 +19,7 @@ const commands: Record<string, Command> = {
   delete: remove,
   compare,
   words,
+  snippets,
   settings,
   devices,
 }

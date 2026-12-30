@@ -63,6 +63,20 @@ export function ButtonRow({
   )
 }
 
+/** On or off, by a press anywhere on it. */
+export function ToggleRow({
+  on,
+  change,
+  ...props
+}: Omit<RowProps, "value"> & { on: boolean; change: (on: boolean) => void }) {
+  return (
+    <label className="row">
+      <input className="unseen" type="checkbox" checked={on} onChange={(event) => change(event.target.checked)} />
+      <Content {...props} value={<span aria-hidden="true">{on ? "On" : "Off"}</span>} />
+    </label>
+  )
+}
+
 export function LinkRow({ href, ...props }: RowProps & { href: string }) {
   return (
     <Link className="row" href={href}>

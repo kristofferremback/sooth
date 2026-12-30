@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
 import { LinkError, linkDevice, unlockAccount, type LinkedDevice } from "@sooth/client/link-device"
+import { asPhrase, readSnippet } from "@sooth/client/snippets"
 import { InvalidRecoveryKeyError } from "@sooth/crypto"
 import {
   CLEANUP_MODELS,
   cleanupLevelSchema,
   INSTRUCTIONS_MAX_LENGTH,
+  isSamePhrase,
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
@@ -152,6 +154,33 @@ export const words = command({
     if (words.length) print(words.join("\n"))
     else progress("No words yet. Add some with `sooth words add WORD`.")
     return { json: { words } }
+  },
+})
+
+export const snippets = command({
+  usage: "snippets [add PHRASE TEXT | remove PHRASE]",
+  summary:
+    "Show or change your snippets: say the phrase, and Sooth writes the text.\n" +
+    "Adding a phrase that you have already gives it the new text.",
+  example: 'sooth snippets add "my email address" ada@example.com',
+  args: [0, 3],
+  async run({ args: [action, phrase, text], print }) {
+    const isRight = action === "add" ? text !== undefined : action === "remove" ? phrase && text === undefined : !action
+    if (!isRight) throw new UsageError("Use `snippets add PHRASE TEXT` or `snippets remove PHRASE`.")
+    const settings = await loadSettings(await requireKey())
+    const old = settings.getSnippets().find((snippet) => isSamePhrase(snippet.phrase, asPhrase(phrase ?? "")))
+    if (action === "add") {
+      const read = readSnippet({ phrase: phrase!, text: text! }, settings.getSnippets(), old)
+      if ("problem" in read) throw new UsageError(read.problem)
+      await settings.saveSnippet(read.snippet, old?.phrase)
+    } else if (action === "remove") {
+      if (!old) throw new CliError(`"${phrase}" isn't one of your snippets. See them with \`sooth snippets\`.`)
+      await settings.removeSnippet(old.phrase)
+    }
+    const snippets = settings.getSnippets()
+    for (const { phrase, text } of snippets) print(`${phrase}: ${text.replace(/\s+/g, " ")}`)
+    if (!snippets.length) progress("No snippets yet. Add one with `sooth snippets add PHRASE TEXT`.")
+    return { json: { snippets: snippets.map(({ phrase, text }) => ({ phrase, text })) } }
   },
 })
 

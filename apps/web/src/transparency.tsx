@@ -11,7 +11,7 @@ export function Transparency() {
       <Section title="Only you">
         <ul className="points">
           <li>Your recordings: the sound, what you said and what was written.</li>
-          <li>Your words and your instructions.</li>
+          <li>Your words, your snippets and your instructions.</li>
         </ul>
         <p>
           All of it is stored locked. Only your recovery key opens it, and that key never reaches the server unlocked. So
@@ -24,6 +24,15 @@ export function Transparency() {
           text, your words and instructions, and what your device sends along to get names right and to change what you
           selected: the app you’re in, the text around your cursor, the text you’ve selected and names on the screen.
         </p>
+        <p>
+          Of a snippet it gets only the phrase that you say, and it doesn’t get what you’ve copied: your device puts both
+          in after the server is done. When you dictate more in the same place, they’re part of the text around your
+          cursor.
+        </p>
+        <p>
+          On your phone and computer you can switch off reading the screen under Settings. Then your device sends
+          nothing along with new recordings. Pasting what you’ve copied is off until you switch it on.
+        </p>
         <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording locked.</p>
       </Section>
       <Section title="The companies that do the work">
@@ -32,7 +41,7 @@ export function Transparency() {
             Speech to text: the company whose model you chose gets the sound, your words and the names on the screen.
           </li>
           <li>
-            Tidy-up: the text, your words and instructions, and what your device sent along go through OpenRouter to a
+            Tidy-up: the text, your words, instructions and phrases, and what your device sent along go through OpenRouter to a
             company that runs the model you chose. For GPT that’s OpenAI and for Claude it’s Anthropic, or for either of
             them Google, Amazon or Microsoft. OpenRouter is told to only use companies that don’t collect what they get.
           </li>
@@ -47,7 +56,7 @@ export function Transparency() {
         <ul className="points">
           <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
           <li>The name and picture you have at Google, if you sign in with it.</li>
-          <li>How many words you have, and when they changed.</li>
+          <li>How many words and snippets you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
           <li>
             How much you’ve used and what it cost, also for recordings that you’ve deleted. That stays when you delete
@@ -70,8 +79,8 @@ export function Transparency() {
         <p>
           The server locks its own records too, such as your email address and the date of each recording, with a key for
           each account and each recording. Its backups don’t have those keys. When you delete a recording or your account,
-          its key is destroyed, so nobody can read what a backup still has of it. Older versions of your words and
-          settings, and devices you removed, are gone from the backups within three days.
+          its key is destroyed, so nobody can read what a backup still has of it. Older versions of your words,
+          snippets and settings, and devices you removed, are gone from the backups within three days.
         </p>
         <p>
           You can <Link href="/delete-account">delete your account</Link> with everything in it.

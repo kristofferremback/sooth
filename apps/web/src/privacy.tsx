@@ -19,13 +19,19 @@ export function Privacy() {
           <li>The sound from your microphone, from when you start until you stop.</li>
           <li>
             The app you’re in, the text around your cursor, the text you’ve selected and names on the screen, so that
-            names are spelled right, the text fits in and you can say how to change what you selected. On Android, Sooth reads this through the accessibility service, and on a Mac through the
-            Accessibility permission. On Linux it only gets the name of the app.
+            names are spelled right, the text fits in and you can say how to change what you selected. On Android, Sooth
+            reads this through the accessibility service, and on a Mac through the Accessibility permission. On Linux it
+            only gets the name of the app. You can switch this off in the app’s settings.
           </li>
-          <li>Your own words, your instructions and your choice of models.</li>
+          <li>Your own words, your instructions, the phrases of your snippets and your choice of models.</li>
         </ul>
         <p>
-          The server needs all this to write your text. It keeps it in memory until the recording is saved, and never
+          The text of a snippet isn’t sent to us: your device puts it where you said its phrase. The same goes for what
+          you’ve copied, which “paste here” puts in your text once you’ve switched that on. When you dictate more in the
+          same place, both are part of the text around your cursor.
+        </p>
+        <p>
+          The server needs the rest to write your text. It keeps it in memory until the recording is saved, and never
           writes it to a disk or a log unlocked.
         </p>
       </Section>
@@ -34,7 +40,7 @@ export function Privacy() {
           <li>
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
           </li>
-          <li>Your words, instructions and choice of models.</li>
+          <li>Your words, snippets, instructions and choice of models.</li>
         </ul>
         <p>
           Only your recovery key opens these. We don’t have it, so we can’t read them, or get them back if you lose the
@@ -50,8 +56,8 @@ export function Privacy() {
           </li>
           <li>Your devices and passkeys: their names, and when a device was last used.</li>
           <li>
-            When you recorded something, for how long and with which models, what it cost, and how many words you’ve
-            added.
+            When you recorded something, for how long and with which models, what it cost, and how many words and
+            snippets you’ve added.
           </li>
           <li>If the app fails: the kind of error, and your phone’s model and Android version. Never what you said.</li>
           <li>Web requests, which our hosting company logs and which can include your IP address.</li>
@@ -75,9 +81,9 @@ export function Privacy() {
             <a href="https://soniox.com/policies/privacy-policy">Soniox</a>. Today only ElevenLabs is switched on.
           </li>
           <li>
-            The company that runs the tidy-up model you chose gets the text, your words and instructions, and what was
-            read from the screen. For GPT that’s <a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, and
-            for Claude it’s <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, or for either of them{" "}
+            The company that runs the tidy-up model you chose gets the text, your words, instructions and phrases, and
+            what was read from the screen. For GPT that’s{" "}
+            <a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, and for Claude it’s <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, or for either of them{" "}
             <a href="https://cloud.google.com/terms/cloud-privacy-notice">Google</a>,{" "}
             <a href="https://aws.amazon.com/privacy">Amazon</a> or{" "}
             <a href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft</a>, who run them too.
@@ -113,12 +119,14 @@ export function Privacy() {
       </Section>
       <Section title="How long we keep it">
         <ul className="points">
-          <li>Recordings, words and settings: until you delete them or your account.</li>
+          <li>Recordings, words, snippets and settings: until you delete them or your account.</li>
           <li>
             When you delete a recording or your account, the keys to it are destroyed at once. Backups can have what’s
             left for up to three days, but nobody can read it.
           </li>
-          <li>Older versions of your words and settings can be in backups for up to three days, still locked.</li>
+          <li>
+            Older versions of your words, snippets and settings can be in backups for up to three days, still locked.
+          </li>
           <li>Error reports and web logs: up to 30 days.</li>
           <li>
             How much was used and what it cost: we keep this after you delete your account, without your email address.
@@ -127,8 +135,8 @@ export function Privacy() {
       </Section>
       <Section title="Deleting your account">
         <p>
-          You can <Link href="/delete-account">delete it here</Link>. Your recordings, words, settings, email address,
-          devices and passkeys go at once, and so does your account at WorkOS.
+          You can <Link href="/delete-account">delete it here</Link>. Your recordings, words, snippets, settings, email
+          address, devices and passkeys go at once, and so does your account at WorkOS.
         </p>
       </Section>
       <Section title="Your rights">
