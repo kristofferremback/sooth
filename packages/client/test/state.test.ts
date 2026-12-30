@@ -84,6 +84,29 @@ test("should keep both changes when two devices change the same settings at once
   expect(words).toContain("Kubernetes")
 })
 
+test("should keep snippets on every device, apart from what goes to the server with a take", async () => {
+  const { settings } = await setUp()
+  const [phone, laptop] = [await settings(), await settings()]
+  const mail = { phrase: "my email address", text: "anna@example.com" }
+  const home = { phrase: "my address", text: "Storgatan 1\nLund" }
+  await phone.saveSnippet(mail)
+  // The order is by time, in whole milliseconds.
+  await Bun.sleep(2)
+  await phone.saveSnippet(home)
+  await laptop.saveSnippet({ phrase: "My Email address", text: "bo@example.com" })
+  await laptop.saveSnippet({ ...mail, phrase: "my email" }, "my email address")
+  const renamed = { phrase: "my email", text: "anna@example.com" }
+  expect(laptop.getSnippets()).toMatchObject([renamed, home])
+  const other = await settings()
+  expect(other.getSnippets()).toMatchObject([renamed, home])
+  expect(JSON.stringify(other.get())).not.toContain("anna@")
+
+  const removing = other.removeSnippet("my email")
+  expect(other.getSnippets()).toMatchObject([home])
+  await removing
+  expect((await settings()).getSnippets()).toMatchObject([home])
+})
+
 test("should put a change back that can't be saved, and refuse more words than there is room for", async () => {
   const { server, settings } = await setUp()
   const live = await settings()

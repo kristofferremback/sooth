@@ -16,6 +16,7 @@
     "./runs": "./src/runs.ts",
     "./said": "./src/said.ts",
     "./screen-terms": "./src/screen-terms.ts",
+    "./snippets": "./src/snippets.ts",
     "./take-pages": "./src/take-pages.ts",
     "./time": "./src/time.ts",
     "./words": "./src/words.ts"
