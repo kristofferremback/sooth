@@ -86,6 +86,7 @@ class TakesTest {
         val lives = CopyOnWriteArrayList<Pair<String, String>>()
         val tidied = CopyOnWriteArrayList<Tidied>()
         val typed = CopyOnWriteArrayList<String>()
+        val replaces = CopyOnWriteArrayList<String?>()
         val notified = CopyOnWriteArrayList<String>()
         val happened = CopyOnWriteArrayList<String>()
         val troubles = CopyOnWriteArrayList<String?>()
@@ -117,8 +118,9 @@ class TakesTest {
             troubles += problem
         }
 
-        override suspend fun deliver(text: RecentText) {
+        override suspend fun deliver(text: RecentText, replaces: String?) {
             typed += text.text
+            this.replaces += replaces
         }
 
         override fun empty() {
@@ -183,7 +185,7 @@ class TakesTest {
 
     @Test
     fun `should show live words, type the text and forget the take when all goes well`() {
-        val context = TakeContext(listOf("getUserById"), "before", "after", "Notes")
+        val context = TakeContext(listOf("getUserById"), "before", "after", "Notes", "selected")
         val take = phone.start(context)
         take.say(speak(1, 2) + PAUSE + speak(3))
         until("live words") { said(1, 2) to said(3) in phone.lives }
@@ -191,8 +193,9 @@ class TakesTest {
         until("text") { phone.typed == listOf(written(1, 2, 3)) }
         expectAllSaved(said(1, 2, 3))
         val saved = backend.recordings().single().context
-        assertEquals(Backend.Context(context.terms, context.before, context.after, context.app), saved)
+        assertEquals(Backend.Context(context.terms, context.before, context.after, context.app, context.selected), saved)
         assertEquals(listOf(written(1, 2, 3)), phone.recent.list().map { it.text })
+        assertEquals(listOf<String?>("selected"), phone.replaces)
     }
 
     @Test

@@ -21,7 +21,7 @@ test("should stream live words, then the result, then a recording only the recov
   const server = new TestServer()
   const user = await server.createUser()
   const takeId = newTakeId()
-  const context = { terms: ["getUserById"], before: "Hi zebra,", after: "", app: "Mail" }
+  const context = { terms: ["getUserById"], before: "Hi zebra,", after: "", selected: "", app: "Mail" }
   const take = await server.openTake(user.token, { takeId, context })
   const audio = joinAudio(speak(1, 2, 3), PAUSE, speak(4, 5))
 

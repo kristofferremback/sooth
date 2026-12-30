@@ -3,7 +3,7 @@
 
     <string name="service_name">Sooth bubble</string>
     <string name="service_summary">Dictate into any app</string>
-    <string name="service_description">Shows a bubble while the keyboard is open. Tap it to dictate, and Sooth types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen and the text around your cursor, and sends them with your voice to the Sooth server so that names are spelled right. It never reads password fields, and reads nothing when you aren’t dictating.</string>
+    <string name="service_description">Shows a bubble while the keyboard is open. Tap it to dictate, and Sooth types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen, the text around your cursor and what you’ve selected. It sends them with your voice to the Sooth server, so that names are spelled right and you can say how to change what you selected. It never reads password fields, and reads nothing when you aren’t dictating.</string>
 
     <string name="stone_start">Dictate</string>
     <string name="finish">Finish</string>

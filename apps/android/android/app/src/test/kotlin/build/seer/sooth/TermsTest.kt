@@ -1,7 +1,7 @@
 package build.seer.sooth
 
 import build.seer.sooth.screen.findTerms
-import build.seer.sooth.screen.needsSpace
+import build.seer.sooth.screen.fitted
 import build.seer.sooth.take.CONTEXT_TERMS_MAX
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -31,7 +31,16 @@ class TermsTest {
     fun `should put a space first only when a word would touch what is before it`() {
         val spaced = listOf("word", "Done.", "yes,", "a)")
         val not = listOf("", "word ", "line\n", "(", "“", "path/")
-        assertEquals(spaced, (spaced + not).filter { needsSpace(it, "Text") })
-        assertEquals(false, needsSpace("word", ", and"))
+        assertEquals(spaced, (spaced + not).filter { fitted("Text", it, selected = "") == " Text" })
+        assertEquals(", and", fitted(", and", "word", selected = ""))
+    }
+
+    @Test
+    fun `should keep the space that was selected along with some words`() {
+        assertEquals("Text ", fitted("Text", "a ", selected = "word "))
+        assertEquals("\nText\n", fitted("Text", "a", selected = "\nword\n"))
+        assertEquals("Text", fitted("Text", "**", selected = "word"))
+        assertEquals(" Text", fitted("Text", "a", selected = " word"))
+        assertEquals("Text", fitted("Text", "a ", selected = "  "))
     }
 }

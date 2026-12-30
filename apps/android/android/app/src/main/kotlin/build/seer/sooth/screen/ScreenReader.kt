@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import build.seer.sooth.take.CONTEXT_APP_MAX
+import build.seer.sooth.take.CONTEXT_SELECTED_MAX
 import build.seer.sooth.take.CONTEXT_TEXT_MAX
 import build.seer.sooth.take.TakeContext
 
@@ -24,11 +25,13 @@ class ScreenReader(private val service: AccessibilityService) {
         }
         val before = field?.before().orEmpty().takeLast(CONTEXT_TEXT_MAX)
         val after = field?.after().orEmpty().take(CONTEXT_TEXT_MAX)
+        val selected = field?.selected().orEmpty().takeIf { it.length <= CONTEXT_SELECTED_MAX }.orEmpty()
         // Android may otherwise answer with what was on the screen the last time someone looked.
         service.clearCache()
         val root = service.rootInActiveWindow
         val shown = if (root == null) emptySequence() else textsOnScreen(root, until)
-        return TakeContext(findTerms(sequenceOf(before, after) + shown), before, after, appName(root))
+        val terms = findTerms(sequenceOf(before, selected, after) + shown)
+        return TakeContext(terms, before, after, appName(root), selected)
     }
 
     /**

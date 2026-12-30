@@ -1,5 +1,5 @@
 import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
-import { cleanupPrompt, INSTRUCTIONS_REMINDER, SCREEN_REMINDER } from "./cleanup-prompts"
+import { changePrompt, cleanupPrompt, INSTRUCTIONS_REMINDER, readChange, SCREEN_REMINDER } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
 import type { Timing } from "./timing"
 import type { Meter } from "./usage"
@@ -38,11 +38,39 @@ export interface CleanupOptions {
   temperature?: number
 }
 
-/** Cleans one piece of transcript with one request. Null when that failed, for whatever reason. */
+/**
+ * Cleans one piece of transcript, or carries it out when it is an order about the selected text. Null when that failed,
+ * for whatever reason.
+ */
 export async function cleanTranscript(
   service: CleanupService,
   input: CleanupInput,
-  { model, level, instructions, temperature = TEMPERATURE }: CleanupOptions,
+  options: CleanupOptions,
+  timeoutMs: number,
+  cancel?: AbortSignal,
+): Promise<string | null> {
+  const { level, instructions } = options
+  const { context, previous } = input
+  const ask = (task: string, system: string, user: string) =>
+    complete(service, { task, system, user, inputLength: input.transcript.length }, options, timeoutMs, cancel)
+  const cleaning = ask(
+    "clean",
+    cleanupPrompt(level, instructions, { ...context, previous }),
+    cleanMessage(input) + (instructions && INSTRUCTIONS_REMINDER),
+  )
+  if (!context.selected.trim()) return cleaning
+  // Two questions at the same time. In one, models explained what they chose, in the text itself.
+  const answer = await ask("change", changePrompt(instructions), changeMessage(input))
+  const change = answer && readChange(answer)
+  if (!change) return null
+  return change.isOrder ? change.text : cleaning
+}
+
+/** One request. */
+async function complete(
+  service: CleanupService,
+  { task, system, user, inputLength }: { task: string; system: string; user: string; inputLength: number },
+  { model, level, temperature = TEMPERATURE }: CleanupOptions,
   timeoutMs: number,
   cancel?: AbortSignal,
 ): Promise<string | null> {
@@ -50,7 +78,7 @@ export async function cleanTranscript(
   const timeout = AbortSignal.timeout(timeoutMs)
   const report = (outcome: string, fields = {}) => {
     const ms = Math.round(performance.now() - startedAt)
-    service.log("cleanup_attempt", { outcome, model, level, ms, inputLength: input.transcript.length, ...fields })
+    service.log("cleanup_attempt", { outcome, task, model, level, ms, inputLength, ...fields })
   }
   if (!service.allowed()) {
     report("not_allowed")
@@ -60,11 +88,8 @@ export async function cleanTranscript(
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout
     signal.throwIfAborted()
     const messages = [
-      {
-        role: "system",
-        content: cleanupPrompt(level, instructions, { ...input.context, previous: input.previous }),
-      },
-      { role: "user", content: userMessage(input) + (instructions && INSTRUCTIONS_REMINDER) },
+      { role: "system", content: system },
+      { role: "user", content: user },
     ]
     const stopped = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
@@ -126,22 +151,36 @@ async function requestCompletion(
   return completion
 }
 
-function userMessage({ transcript, previous, words, context }: CleanupInput): string {
-  const sections: [string, string][] = [
-    ["app", context.app],
-    ["spelling_reference", words.join("\n")],
-    ["screen_terms", context.terms.join("\n")],
-    ["text_before", context.before],
-    ["text_after", context.after],
-    ["previous_dictation", previous],
-    ["transcript", transcript],
-  ]
-  const said = sections.filter(([, text]) => text.trim())
+function cleanMessage({ transcript, previous, words, context }: CleanupInput): string {
+  const sections = said({
+    app: context.app,
+    spelling_reference: words.join("\n"),
+    screen_terms: context.terms.join("\n"),
+    text_before: context.before,
+    text_after: context.after,
+    previous_dictation: previous,
+    transcript,
+  })
   // What was on the screen can't end its own section, or pose as another one.
-  const message = said
-    .map(([tag, text]) => `<${tag}>\n${text.trim().replace(/<(?=[/a-z])/gi, "‹")}\n</${tag}>`)
-    .join("\n\n")
-  return said.length > 1 ? message + SCREEN_REMINDER : message
+  const message = inTags(sections, /<(?=[/a-z])/gi)
+  return sections.length > 1 ? message + SCREEN_REMINDER : message
+}
+
+function changeMessage({ transcript, words, context }: CleanupInput): string {
+  const sections = said({
+    spelling_reference: words.join("\n"),
+    screen_terms: context.terms.join("\n"),
+    selected_text: context.selected,
+    transcript,
+  })
+  // The selected text comes back, so tags that mean nothing here stay as they are.
+  return inTags(sections, /<(?=\s*\/?\s*(?:spelling_reference|screen_terms|selected_text|transcript|changed)\b)/gi)
+}
+
+const said = (sections: Record<string, string>) => Object.entries(sections).filter(([, text]) => text.trim())
+
+function inTags(sections: [string, string][], harmful: RegExp): string {
+  return sections.map(([tag, text]) => `<${tag}>\n${text.trim().replace(harmful, "‹")}\n</${tag}>`).join("\n\n")
 }
 
 interface Window {
@@ -236,17 +275,23 @@ export class TakeCleanup {
   }
 
   private async clean(window: Window, deadline: number, signal: AbortSignal): Promise<string | null> {
-    const before = this.windows[this.windows.indexOf(window) - 1]
+    const index = this.windows.indexOf(window)
+    const before = this.windows[index - 1]
     // As cleaned, so that a list that goes on in this window keeps its format.
     const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
     const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))
     const { words, context } = this.input
-    // The next window comes between a full one and what is after the caret.
+    // The next window comes between a full one and what is after the caret. What to do with the selected text is said
+    // at the beginning, if at all.
     const input = {
       transcript: window.raw,
       previous,
       words,
-      context: isFull(window) ? { ...context, after: "" } : context,
+      context: {
+        ...context,
+        after: isFull(window) ? "" : context.after,
+        selected: index ? "" : context.selected,
+      },
     }
     return cleanTranscript(this.service, input, this.options!, timeoutMs, signal)
   }

@@ -206,10 +206,10 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     override fun trouble(id: String, problem: String?) = change(id) { trouble = problem }
 
-    override suspend fun deliver(text: RecentText) {
+    override suspend fun deliver(text: RecentText, replaces: String?) {
         val typed = try {
             // While the phone is locked, the field with the focus may be the one for its PIN.
-            !away && withContext(Dispatchers.IO) { insert(service.inputMethod, text.text) }
+            !away && withContext(Dispatchers.IO) { insert(service.inputMethod, text.text, replaces) }
         } catch (error: RuntimeException) {
             logFailure("Typing", error)
             false

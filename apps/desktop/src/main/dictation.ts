@@ -1,6 +1,6 @@
 import { TakeClient, TakeError, type Api } from "@sooth/client"
 import { findTerms } from "@sooth/client/screen-terms"
-import type { Settings, TakeContext } from "@sooth/protocol"
+import { CONTEXT_SELECTED_MAX, type CleanupOutcome, type Settings, type TakeContext } from "@sooth/protocol"
 import type { StoneView, Words } from "../shared"
 import type { Screen } from "./helper"
 import { joinTo } from "./joining"
@@ -245,9 +245,10 @@ export class Dictation implements Talks {
     }
     if (!known) return
     const [screen, settings] = known
+    const context = contextOf(screen)
     const client = new TakeClient(
       account.api,
-      { context: contextOf(screen), settings: settings ?? {} },
+      { context, settings: settings ?? {} },
       {
         live: (settled, partial) => this.change(take, { words: { ...take.words, settled, partial }, trouble: null }),
         tidied: (tidied) => this.change(take, { words: { ...take.words, tidied } }),
@@ -257,7 +258,7 @@ export class Dictation implements Talks {
     )
     take.connect(client)
     try {
-      const { text } = await client.result
+      const { text, cleanup } = await client.result
       this.waiting.delete(take)
       if (text && !take.late) {
         await take.before
@@ -266,7 +267,7 @@ export class Dictation implements Talks {
       }
       if (!text) this.tell({ text: NOTHING_SAID })
       else if (take.late || this.locked) this.around.notify(text)
-      else await this.type(text)
+      else await this.type(text, replaceable(cleanup, context))
       take.letNextGo()
       this.refresh()
       await client.done
@@ -275,10 +276,10 @@ export class Dictation implements Talks {
     }
   }
 
-  private async type(text: string): Promise<void> {
-    const { before, secure } = await this.around.read(false, CONTEXT_WITHIN_MS)
+  private async type(text: string, mayReplace: (selected: string) => boolean): Promise<void> {
+    const field = await this.around.read(false, CONTEXT_WITHIN_MS)
     // Whoever dictates doesn't dictate a password: the cursor moved there since.
-    if (!secure && (await this.around.paste(joinTo(before, text)))) {
+    if (!field.secure && mayReplace(field.selected) && (await this.around.paste(joinTo(field, text)))) {
       this.clearDone()
       this.doneTimer = setTimeout(() => {
         this.clearDone()
@@ -374,6 +375,21 @@ function problemOf({ silenced, trouble }: Take): string | null {
   return trouble && "Sooth is having trouble. Still recording."
 }
 
-function contextOf({ app, before, after, texts }: Screen): TakeContext {
-  return { app, before, after, terms: findTerms([before, after, ...texts]) }
+function contextOf({ app, before, after, selected, texts }: Screen): TakeContext {
+  return {
+    app,
+    before,
+    after,
+    selected: selected.length > CONTEXT_SELECTED_MAX ? "" : selected,
+    terms: findTerms([before, selected, after, ...texts]),
+  }
+}
+
+/**
+ * Only a model that saw the selected text can have told an order about it from a text that replaces it: "make this
+ * shorter" may not take its place.
+ */
+function replaceable(cleanup: CleanupOutcome, context: TakeContext): (selected: string) => boolean {
+  return (selected) =>
+    !selected.trim() || cleanup === "off" || (cleanup === "cleaned" && selected === context.selected)
 }

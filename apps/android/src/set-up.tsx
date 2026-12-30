@@ -124,8 +124,9 @@ function Accessibility() {
       <Title>Let Sooth type for you</Title>
       <Words>This is what lets the bubble float over your apps and type where your cursor is.</Words>
       <Words style={styles.next}>
-        While you record, Sooth also reads names on the screen and the text around your cursor. It sends them to the
-        server so that names are spelled right. It never reads password fields.
+        While you record, Sooth also reads names on the screen, the text around your cursor and what you’ve selected. It
+        sends them to the server so that names are spelled right and you can say how to change what you selected. It
+        never reads password fields.
       </Words>
       <Words style={styles.next}>
         In the settings, look for “Sooth bubble” under Installed apps or Downloaded apps.

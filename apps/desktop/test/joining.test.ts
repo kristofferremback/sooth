@@ -12,5 +12,15 @@ test.each([
   ["So", "(perhaps)", " (perhaps)"],
   ["Så", "här", " här"],
 ])("should put a space between %j and %j only where one belongs", (before, text, expected) => {
-  expect(joinTo(before, text)).toBe(expected)
+  expect(joinTo({ before, selected: "" }, text)).toBe(expected)
+})
+
+test.each([
+  ["a ", "word ", "text "],
+  ["a", "\nsome words\n", "\ntext\n"],
+  ["**", "word", "text"],
+  ["a", " word", " text"],
+  ["a ", "  ", "text"],
+])("should keep the space that was selected along with some words: %j, %j", (before, selected, expected) => {
+  expect(joinTo({ before, selected }, "text")).toBe(expected)
 })

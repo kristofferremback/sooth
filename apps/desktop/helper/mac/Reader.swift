@@ -7,6 +7,8 @@ private let NO_FIELDS: Set<String> = [
 ]
 /** Around the cursor. */
 private let TEXT_MAX = 2_000
+/** Enough to see that it is more than Sooth sends along. */
+private let SELECTED_MAX = 4_001
 /** In all, from the rest of the window. */
 private let TEXTS_MAX = 20_000
 
@@ -41,9 +43,7 @@ struct Reader {
       // It may be for a password when it doesn't say.
       guard [.success, .noValue, .attributeUnsupported].contains(error) else { return screen }
       if subrole as? String == kAXSecureTextFieldSubrole { return screen.merging(["secure": true]) { $1 } }
-      let (before, after) = aroundCursor(field)
-      screen["before"] = before
-      screen["after"] = after
+      screen.merge(atCursor(field)) { $1 }
     }
     if withTexts, let window = get(element, kAXFocusedWindowAttribute) as! AXUIElement? { screen["texts"] = texts(window) }
     return screen
@@ -56,24 +56,29 @@ struct Reader {
     return !NO_FIELDS.contains(role)
   }
 
-  private func aroundCursor(_ field: AXUIElement) -> (String, String) {
-    guard let value = get(field, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return ("", "") }
+  private func atCursor(_ field: AXUIElement) -> [String: String] {
+    guard let value = get(field, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return [:] }
     var selected = CFRange()
     AXValueGetValue(value as! AXValue, .cfRange, &selected)
     // Some say that nothing is selected with a place that doesn't exist.
-    guard selected.location >= 0, selected.length >= 0, selected.location < NSNotFound / 2 else { return ("", "") }
+    guard selected.location >= 0, selected.length >= 0, selected.location < NSNotFound / 2 else { return [:] }
     let end = selected.location + selected.length
     let start = max(0, selected.location - TEXT_MAX)
     let length = get(field, kAXNumberOfCharactersAttribute) as? Int ?? end + TEXT_MAX
     let before = text(field, CFRange(location: start, length: selected.location - start))
     let after = text(field, CFRange(location: end, length: max(0, min(TEXT_MAX, length - end))))
-    if let before, let after { return (before, after) }
+    let chosenLength = min(SELECTED_MAX, selected.length)
+    let chosen = text(field, CFRange(location: selected.location, length: chosenLength))
+    if let before, let after, let chosen {
+      return ["before": before, "after": after, "selected": chosen]
+    }
     // Some only give all of it.
-    guard let all = get(field, kAXValueAttribute) as? NSString, end <= all.length else { return ("", "") }
-    return (
-      all.substring(with: NSRange(location: start, length: selected.location - start)),
-      all.substring(with: NSRange(location: end, length: min(TEXT_MAX, all.length - end)))
-    )
+    guard let all = get(field, kAXValueAttribute) as? NSString, end <= all.length else { return [:] }
+    return [
+      "before": all.substring(with: NSRange(location: start, length: selected.location - start)),
+      "after": all.substring(with: NSRange(location: end, length: min(TEXT_MAX, all.length - end))),
+      "selected": all.substring(with: NSRange(location: selected.location, length: chosenLength)),
+    ]
   }
 
   private func text(_ field: AXUIElement, _ range: CFRange) -> String? {

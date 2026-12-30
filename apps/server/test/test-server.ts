@@ -139,11 +139,12 @@ export interface CleanupRequest {
   transcript: string
 }
 
-/** Answers with the transcript in capitals unless `answer` says otherwise. */
+/** Answers with the transcript in capitals unless `answer` says otherwise, and with `change` about selected text. */
 export class FakeOpenRouter {
   readonly requests: CleanupRequest[] = []
   answer: (request: CleanupRequest) => Response | Promise<Response> = ({ transcript }) =>
     completion(transcript.toUpperCase())
+  change = "<new_text/>"
   private readonly server = Bun.serve({
     port: 0,
     fetch: async (req) => {
@@ -152,7 +153,7 @@ export class FakeOpenRouter {
       const transcript = user.match(/<transcript>\n([\s\S]*)\n<\/transcript>/)![1]!
       const request = { ...rest, system: messages[0]!.content, user, transcript }
       this.requests.push(request)
-      return this.answer(request)
+      return user.includes("<selected_text>") ? completion(this.change) : this.answer(request)
     },
   })
   readonly url = `http://localhost:${this.server.port}/chat/completions`

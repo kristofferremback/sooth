@@ -45,6 +45,11 @@ export class Backend {
     return held.resolve
   }
 
+  /** Nothing gets cleaned up, until {@link holdTexts}. */
+  breakTexts(): void {
+    this.server.openRouter.answer = () => new Response("no", { status: 502 })
+  }
+
   /** The transcription service goes away in the middle of whatever it is doing. The server itself is still there. */
   breakProvider(): void {
     this.server.provider.refuse = true
