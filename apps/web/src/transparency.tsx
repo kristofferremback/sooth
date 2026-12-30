@@ -32,8 +32,9 @@ export function Transparency() {
             Speech to text: the company whose model you chose gets the sound, your words and the names on the screen.
           </li>
           <li>
-            Tidy-up: OpenRouter passes the text, your words and instructions, and what your device sent along to the model
-            you chose. It’s told to only use companies that don’t collect what they get.
+            Tidy-up: the text, your words and instructions, and what your device sent along go through OpenRouter to a
+            company that runs the model you chose. For GPT that’s OpenAI and for Claude it’s Anthropic, or for either of
+            them Google, Amazon or Microsoft. OpenRouter is told to only use companies that don’t collect what they get.
           </li>
         </ul>
         <p>Those don’t get your name or email address from Sooth. What they do with the rest is up to their terms.</p>
