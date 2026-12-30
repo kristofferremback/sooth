@@ -1,11 +1,10 @@
-import { describeAllowance } from "@sooth/client/allowance"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { useSession } from "@sooth/web/account"
 import { Icon } from "@sooth/web/icon"
-import { ButtonRow, Group, LinkRow } from "@sooth/web/row"
-import { Choice, Choices, Devices, TidiesUp } from "@sooth/web/settings"
-import { Screen, useBusy } from "@sooth/web/ui"
+import { ButtonRow, Group } from "@sooth/web/row"
+import { Choice, Choices, Devices, SettingsList, UsageRow } from "@sooth/web/settings"
+import { useBusy } from "@sooth/web/ui"
 import type { ReactNode } from "react"
 import { sooth, useDesktop } from "./desktop"
 import { SetUp, ShortcutSetting } from "./set-up"
@@ -21,51 +20,56 @@ const source = sourceVersion(process.env.COMMIT!)
 function ThisComputer() {
   const { prefs, openAtLogin } = useDesktop()
   return (
-    <>
-      <SetUp />
-      <Group title="This computer">
-        <ShortcutSetting />
-        <Choice
-          icon="stone"
-          name="The stone"
-          options={SHOWN}
-          value={prefs.alwaysShown ? "always" : "talking"}
-          onChange={(value) => sooth.setPrefs({ alwaysShown: value === "always" })}
+    <Group title="This computer">
+      <ShortcutSetting />
+      <Choice
+        icon="stone"
+        name="The stone"
+        options={SHOWN}
+        value={prefs.alwaysShown ? "always" : "talking"}
+        onChange={(value) => sooth.setPrefs({ alwaysShown: value === "always" })}
+      />
+      <label className="row">
+        <Icon name="power" />
+        <input
+          className="unseen"
+          type="checkbox"
+          checked={openAtLogin}
+          onChange={(event) => sooth.setOpenAtLogin(event.target.checked)}
         />
-        <label className="row">
-          <Icon name="power" />
-          <input
-            className="unseen"
-            type="checkbox"
-            checked={openAtLogin}
-            onChange={(event) => sooth.setOpenAtLogin(event.target.checked)}
-          />
-          <span className="name">Open Sooth when you log in</span>
-          <span className="value" aria-hidden="true">
-            {openAtLogin ? "On" : "Off"}
-          </span>
-        </label>
-      </Group>
-    </>
+        <span className="name">Open Sooth when you log in</span>
+        <span className="value" aria-hidden="true">
+          {openAtLogin ? "On" : "Off"}
+        </span>
+      </label>
+    </Group>
   )
 }
 
 function SignOut({ email }: { email?: string }) {
   const [busy, run] = useBusy()
   return (
-    <ButtonRow icon="leave" name="Sign out" about={email} disabled={busy} onClick={() => run(() => sooth.signOut())} />
+    <Group title="Signing out">
+      <ButtonRow
+        icon="leave"
+        name="Sign out"
+        about={email}
+        disabled={busy}
+        onClick={() => run(() => sooth.signOut())}
+      />
+    </Group>
   )
 }
 
 /** For when the server can't be reached, with why. */
 export function SettingsOffline({ children }: { children: ReactNode }) {
   return (
-    <Screen title="Settings" hideTitle beside stone={children}>
+    <SettingsList>
+      <SetUp />
+      <section className="group inset">{children}</section>
       <ThisComputer />
-      <Group title="Account">
-        <SignOut />
-      </Group>
-    </Screen>
+      <SignOut />
+    </SettingsList>
   )
 }
 
@@ -73,16 +77,18 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
   const { me } = useSession()
   const { version } = useDesktop()
   return (
-    <Screen title="Settings" hideTitle beside stone={<TidiesUp live={live} />}>
-      <Choices live={live} />
+    <SettingsList>
+      <SetUp />
+      <Group title="How Sooth writes">
+        <Choices live={live} />
+        <UsageRow free={me.free} />
+      </Group>
       <ThisComputer />
+      <Group title="Recovery key and passkeys">
+        <ButtonRow icon="key" name="Recovery key and passkeys" onClick={() => sooth.openWeb("/settings")} />
+      </Group>
       <Group title="Devices">
         <Devices />
-      </Group>
-      <Group title="Account">
-        <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
-        <SignOut email={me.email} />
-        <ButtonRow icon="browser" name="More settings on the web" onClick={() => sooth.openWeb("/settings")} />
       </Group>
       <Group title="Privacy">
         <ButtonRow icon="eye" name="Who can see what" onClick={() => sooth.openWeb("/transparency")} />
@@ -94,6 +100,10 @@ export function SettingsScreen({ live }: { live: LiveSettings }) {
           onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}
         />
       </Group>
-    </Screen>
+      <SignOut email={me.email} />
+      <Group title="Deleting your account">
+        <ButtonRow icon="trash" name="Delete account" onClick={() => sooth.openWeb("/delete-account")} />
+      </Group>
+    </SettingsList>
   )
 }

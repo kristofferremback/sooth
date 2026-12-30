@@ -11,9 +11,10 @@ import {
   CLEANUP_MODELS,
   INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
+  type Me,
   type SettingsPatch,
 } from "@sooth/protocol"
-import { useState, useSyncExternalStore, type SubmitEvent } from "react"
+import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
 import { Icon } from "./icon"
 import { useAddPasskey } from "./recovery-key"
@@ -29,44 +30,29 @@ import {
   focusHeading,
   Loading,
   Screen,
-  StoneFoot,
-  Switch,
   useBusy,
   useLoad,
   useNotice,
 } from "./ui"
 
-/** What is changed often comes first, next to the stone. `live` is null in a browser without the recovery key. */
+/** What is changed often comes first, and what takes something away last. `live` is null without the recovery key. */
 export function SettingsScreen({ live }: { live: LiveAccount | null }) {
   const { me, signOut } = useAccount()
   const say = useNotice()
   const [busy, run] = useBusy()
   return (
-    <Screen
-      title="Settings"
-      hideTitle
-      beside
-      stone={
-        live ? (
-          <TidiesUp live={live.settings} />
-        ) : (
-          <>
-            <p className="texts">
-              How Sooth listens and writes is locked, and this browser doesn’t have your key yet.
-            </p>
-            <Link className="primary" href="/">
-              Unlock this browser
-            </Link>
-            <StoneFoot />
-          </>
-        )
-      }
-    >
-      {live && <Choices live={live.settings} />}
-      <Group title="Devices">
-        <Devices />
-        <LinkRow icon="download" name="Get the app" href="/download" />
-        {me.owner && <Invites />}
+    <SettingsList>
+      {!live && (
+        <section className="group inset">
+          <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
+          <Link className="primary" href="/">
+            Unlock this browser
+          </Link>
+        </section>
+      )}
+      <Group title="How Sooth writes">
+        {live && <Choices live={live.settings} />}
+        <UsageRow free={me.free} />
       </Group>
       <Group title="Recovery key and passkeys">
         {live && (
@@ -79,8 +65,16 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         )}
         <Passkeys />
       </Group>
-      <Group title="Account">
-        <LinkRow icon="usage" name="Usage" about={me.free && describeAllowance(me.free)} href="/usage" />
+      <Group title="Devices">
+        <Devices />
+        <LinkRow icon="download" name="Get the app" href="/download" />
+        {me.owner && <Invites />}
+      </Group>
+      <Group title="Privacy">
+        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
+        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+      </Group>
+      <Group title="Signing out">
         <ButtonRow
           icon="leave"
           name="Sign out"
@@ -90,14 +84,24 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
             run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
           }
         />
+      </Group>
+      <Group title="Deleting your account">
         <LinkRow icon="trash" name="Delete account" href="/delete-account" />
       </Group>
-      <Group title="Privacy">
-        <LinkRow icon="eye" name="Who can see what" href="/transparency" />
-        <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
-      </Group>
+    </SettingsList>
+  )
+}
+
+export function SettingsList({ children }: { children: ReactNode }) {
+  return (
+    <Screen title="Settings" hideTitle fromTop stone={null}>
+      {children}
     </Screen>
   )
+}
+
+export function UsageRow({ free }: { free: Me["free"] }) {
+  return <LinkRow icon="usage" name="Usage" about={free && describeAllowance(free)} href="/usage" />
 }
 
 function useChange(live: LiveSettings) {
@@ -108,35 +112,11 @@ function useChange(live: LiveSettings) {
       .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
 }
 
-/** Shows what each level does, instead of explaining it. */
-export function TidiesUp({ live }: { live: LiveSettings }) {
-  const { cleanupLevel } = useSyncExternalStore(live.subscribe, live.get)
-  const change = useChange(live)
-  return (
-    <>
-      <div className="texts">
-        <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[cleanupLevel]} />
-        <p className="text written" aria-live="polite">
-          {EXAMPLE.text[cleanupLevel]}
-        </p>
-      </div>
-      <div className="levels">
-        <Switch
-          label="Tidies up"
-          options={CLEANUP_LEVELS.toReversed()}
-          value={cleanupLevel}
-          onChange={(cleanupLevel) => void change({ cleanupLevel })}
-        />
-      </div>
-    </>
-  )
-}
-
 export function Choices({ live }: { live: LiveSettings }) {
   const settings = useSyncExternalStore(live.subscribe, live.get)
   const change = useChange(live)
   return (
-    <Group title="How Sooth writes">
+    <>
       <Choice
         icon="ear"
         name="Listens"
@@ -151,8 +131,23 @@ export function Choices({ live }: { live: LiveSettings }) {
         value={settings.cleanupModel}
         onChange={(cleanupModel) => change({ cleanupModel })}
       />
+      <Choice
+        icon="tidy"
+        name="Tidies up"
+        options={CLEANUP_LEVELS.toReversed()}
+        value={settings.cleanupLevel}
+        onChange={(cleanupLevel) => change({ cleanupLevel })}
+      >
+        <figure className="example">
+          <figcaption className="about">For example</figcaption>
+          <SaidText raw={EXAMPLE.raw} text={EXAMPLE.text[settings.cleanupLevel]} />
+          <p className="text written" aria-live="polite">
+            {EXAMPLE.text[settings.cleanupLevel]}
+          </p>
+        </figure>
+      </Choice>
       {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
-    </Group>
+    </>
   )
 }
 
@@ -162,8 +157,10 @@ export function Choice<T extends string>(props: {
   options: readonly { id: T; name: string; description?: string }[]
   value: T
   onChange: (value: T) => void
+  /** What the choice does. */
+  children?: ReactNode
 }) {
-  const { icon, name: title, options, value, onChange } = props
+  const { icon, name: title, options, value, onChange, children } = props
   return (
     <OpenableRow icon={icon} name={title} value={options.find(({ id }) => id === value)?.name}>
       <div role="radiogroup" aria-label={title}>
@@ -178,6 +175,7 @@ export function Choice<T extends string>(props: {
           </label>
         ))}
       </div>
+      {children}
     </OpenableRow>
   )
 }

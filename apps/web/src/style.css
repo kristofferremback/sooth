@@ -231,10 +231,6 @@ main {
   justify-content: space-between;
 }
 
-.levels {
-  margin: 14px -6px 8px;
-}
-
 .unseen {
   position: absolute;
   width: 1px;
@@ -921,10 +917,10 @@ mark {
 
 /* The ground shows between them. */
 .group + .group {
-  border-bottom: var(--gap) solid var(--ground);
+  border-top: var(--gap) solid var(--ground);
 }
 
-.group:not(:has(.row, .failure, .loading)) {
+.group:not(:has(.row, .primary, .failure, .loading)) {
   display: none;
 }
 
@@ -939,11 +935,13 @@ mark {
   text-decoration: none;
 }
 
-button.row:hover,
-a.row:hover,
-label.row:hover,
-summary.row:hover {
-  background: var(--raised);
+@media (hover: hover) {
+  button.row:hover,
+  a.row:hover,
+  label.row:hover,
+  summary.row:hover {
+    background: var(--raised);
+  }
 }
 
 .group :focus-visible {
@@ -1044,6 +1042,13 @@ label.row:has(:focus-visible) {
 
 .option :checked ~ .icon {
   visibility: visible;
+}
+
+.example {
+  display: grid;
+  gap: 4px;
+  max-width: 34em;
+  margin-top: 10px;
 }
 
 .instructions {
@@ -1355,11 +1360,6 @@ form > .tools {
     padding-top: 0;
   }
 
-  .beside .group + .group {
-    border: 0;
-    border-top: var(--gap) solid var(--ground);
-  }
-
   .beside > .held,
   .held:only-child {
     --text-held: clamp(26px, 3vw, 38px);
@@ -1405,11 +1405,6 @@ form > .tools {
 
   .choice {
     max-width: 440px;
-  }
-
-  .beside .levels {
-    width: min(100%, 400px);
-    margin: auto 0 20px;
   }
 
   .held .when {
