@@ -2,6 +2,7 @@ import type { OpenedRecording, RecordingPayload, Settings, TakeResult } from "@s
 import { CLEANUP_MODELS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import type { Api } from "./api"
 import type { LiveSettings } from "./live-settings"
+import { hasPasteMark, phrasesOf } from "./snippets"
 import type { TakePages } from "./take-pages"
 
 /** A take that is being transcribed again, or was and waits for someone to choose between the two texts. */
@@ -11,7 +12,11 @@ export type Run = { state: "running" } | { state: "done"; result: TakeResult; se
 export const SHORT_STATE: Record<Run["state"], string> = { running: "Transcribing", done: "New text" }
 
 /** Has the server write a recording out once more, without saving anything there. */
-export type WriteAgain = (take: OpenedRecording, settings: Settings, signal: AbortSignal) => Promise<TakeResult>
+export type WriteAgain = (
+  take: OpenedRecording,
+  using: { settings: Settings; phrases: string[] },
+  signal: AbortSignal,
+) => Promise<TakeResult>
 
 /** Why the server didn't, for the codes that someone can do something about. */
 export const WHY_NOT_AGAIN: Partial<Record<string, string>> = {
@@ -64,7 +69,8 @@ export class Runs {
     const settings = this.settings.get()
     this.set(take.id, { state: "running" })
     try {
-      const result = await write(take, settings, running.signal)
+      const phrases = phrasesOf(this.settings.getSnippets(), hasPasteMark(take.text))
+      const result = await write(take, { settings, phrases }, running.signal)
       if (running.signal.aborted) return "stopped"
       const outcome = !result.raw ? "nothing" : result.text === take.text ? "same" : "new"
       this.set(take.id, outcome === "new" ? { state: "done", result, settings } : null)

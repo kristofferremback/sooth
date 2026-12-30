@@ -1,5 +1,6 @@
 import type { Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
 import { changeWords, DEFAULT_SETTINGS, WORDS_MAX } from "@sooth/protocol/models"
+import { isSamePhrase, SNIPPETS_MAX, type Snippet } from "@sooth/protocol/snippets"
 import { ApiRequestError, type Api } from "./api"
 
 /** Seals and opens what the devices of an account write for each other. `PieceBox` in @sooth/crypto is one. */
@@ -16,6 +17,7 @@ type Content =
   /** Only what someone chose, so that new defaults reach everyone else. */
   | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "cleanupInstructions">>)
   | { kind: "instructions"; text: string }
+  | ({ kind: "snippet"; addedAt: number } & Snippet)
 
 interface Known {
   version: number
@@ -29,8 +31,14 @@ interface Edit {
   next(now: Content | null): Content | null
 }
 
+/** The snippets are apart from the settings, because those go to the server with every take. */
+interface State {
+  settings: Settings
+  snippets: Snippet[]
+}
+
 interface PendingChange {
-  apply(settings: Settings): Settings
+  apply(state: State): State
   send(): Promise<void>
 }
 
@@ -43,7 +51,7 @@ export class LiveSettings {
   /** Everything up to this one is known. */
   private number = 0
   private pending: PendingChange[] = []
-  private shown = DEFAULT_SETTINGS
+  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [] }
   private queue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<() => void>()
 
@@ -63,7 +71,8 @@ export class LiveSettings {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
   }
-  get = () => this.shown
+  get = () => this.shown.settings
+  getSnippets = () => this.shown.snippets
 
   change = ({ cleanupInstructions: text, ...choices }: SettingsPatch): Promise<void> => {
     const edits: Edit[] = []
@@ -72,7 +81,10 @@ export class LiveSettings {
       edits.push({ name: "choices", next: (now) => ({ ...now, ...choices, kind: "choices" }) as Content })
     }
     return this.save({
-      apply: (settings) => ({ ...settings, ...choices, ...(text !== undefined && { cleanupInstructions: text }) }),
+      apply: ({ settings, ...others }) => ({
+        ...others,
+        settings: { ...settings, ...choices, ...(text !== undefined && { cleanupInstructions: text }) },
+      }),
       send: () => this.writeAll(edits),
     })
   }
@@ -93,9 +105,12 @@ export class LiveSettings {
       }),
     )
     return this.save({
-      apply: (settings) => ({ ...settings, words: changeWords(settings.words, change) }),
+      apply: ({ settings, ...others }) => ({
+        ...others,
+        settings: { ...settings, words: changeWords(settings.words, change) },
+      }),
       send: async () => {
-        if (changeWords(this.saved().words, change).length > WORDS_MAX) {
+        if (changeWords(this.saved().settings.words, change).length > WORDS_MAX) {
           throw new ApiRequestError(400, "too_many_words", `There is room for ${WORDS_MAX} words. Remove some first.`)
         }
         await this.writeAll(remove)
@@ -103,6 +118,42 @@ export class LiveSettings {
       },
     })
   }
+
+  /** `old` is the phrase that it had, when it takes the place of another one. */
+  saveSnippet = (snippet: Snippet, old = snippet.phrase): Promise<void> => {
+    const { phrase, text } = snippet
+    const isOld = (other: Snippet) => isSamePhrase(other.phrase, old)
+    const addedAt = Date.now()
+    return this.save({
+      apply: ({ snippets, ...others }) => ({
+        ...others,
+        snippets: snippets.some(isOld)
+          ? snippets.map((other) => (isOld(other) ? snippet : other))
+          : [...snippets, snippet],
+      }),
+      send: async () => {
+        const now = this.saved().snippets
+        const replaced = now.find(isOld)
+        if (!replaced && now.length >= SNIPPETS_MAX) {
+          throw new ApiRequestError(400, "too_many_snippets", `There is room for ${SNIPPETS_MAX}. Remove one first.`)
+        }
+        await this.write({
+          name: snippetName(phrase),
+          next: (known) => {
+            const age = replaced ?? (known?.kind === "snippet" ? known : { addedAt })
+            return { kind: "snippet", phrase, text, addedAt: age.addedAt }
+          },
+        })
+        if (!isSamePhrase(phrase, old)) await this.write({ name: snippetName(old), next: () => null })
+      },
+    })
+  }
+
+  removeSnippet = (phrase: string): Promise<void> =>
+    this.save({
+      apply: (state) => ({ ...state, snippets: state.snippets.filter((other) => !isSamePhrase(other.phrase, phrase)) }),
+      send: () => this.write({ name: snippetName(phrase), next: () => null }),
+    })
 
   /** What another device changed, or this one. */
   async receive({ id, version, content }: Piece): Promise<void> {
@@ -165,24 +216,30 @@ export class LiveSettings {
     return saving
   }
 
-  private saved(): Settings {
+  private saved() {
     const settings = { ...DEFAULT_SETTINGS }
     const words: (Content & { kind: "word" })[] = []
+    const snippets: (Content & { kind: "snippet" })[] = []
     for (const { content } of this.known.values()) {
+      // A newer app may have added kinds that this one doesn't know.
       if (content?.kind === "word") words.push(content)
+      else if (content?.kind === "snippet") snippets.push(content)
       else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
-      else if (content) {
+      else if (content?.kind === "choices") {
         const { kind, ...choices } = content
         Object.assign(settings, choices)
       }
     }
-    words.sort((a, b) => a.addedAt - b.addedAt)
-    // Two devices that each had room for one more word may have added both.
-    return { ...settings, words: words.slice(0, WORDS_MAX).map(({ word }) => word) }
+    // Two devices that each had room for one more may have added both.
+    settings.words = words.sort(byAge).slice(0, WORDS_MAX).map(({ word }) => word)
+    return { settings, snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX) }
   }
 
   private show(): void {
-    this.shown = this.pending.reduce((settings, { apply }) => apply(settings), this.saved())
+    this.shown = this.pending.reduce((state, { apply }) => apply(state), this.saved() as State)
     for (const listener of this.listeners) listener()
   }
 }
+
+const byAge = (a: { addedAt: number }, b: { addedAt: number }) => a.addedAt - b.addedAt
+const snippetName = (phrase: string) => `snippet|${phrase.toLowerCase()}`
