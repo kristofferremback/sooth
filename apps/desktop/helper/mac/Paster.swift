@@ -26,9 +26,15 @@ final class Paster: NSObject, NSPasteboardItemDataProvider {
   private var count = 0
   private var timer: Timer?
 
+  /** For the clipboard to be as it was: the app that got the last text may still want it. */
+  func wait(_ then: @escaping () -> Void) {
+    if text == nil { return then() }
+    after(0.05) { self.wait(then) }
+  }
+
   func paste(_ text: String, _ done: @escaping (Bool) -> Void) {
-    // Two texts can be ready at once, and the app that got the last one may still want it.
-    if self.text != nil { return after(0.05) { self.paste(text, done) } }
+    // Two texts can be ready at once.
+    if self.text != nil { return wait { self.paste(text, done) } }
     self.text = text
     self.done = done
     whenModifiersAreUp(until: Date(timeIntervalSinceNow: MODIFIERS_UP_WITHIN)) { [self] in

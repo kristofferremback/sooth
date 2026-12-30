@@ -74,6 +74,41 @@ test("should write what someone says where their cursor is while they hold the s
   await shoot("takes")
 })
 
+test("should write a snippet and what was copied where someone says so, if they let Sooth paste that", async () => {
+  const computer = await Computer.ready()
+  const { server } = computer
+  const window = await computer.window()
+  await window.press("Words")
+  await window.press("Add a snippet: a phrase that Sooth writes as another text")
+  await window.fill("When you say", "my address")
+  await window.fill("Sooth writes", "ada@example.com")
+  await window.press("Save")
+  await window.see("ada@example.com")
+  server.provider.writes = () => "zebra1 my address paste here"
+  server.openRouter.answer = () => completion("I am ⟦my address⟧. ⟦paste here⟧ What is this?")
+  await desk.copy("what was copied")
+  const dictate = async (text: string) => {
+    await desk.write("text")
+    await desk.holdShortcut()
+    await computer.hears()
+    await desk.letGoOfShortcut()
+    await until(async () => (await desk.read()) === text, text)
+  }
+  await dictate("I am ada@example.com. paste here What is this?")
+
+  await window.press("Settings")
+  await window.press("Paste what you’ve copied")
+  await until(async () => (await computer.state()).prefs.pasteCopied, "the switch")
+  await shoot("switches")
+  // At once, while the other app may still get the text before from the clipboard.
+  await dictate("I am ada@example.com.\nwhat was copied\nWhat is this?")
+  await dictate("I am ada@example.com.\nwhat was copied\nWhat is this?")
+  const requests = JSON.stringify(server.openRouter.requests)
+  expect(requests).toContain("my address")
+  expect(requests).not.toContain("ada@example.com")
+  expect(requests).not.toContain("what was copied")
+})
+
 test("should leave the text on the clipboard for an app that is slow to take it", async () => {
   const computer = await Computer.ready()
   await desk.copy("what was copied")
@@ -119,6 +154,20 @@ test.if(isMac)("should replace or change the selected text, but not with an orde
   await desk.letGoOfShortcut()
   await computer.stone.see("so it’s copied")
   expect(await desk.read()).toBe("Hello brave world")
+
+  // Without the screen no order can be about it, and nothing of it goes to the server.
+  const window = await computer.window()
+  await window.press("Settings")
+  await window.press("Read the screen")
+  await until(async () => !(await computer.state()).prefs.readScreen, "the switch")
+  const before = computer.server.openRouter.requests.length
+  await selectWord()
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Hello Zebra1. world", "the text")
+  const requests = computer.server.openRouter.requests.slice(before)
+  expect(requests.map(({ user }) => user).join()).not.toContain("brave")
 })
 
 test("should go on without the keys after two taps, and throw away what one tap started", async () => {

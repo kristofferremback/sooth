@@ -1,4 +1,5 @@
 const OPENING = "([{<\"'“‘«„/@#$€£_-–—"
+const CLOSING = ".,:;!?…)]}>%’”»"
 
 /**
  * With a space in front when it would otherwise stick to the word before the cursor. In place of selected words, it gets
@@ -13,5 +14,5 @@ function spaceBetween(before: string, text: string): string {
   const last = [...before].at(-1)
   const first = [...text][0]
   if (!last || !first || /\s/.test(last) || OPENING.includes(last)) return ""
-  return /[\p{L}\p{N}]/u.test(first) || OPENING.includes(first) ? " " : ""
+  return /\s/.test(first) || CLOSING.includes(first) ? "" : " "
 }

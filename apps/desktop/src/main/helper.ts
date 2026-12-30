@@ -85,6 +85,11 @@ export class Helper {
     return answer?.pasted === true
   }
 
+  /** Resolves when the clipboard is as it was before the last `paste`. */
+  async clipboardIsBack(): Promise<void> {
+    await this.request({ do: "wait" }, PASTE_WITHIN_MS)
+  }
+
   stop(): void {
     this.stopped = true
     this.child?.kill()

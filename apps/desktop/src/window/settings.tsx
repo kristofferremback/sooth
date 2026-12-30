@@ -1,8 +1,7 @@
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { useSession } from "@sooth/web/account"
-import { Icon } from "@sooth/web/icon"
-import { ButtonRow, Group } from "@sooth/web/row"
+import { ButtonRow, Group, ToggleRow } from "@sooth/web/row"
 import { Choice, Choices, Devices, SettingsList, UsageRow } from "@sooth/web/settings"
 import { useBusy } from "@sooth/web/ui"
 import type { ReactNode } from "react"
@@ -29,19 +28,21 @@ function ThisComputer() {
         value={prefs.alwaysShown ? "always" : "talking"}
         onChange={(value) => sooth.setPrefs({ alwaysShown: value === "always" })}
       />
-      <label className="row">
-        <Icon name="power" />
-        <input
-          className="unseen"
-          type="checkbox"
-          checked={openAtLogin}
-          onChange={(event) => sooth.setOpenAtLogin(event.target.checked)}
-        />
-        <span className="name">Open Sooth when you log in</span>
-        <span className="value" aria-hidden="true">
-          {openAtLogin ? "On" : "Off"}
-        </span>
-      </label>
+      <ToggleRow
+        icon="screen"
+        name="Read the screen"
+        about="To spell names as they’re written there, go on with your sentence and change text you’ve selected."
+        on={prefs.readScreen}
+        change={(readScreen) => sooth.setPrefs({ readScreen })}
+      />
+      <ToggleRow
+        icon="paste"
+        name="Paste what you’ve copied"
+        about="Where you say “paste here”, without sending it to the server."
+        on={prefs.pasteCopied}
+        change={(pasteCopied) => sooth.setPrefs({ pasteCopied })}
+      />
+      <ToggleRow icon="power" name="Open Sooth when you log in" on={openAtLogin} change={sooth.setOpenAtLogin} />
     </Group>
   )
 }

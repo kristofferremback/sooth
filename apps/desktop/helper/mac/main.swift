@@ -31,6 +31,7 @@ func obey(_ command: [String: Any]) {
         paster.paste(text) { say(["id": id, "pasted": $0]) }
       }
     }
+  case "wait": paster.wait { say(["id": id]) }
   default: break
   }
 }

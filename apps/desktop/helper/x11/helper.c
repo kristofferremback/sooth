@@ -459,13 +459,17 @@ static void handle_all(void) {
   while (XPending(display)) XNextEvent(display, &event), handle(&event);
 }
 
-static bool paste(const char *text) {
-  // The app that got the last one may still want it. The shortcut works in the meantime.
+/** The app that got the last text may still want it. The shortcut works in the meantime. */
+static void wait_for_clipboard(void) {
   for (long left; given && (left = given_until - now_ms()) > 0; handle_all()) {
     struct pollfd fd = {ConnectionNumber(display), POLLIN, 0};
     if (!XPending(display)) poll(&fd, 1, (int)left);
   }
   if (given) take_back();
+}
+
+static bool paste(const char *text) {
+  wait_for_clipboard();
   for (long until = now_ms() + MODIFIERS_UP_WITHIN_MS; !modifiers_are_up();) {
     if (now_ms() > until) return false;
     usleep(10000);
@@ -532,6 +536,9 @@ static void obey(const char *command) {
     char *text = find_string(command, "text");
     printf("{\"id\":%d,\"pasted\":%s}\n", id, paste(text) ? "true" : "false");
     free(text);
+  } else if (is(command, "do", "\"wait\"")) {
+    wait_for_clipboard();
+    printf("{\"id\":%d}\n", id);
   }
   fflush(stdout);
   XFlush(display);
