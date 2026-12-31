@@ -1,0 +1,8 @@
+# The guides here are for agents too. They start at https://sooth.seer.build/llms.txt
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+Allow: /
+Disallow: /api/
+Disallow: /auth/
+
+Sitemap: https://sooth.seer.build/sitemap.xml

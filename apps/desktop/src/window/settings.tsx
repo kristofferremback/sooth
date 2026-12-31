@@ -90,7 +90,10 @@ export function SettingsScreen({ live }: { live: LiveAccount }) {
     <SettingsList>
       <SetUp />
       <Group title="How Sooth writes">
-        <Choices live={live} />
+        <Choices
+          live={live}
+          guide={<ButtonRow icon="computer" name="Run your own models" onClick={() => sooth.openWeb("/own-models")} />}
+        />
         <UsageRow free={me.free} />
       </Group>
       <ThisComputer />

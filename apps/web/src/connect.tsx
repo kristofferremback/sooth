@@ -27,7 +27,8 @@ function ConnectTo({ gateway, settings }: { gateway: Gateway | null; settings: L
     return (
       <Screen title="That link isn’t complete">
         <p className="inset">
-          Run <b>sooth-gateway link</b> on the computer with your models, and open the whole link that it shows.
+          Run <b>sooth-gateway link</b> on the computer with your models, and open the whole link that it shows.{" "}
+          <Link href="/own-models">How to run your own models</Link>
         </p>
       </Screen>
     )

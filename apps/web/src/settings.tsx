@@ -49,7 +49,9 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
     <SettingsList>
       {!live && <Locked />}
       <Group title="How Sooth writes">
-        {live && <Choices live={live} />}
+        {live && (
+          <Choices live={live} guide={<LinkRow icon="computer" name="Run your own models" href="/own-models" />} />
+        )}
         <UsageRow free={me.free} />
       </Group>
       <Group title="Recovery key and passkeys">
@@ -121,7 +123,8 @@ function useChange(live: LiveSettings) {
       .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
 }
 
-export function Choices({ live }: { live: LiveAccount }) {
+/** `guide` leads to how someone runs their own models, for as long as they don't. */
+export function Choices({ live, guide }: { live: LiveAccount; guide: ReactNode }) {
   const settings = useSyncExternalStore(live.settings.subscribe, live.settings.get)
   const change = useChange(live.settings)
   const canTellVoices = tellsVoicesApart(settings.transcriptionModel)
@@ -130,7 +133,7 @@ export function Choices({ live }: { live: LiveAccount }) {
   const choosesModels = !gateway?.on
   return (
     <>
-      {gateway && <OwnModels live={live} gateway={gateway} />}
+      {gateway ? <OwnModels live={live} gateway={gateway} /> : guide}
       {choosesModels && (
         <>
           <Choice
