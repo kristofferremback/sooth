@@ -6,7 +6,7 @@
  * With --phrases every case comes from someone who has phrases, and says them or not.
  */
 import { parseArgs } from "node:util"
-import { CLEANUP_MODELS, PASTE_HERE, type CleanupLevel } from "@sooth/protocol"
+import { CLEANUP_MODELS, PASTE_HERE, type CleanupLevel, type Mishearing } from "@sooth/protocol"
 import { cleanTranscript, OPENROUTER_URL } from "../src/cleanup"
 
 const TIMES = 4
@@ -24,6 +24,8 @@ interface Case {
   previous?: string
   /** What someone can say to have something else put there. */
   phrases?: readonly string[]
+  /** What some of their words were heard as before. */
+  mishearings?: readonly Mishearing[]
   level?: Exclude<CleanupLevel, "off">
   /** What every answer has to be like. */
   right: (text: string) => boolean
@@ -59,6 +61,11 @@ const all =
     checks.every((check) => check(text))
 
 const PHRASES = ["my email address", "the standard reply", "my booking link", "my home address", PASTE_HERE]
+const LEARNED = [
+  { word: "Threa", heard: "3S" },
+  { word: "kubectl", heard: "cube control" },
+  { word: "Vässla", heard: "wrestler" },
+]
 const unmarked = (text: string) => !/[⟦⟧]/.test(text)
 
 const CASES: Case[] = [
@@ -538,6 +545,37 @@ const CASES: Case[] = [
     said: "sounds good see you there",
     right: all(unmarked, has("sounds good", "see you there")),
   },
+  {
+    name: "misheard before",
+    mishearings: LEARNED,
+    said: "can you post the notes in 3S when you're done",
+    right: all(has("in Threa when"), (text) => !text.includes("3S")),
+  },
+  {
+    name: "misheard before, as two words",
+    mishearings: LEARNED,
+    said: "i restarted it with cube control and then it worked",
+    right: all(has("with kubectl", "and then it worked"), (text) => !text.includes("cube")),
+  },
+  {
+    name: "misheard before, with light fixes",
+    level: "light",
+    mishearings: LEARNED,
+    said: "can you post the notes in 3S when you're done",
+    right: has("in Threa when"),
+  },
+  {
+    name: "misheard before, but meant now",
+    mishearings: LEARNED,
+    said: "my neighbour sold his iPhone 3S and bought a bike",
+    right: all(has("3S"), (text) => !text.includes("Threa")),
+  },
+  {
+    name: "misheard before, and ordinary now",
+    mishearings: LEARNED,
+    said: "the wrestler lost his match so he went home early",
+    right: all(has("the wrestler lost"), (text) => !text.includes("Vässla")),
+  },
 ]
 
 const apiKey = process.env.OPENROUTER_API_KEY
@@ -567,7 +605,8 @@ await Promise.all(
         selected: one.selected ?? "",
       }
       const phrases = one.phrases ?? (values.phrases ? PHRASES : [])
-      const input = { transcript: one.said, previous: one.previous ?? "", words: [], phrases, context }
+      const { said: transcript, previous = "", mishearings = [] } = one
+      const input = { transcript, previous, words: mishearings.map(({ word }) => word), mishearings, phrases, context }
       const options = { model: model.id, level: one.level ?? "full", instructions: "" } as const
       answers.push(await cleanTranscript(service, input, options, 30_000))
     }

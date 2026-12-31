@@ -156,6 +156,55 @@ test("should tidy up what was heard before with other instructions, and save not
   expect(await usage.json()).toMatchObject([{ lines: [{ kind: "tidyUp", takes: 1 }] }])
 })
 
+test("should tell the model what words were misheard as, when those are heard again", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const mishearings = [
+    { word: "Threa", heard: "3S" },
+    { word: "C++", heard: "sea (plus)" },
+  ]
+  const systemFor = async (raw: string, selected = "") => {
+    server.openRouter.requests.length = 0
+    const body = { raw, settings: { words: ["Threa", "C++"], mishearings }, context: { selected } }
+    await server.request("POST", "/api/tidy-up", user.token, body)
+    return server.openRouter.requests.map(({ system }) => system)
+  }
+  const told = '- "3S" was "Threa"'
+  expect((await systemFor("Post it in 3s."))[0]).toContain(told)
+  expect((await systemFor("Post it in 3s."))[0]).not.toContain("C++")
+  expect((await systemFor("Is it sea (plus)?"))[0]).toContain('- "sea (plus)" was "C++"')
+  expect((await systemFor("Post it in 3Sat."))[0]).not.toContain("misheard this speaker")
+  for (const system of await systemFor("Change it to 3S.", "Hello")) expect(system).toContain(told)
+})
+
+test("should learn a word that someone corrected, and only one that they wrote", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const correction = { heard: "3S", written: "the Threa", sentence: "In the Threa <b>channel</b>." }
+  const learn = (body: object = correction, token: string | null = user.token) =>
+    server.request("POST", "/api/learn", token, body)
+  const answering = async (answer: string) => {
+    server.openRouter.lesson = () => answer
+    return (await learn()).json()
+  }
+  expect(await answering("<meaning>A name.</meaning>\n<word>Threa</word>")).toEqual({ word: "Threa", heard: null })
+  expect(server.openRouter.requests.at(-1)).toMatchObject({ model: "openai/gpt-6-luna", temperature: 0 })
+  expect(server.openRouter.requests.at(-1)!.user).toBe(
+    "<heard>\n3S\n</heard>\n\n<written>\nthe Threa\n</written>\n\n<sentence>\nIn the Threa ‹b>channel‹/b>.\n</sentence>",
+  )
+  for (const answer of ["<nothing/>", "<word>Freya</word>", "Threa", "<word> </word>"]) {
+    expect(await answering(`<meaning>A name.</meaning>\n${answer}`)).toEqual({ word: null, heard: null })
+  }
+  server.openRouter.lesson = () => "<meaning>A name.</meaning>\n<word>Threa</word>"
+  for (const [heard, misheard] of [["3S", "3S"], ["threa", null]] as const) {
+    const answer = await learn({ heard, written: "Threa", sentence: "In Threa." })
+    expect(await answer.json()).toEqual({ word: "Threa", heard: misheard })
+  }
+  expect((await learn(correction, null)).status).toBe(401)
+  expect((await learn({ ...correction, written: "x".repeat(51) })).status).toBe(400)
+  expect(JSON.stringify(server.logs)).not.toMatch(/3S|Threa|channel/)
+})
+
 test("should have time for a long text that was heard before, but not for many at once", async () => {
   const server = new TestServer({ timing: { cleanupLiveMs: 50, cleanupFinalMs: 50 } })
   const user = await server.createUser()

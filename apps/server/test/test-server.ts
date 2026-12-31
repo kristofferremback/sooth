@@ -146,14 +146,17 @@ export class FakeOpenRouter {
   answer: (request: CleanupRequest) => Response | Promise<Response> = ({ transcript }) =>
     completion(transcript.toUpperCase())
   change = "<new_text/>"
+  /** What there is to learn from a correction. */
+  lesson: (user: string) => string = () => "<nothing/>"
   private readonly server = Bun.serve({
     port: 0,
     fetch: async (req) => {
       const { messages, ...rest } = (await req.json()) as { messages: { content: string }[] } & CleanupRequest
       const user = messages[1]!.content
-      const transcript = user.match(/<transcript>\n([\s\S]*)\n<\/transcript>/)![1]!
+      const transcript = user.match(/<transcript>\n([\s\S]*)\n<\/transcript>/)?.[1] ?? ""
       const request = { ...rest, system: messages[0]!.content, user, transcript }
       this.requests.push(request)
+      if (user.includes("<heard>")) return completion(this.lesson(user))
       return user.includes("<selected_text>") ? completion(this.change) : this.answer(request)
     },
   })

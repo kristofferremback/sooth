@@ -3,6 +3,7 @@ import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
   INSTRUCTIONS_MAX_LENGTH,
+  MISHEARINGS_MAX,
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
@@ -21,6 +22,8 @@ export const wordSchema = z.string().trim().min(1).max(WORD_MAX_LENGTH)
 
 export const settingsSchema = z.object({
   words: z.array(wordSchema).max(WORDS_MAX),
+  /** What some of the words were heard as before. */
+  mishearings: z.array(z.object({ word: wordSchema, heard: wordSchema })).max(MISHEARINGS_MAX),
   transcriptionModel: transcriptionModelSchema,
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,
@@ -28,7 +31,8 @@ export const settingsSchema = z.object({
   cleanupInstructions: z.string().trim().max(INSTRUCTIONS_MAX_LENGTH),
 })
 export type Settings = z.infer<typeof settingsSchema>
-export type SettingsPatch = Partial<Omit<Settings, "words">>
+export type Mishearing = Settings["mishearings"][number]
+export type SettingsPatch = Partial<Omit<Settings, "words" | "mishearings">>
 
 export interface WordsChange {
   add?: string[]

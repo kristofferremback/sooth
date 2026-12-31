@@ -22,6 +22,7 @@
     "./take-pages": "./src/take-pages.ts",
     "./tries": "./src/tries.ts",
     "./time": "./src/time.ts",
+    "./typed-text": "./src/typed-text.ts",
     "./words": "./src/words.ts"
   },
   "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*" }

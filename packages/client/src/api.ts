@@ -1,5 +1,6 @@
 import type {
   ApiError,
+  Correction,
   Device,
   DeviceAnswer,
   DevicePoll,
@@ -7,6 +8,7 @@ import type {
   DeviceStart,
   Invite,
   LatestVersion,
+  Lesson,
   Me,
   NewPasskey,
   NewPayload,
@@ -104,6 +106,8 @@ export class Api {
 
   tidyUp = (asked: TidyUpInput) =>
     this.json<TidyUpResult>("POST", "/api/tidy-up", asked, TIDY_UP_TIMEOUT_MS)
+
+  learn = (from: Correction) => this.json<Lesson>("POST", "/api/learn", from)
 
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
   deleteRecording = (id: string) => this.remove(`/api/recordings/${encodeURIComponent(id)}`)

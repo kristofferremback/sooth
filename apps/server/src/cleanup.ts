@@ -3,9 +3,12 @@ import {
   type CleanupLevel,
   type CleanupModel,
   type CleanupOutcome,
+  type Correction,
+  type Mishearing,
   type Settings,
   type TakeContext,
   type TidiedText,
+  type Lesson,
   type TidyUp,
   type TidyUpResult,
 } from "@sooth/protocol"
@@ -13,13 +16,15 @@ import {
   changePrompt,
   cleanupPrompt,
   INSTRUCTIONS_REMINDER,
+  LESSON_PROMPT,
   PHRASES_IN_ORDER_REMINDER,
   PHRASES_REMINDER,
   readChange,
+  readLesson,
   SCREEN_REMINDER,
 } from "./cleanup-prompts"
 import { describeError, type Log } from "./log"
-import { findPossible, markAlone, markPhrases, tidyMarks } from "./phrases"
+import { findMisheard, findPossible, markAlone, markPhrases, tidyMarks } from "./phrases"
 import type { Timing } from "./timing"
 import type { Meter } from "./usage"
 
@@ -46,6 +51,7 @@ export interface CleanupInput {
   /** What was said just before the transcript. */
   previous: string
   words: readonly string[]
+  mishearings: readonly Mishearing[]
   /** What gets a mark, when it is said to have something put there. */
   phrases: readonly string[]
   context: TakeContext
@@ -65,6 +71,20 @@ export function cleanupOptions(settings: Settings): CleanupOptions | null {
   return level === "off" ? null : { model, level, instructions }
 }
 
+/** The word that someone's change says was misheard, if it is one that no machine could know. */
+export async function findLesson(
+  service: CleanupService,
+  { heard, written, sentence, cleanupModel = DEFAULT_SETTINGS.cleanupModel }: Correction,
+  timeoutMs: number,
+): Promise<Lesson> {
+  const user = inTags(said({ heard, written, sentence }), /</g)
+  const request = { task: "learn", system: LESSON_PROMPT, user, inputLength: user.length }
+  const answer = await complete(service, request, { model: cleanupModel, temperature: 0 }, timeoutMs)
+  const word = answer ? readLesson(answer, written) : null
+  const misheard = word === written && word.toLowerCase() !== heard.toLowerCase()
+  return { word, heard: misheard ? heard : null }
+}
+
 /** Tidies up what was heard before, in the same pieces as while it was spoken. */
 export function tidyAgain(service: CleanupService, asked: TidyUp, timing: Timing): Promise<TidyUpResult> {
   const { raw, phrases, context } = asked
@@ -72,7 +92,7 @@ export function tidyAgain(service: CleanupService, asked: TidyUp, timing: Timing
   const cleanup = new TakeCleanup(
     service,
     cleanupOptions(settings),
-    { words: settings.words, phrases, context },
+    { words: settings.words, mishearings: settings.mishearings, phrases, context },
     { ...timing, cleanupLiveMs: timing.cleanupAgainMs, cleanupFinalMs: timing.cleanupAgainMs },
   )
   // Without an end to the number of quotes, a text of nothing else takes minutes.
@@ -96,18 +116,19 @@ export async function cleanTranscript(
   const alone = markAlone(input.transcript, input.phrases)
   if (alone) return alone
   const phrases = findPossible(input.transcript, input.phrases)
+  const misheard = findMisheard(input.transcript, input.mishearings)
   const ask = (task: string, system: string, user: string) =>
     complete(service, { task, system, user, inputLength: input.transcript.length }, options, timeoutMs, cancel)
   const cleaning = ask(
     "clean",
-    cleanupPrompt(level, instructions, { ...context, previous }, phrases),
+    cleanupPrompt(level, instructions, { ...context, previous }, phrases, misheard),
     cleanMessage(input) + (phrases.length ? PHRASES_REMINDER : "") + (instructions && INSTRUCTIONS_REMINDER),
   ).then((text) => text && tidyMarks(text, phrases))
   if (!context.selected.trim()) return cleaning
   // Two questions at the same time. In one, models explained what they chose, in the text itself.
   const answer = await ask(
     "change",
-    changePrompt(instructions, phrases),
+    changePrompt(instructions, phrases, misheard),
     changeMessage(input) + (phrases.length ? PHRASES_IN_ORDER_REMINDER : ""),
   )
   const change = answer && readChange(answer)
@@ -119,7 +140,7 @@ export async function cleanTranscript(
 async function complete(
   service: CleanupService,
   { task, system, user, inputLength }: { task: string; system: string; user: string; inputLength: number },
-  { model, level, temperature = TEMPERATURE }: CleanupOptions,
+  { model, level, temperature = TEMPERATURE }: Pick<CleanupOptions, "model" | "temperature"> & { level?: CleanupLevel },
   timeoutMs: number,
   cancel?: AbortSignal,
 ): Promise<string | null> {
@@ -256,7 +277,7 @@ export class TakeCleanup {
     private readonly service: CleanupService,
     /** Null leaves the transcript as heard. */
     private readonly options: CleanupOptions | null,
-    private readonly input: Pick<CleanupInput, "words" | "phrases" | "context">,
+    private readonly input: Omit<CleanupInput, "transcript" | "previous">,
     private readonly timing: Timing,
   ) {}
 
@@ -335,14 +356,13 @@ export class TakeCleanup {
     // As cleaned, so that a list that goes on in this window keeps its format.
     const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
     const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))
-    const { words, phrases, context } = this.input
+    const { context } = this.input
     // The next window comes between a full one and what is after the caret. What to do with the selected text is said
     // at the beginning, if at all.
     const input = {
+      ...this.input,
       transcript: window.raw,
       previous,
-      words,
-      phrases,
       context: {
         ...context,
         after: isFull(window) ? "" : context.after,
