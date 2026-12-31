@@ -1,4 +1,5 @@
 import { Api, ApiRequestError } from "@sooth/client/api"
+import { explainOwn } from "@sooth/client/gateway"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
 import { EXAMPLES_MAX } from "@sooth/protocol/models"
 import { Linking } from "react-native"
@@ -17,6 +18,8 @@ export const isStopped = (error: unknown) => codeOf(error) === "stopped"
 
 /** What went wrong and what to do. */
 export function explain(error: unknown): string {
+  const own = explainOwn(error)
+  if (own) return own
   switch (codeOf(error)) {
     case "unreachable":
       return "Can’t reach Sooth. Check your connection and try again."

@@ -8,7 +8,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.Request
 import okhttp3.Response
 
 /** An hour of audio is 14 MB. */
@@ -17,14 +16,13 @@ private const val AUDIO_WITHIN_MINUTES = 5L
 const val GONE = "not_found"
 
 /** It can't be done, for a reason that the app has words for. [problem] is mostly like that of [TakeEvent.Ended]. */
-class RefusedException(val problem: String) : IOException(problem)
+class RefusedException(val problem: Problem) : IOException(problem.code) {
+    constructor(code: String, gateway: String? = null) : this(Problem(code, gateway))
+}
 
 /** The Ogg Opus file of a recording that the server has. */
 suspend fun fetchAudio(server: Server, vault: Vault, id: String): ByteArray {
-    val request = Request.Builder()
-        .url("${server.origin}/api/recordings/$id/audio")
-        .header("authorization", "Bearer ${server.token}")
-        .build()
+    val request = server.request("/api/recordings/$id/audio").build()
     val http = server.http.newBuilder().callTimeout(AUDIO_WITHIN_MINUTES, TimeUnit.MINUTES).build()
     val (code, body) = try {
         http.newCall(request).answer()

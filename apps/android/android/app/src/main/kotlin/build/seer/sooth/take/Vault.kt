@@ -3,6 +3,7 @@ package build.seer.sooth.take
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -17,6 +18,7 @@ class Vault(private val file: File, private val sealer: Sealer) {
     @Serializable
     private class Key(val userId: String, val secret: ByteArray) {
         val pieces by lazy { PieceBox(secret) }
+        val sealTo by lazy { SealTo(userId, Base64.getEncoder().encodeToString(publicKeyOf(secret))) }
     }
 
     enum class Answer { OPEN, INVALID, OTHER_ACCOUNT }
@@ -33,6 +35,8 @@ class Vault(private val file: File, private val sealer: Sealer) {
         get() = read()?.userId
     val pieces: PieceBox?
         get() = read()?.pieces
+    val sealTo: SealTo?
+        get() = read()?.sealTo
 
     fun unlock(userId: String, publicKey: ByteArray, recoveryKey: String): Answer {
         val secret = readRecoveryKey(recoveryKey) ?: return Answer.INVALID

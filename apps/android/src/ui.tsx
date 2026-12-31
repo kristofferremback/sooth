@@ -380,14 +380,27 @@ export function Input({ style, ...props }: TextInputProps & { ref?: Ref<Componen
   )
 }
 
-export function Field({ label, problem, ...props }: TextInputProps & { label: string; problem: string | null }) {
+export function Field(
+  props: TextInputProps & {
+    label: string
+    problem: string | null
+    /** For a text too long to see at once, which Android would show the end of. */
+    fromStart?: boolean
+  },
+) {
+  const { label, problem, fromStart, ...others } = props
   const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const isPlaced = useRef(false)
+  const place = () => {
+    if (fromStart && !isPlaced.current) input.current?.setSelection(0, 0)
+    isPlaced.current = true
+  }
   return (
     <View style={styles.field}>
       <Words size="small" voice="firm" color="quiet" style={styles.fieldName} onPress={() => input.current?.focus()}>
         {label}
       </Words>
-      <Input ref={input} accessibilityLabel={label} {...props} />
+      <Input ref={input} accessibilityLabel={label} onLayout={place} {...others} />
       <Problem>{problem}</Problem>
     </View>
   )
@@ -409,6 +422,22 @@ export function Failure({ error, retry }: { error: unknown; retry: () => unknown
       <Button onPress={() => void retry()}>Try again</Button>
     </View>
   )
+}
+
+/** Asks for it at once. */
+export function useLoad<T>(load: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const reload = async () => {
+    setError(null)
+    try {
+      setData(await load())
+    } catch (error) {
+      setError(error)
+    }
+  }
+  useEffect(() => void reload(), [])
+  return { data, error, reload }
 }
 
 /** Goes to `toValue` whenever that changes. */

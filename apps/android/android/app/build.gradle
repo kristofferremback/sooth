@@ -77,33 +77,6 @@ kotlin {
     jvmToolchain(17)
 }
 
-abstract class NetworkSecurityConfig extends DefaultTask {
-    @Input abstract Property<String> getServer()
-    @OutputDirectory abstract DirectoryProperty getOutput()
-
-    @TaskAction void write() {
-        def server = new URI(getServer().get())
-        def exception = server.scheme == "http" ? """
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">$server.host</domain>
-    </domain-config>""" : ""
-        def file = getOutput().file("xml/network_security_config.xml").get().asFile
-        file.parentFile.mkdirs()
-        file.text = """<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />$exception
-</network-security-config>
-"""
-    }
-}
-
-androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-    def task = tasks.register("write${variant.name.capitalize()}NetworkSecurityConfig", NetworkSecurityConfig) {
-        it.server = soothServer
-    }
-    variant.sources.res.addGeneratedSourceDirectory(task) { it.output }
-}
-
 dependencies {
     // React Native's Gradle plugin sets the versions of these two.
     implementation("com.facebook.react:react-android")

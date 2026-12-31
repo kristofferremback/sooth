@@ -20,6 +20,7 @@ import build.seer.sooth.screen.Typed
 import build.seer.sooth.screen.insert
 import build.seer.sooth.take.GIVE_UP_MS
 import build.seer.sooth.take.PASTE_MARK
+import build.seer.sooth.take.Problem
 import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeFront
@@ -54,7 +55,7 @@ private const val WAKE_MARGIN_MS = 5_000L
 class Dictation(private val service: BubbleService, private val sooth: Sooth) : BubbleActions, TakeFront {
     private class Recording(val id: String, val recorder: Recorder) {
         var words = Words()
-        var trouble: String? = null
+        var trouble: Problem? = null
         var silenced = false
         var unprotected = false
     }
@@ -215,7 +216,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     override fun live(id: String, words: Words) = change(id) { this.words = words }
 
-    override fun trouble(id: String, problem: String?) = change(id) { trouble = problem }
+    override fun trouble(id: String, problem: Problem?) = change(id) { trouble = problem }
 
     override suspend fun deliver(text: RecentText, replaces: String?, filledIn: Boolean) {
         // Nothing that was said can be about the selected text when nobody saw that.
@@ -255,23 +256,28 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     override fun empty() = notice(R.string.notice_empty)
 
-    override fun late(problem: String?) {
-        val why = when (problem) {
-            null -> R.string.late_slow
-            UNREACHABLE -> R.string.late_unreachable
-            else -> R.string.late_trouble
+    override fun late(problem: Problem?) {
+        val why = when (problem?.code) {
+            null -> text(R.string.late_slow)
+            UNREACHABLE -> service.getString(R.string.late_unreachable, problem.gateway ?: "the server")
+            else -> service.getString(R.string.late_trouble, problem.gateway ?: "Sooth")
         }
         val then = if (canNotifyReady(service)) R.string.late_notified else R.string.late_in_app
-        notice(Notice("${text(why)} ${text(then)}"))
+        notice(Notice("$why ${text(then)}"))
     }
 
-    override fun refused(id: String, problem: String) {
+    override fun refused(id: String, problem: Problem) {
         recording?.takeIf { it.id == id }?.let(::end)
-        if (problem == UNAUTHORIZED) {
+        if (problem.code == UNAUTHORIZED) {
             return notice(R.string.notice_signed_out, Notice.Action(text(R.string.sign_in), ::openApp))
         }
         val refusal = Refusal.of(problem)
-        notice(refusal.text, refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } })
+        notice(
+            Notice(
+                refusal.text(service),
+                refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } },
+            ),
+        )
     }
 
     override fun changed() = refresh()
@@ -331,12 +337,21 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         )
     }
 
-    private fun problem(spoken: Recording): String? = when {
-        spoken.silenced -> text(R.string.problem_silenced)
-        spoken.trouble == UNREACHABLE -> text(R.string.problem_offline)
-        spoken.trouble != null -> text(R.string.problem_trouble)
-        spoken.unprotected -> text(R.string.problem_unprotected)
-        else -> null
+    private fun problem(spoken: Recording): String? {
+        val trouble = spoken.trouble
+        return when {
+            spoken.silenced -> text(R.string.problem_silenced)
+            trouble != null -> describe(trouble)
+            spoken.unprotected -> text(R.string.problem_unprotected)
+            else -> null
+        }
+    }
+
+    private fun describe(problem: Problem): String {
+        val isAway = problem.code == UNREACHABLE
+        if (isAway && problem.gateway == null) return text(R.string.problem_offline)
+        val what = if (isAway) R.string.problem_away else R.string.problem_trouble
+        return service.getString(what, problem.gateway ?: "Sooth")
     }
 
     private fun text(id: Int) = service.getString(id)

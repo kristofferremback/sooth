@@ -18,16 +18,20 @@ import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeEvent
 import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeList
+import build.seer.sooth.take.TakeSettings
 import build.seer.sooth.take.UNAUTHORIZED
 import build.seer.sooth.take.Vault
 import build.seer.sooth.take.Wishes
+import build.seer.sooth.take.answer
 import build.seer.sooth.take.fetchAudio
 import build.seer.sooth.take.fillInToRead
 import build.seer.sooth.take.keepFailure
 import build.seer.sooth.take.logFailure
 import build.seer.sooth.take.runAgain
+import build.seer.sooth.take.trusting
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import java.io.File
+import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -40,6 +44,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private const val KEYSTORE = "AndroidKeyStore"
 private const val KEY_NAME = "sooth"
@@ -116,7 +121,7 @@ class Sooth(private val context: Context) {
         // Without a key that fits, the app asks for it.
         linked?.run { linkKey.open(sealedKey)?.let { vault.unlock(userId, publicKey, it) } }
         pendingSignIn = null
-        takes.retryHeld()
+        takes.signedIn()
         diagnostics.send()
         changed()
     }
@@ -144,12 +149,26 @@ class Sooth(private val context: Context) {
         return recent.list().map { it.copy(text = fillInToRead(it.text, snippets)) }
     }
 
-    /** What the server makes of a recording now. Nothing is saved. */
-    suspend fun runAgain(id: String, context: TakeContext, wishes: Wishes): TakeEvent.Result = again.run {
+    /** Asks a gateway for one of the app's screens. The status and the body, or null when it can't be reached. */
+    suspend fun askGateway(certificate: String?, request: Request): Pair<Int, ByteArray>? = try {
+        trusting(http, certificate).newCall(request).answer()
+    } catch (error: IOException) {
+        logFailure("Asking a gateway", error)
+        null
+    }
+
+    /** What the models make of a recording now. Nothing is saved. */
+    suspend fun runAgain(
+        id: String,
+        context: TakeContext,
+        settings: TakeSettings,
+        phrases: List<String>,
+    ): TakeEvent.Result = again.run {
         ask { server ->
             val opus = fetchAudio(server, vault, id)
             val file = TakeFile.create(againDir, sealer)
             File(againDir, file.id).mkdirs()
+            val wishes = Wishes(settings, phrases, accountSettings.latest(server, certain = true).own)
             runAgain(server, file, context, wishes) { added ->
                 decodeOpus(opus) { pcm ->
                     file.append(pcm, pcm.size)
@@ -175,7 +194,7 @@ class Sooth(private val context: Context) {
         return try {
             question(Server(http, BuildConfig.SERVER, token))
         } catch (error: RefusedException) {
-            if (error.problem == UNAUTHORIZED) refuse(token)
+            if (error.problem.code == UNAUTHORIZED) refuse(token)
             throw error
         }
     }
@@ -187,7 +206,10 @@ class Sooth(private val context: Context) {
     }
 
     fun unlock(userId: String, publicKey: ByteArray, recoveryKey: String): Vault.Answer =
-        vault.unlock(userId, publicKey, recoveryKey).also { changed() }
+        vault.unlock(userId, publicKey, recoveryKey).also {
+            scope.launch { takes.retryHeld() }
+            changed()
+        }
 
     /** Called on the main thread after anything that the app's screens show may have changed. */
     fun addListener(listener: () -> Unit) {

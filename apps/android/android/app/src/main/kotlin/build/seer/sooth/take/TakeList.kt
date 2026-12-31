@@ -29,7 +29,7 @@ interface TakeFront {
     fun live(id: String, words: Words)
 
     /** What keeps the take from getting further, [UNREACHABLE] or something at the server. Null when nothing does. */
-    fun trouble(id: String, problem: String?)
+    fun trouble(id: String, problem: Problem?)
 
     /**
      * Puts the text where the person is typing, and what they copied at each [PASTE_MARK] in it, or says where it went
@@ -42,10 +42,10 @@ interface TakeFront {
     fun empty()
 
     /** It takes too long, because of this if anything. The take goes on by itself, and its text will be in Recent. */
-    fun late(problem: String?)
+    fun late(problem: Problem?)
 
     /** The server won't take it as things are. It stays on the phone. */
-    fun refused(id: String, problem: String)
+    fun refused(id: String, problem: Problem)
 
     /** What [TakeList.waiting] says may have changed. */
     fun changed()
@@ -77,7 +77,7 @@ class TakeList(
     private val onChange: () -> Unit = {},
     private val notifyReady: (RecentText) -> Unit,
 ) {
-    private class Take(val file: TakeFile, val start: TakeStart, val resumed: Boolean) {
+    private class Take(val file: TakeFile, var start: TakeStart, val resumed: Boolean) {
         var context = start.context
         var client: TakeClient? = null
         var clientScope: CoroutineScope? = null
@@ -94,7 +94,7 @@ class TakeList(
         var heard = 0
 
         /** Connecting again solves only [UNREACHABLE]. Anything else is over when more is heard than before. */
-        var trouble: String? = UNREACHABLE
+        var trouble: Problem? = Problem(UNREACHABLE)
 
         /** Those that the server listened for. */
         @Volatile
@@ -104,7 +104,7 @@ class TakeList(
         var held = false
 
         /** Why it was refused, until the server takes it. */
-        var refusal: String? = null
+        var refusal: Problem? = null
     }
 
     /** Oldest first, except that one the server has trouble with goes last. */
@@ -129,7 +129,7 @@ class TakeList(
         get() = takes.values.count { !it.file.cancelled && it !in front && it.text == null && it.refusal == null }
 
     /** Why the server doesn't take one of them, for as long as that is so. Being signed out isn't about the take. */
-    val refusal: String?
+    val refusal: Problem?
         get() = takes.values.firstNotNullOfOrNull { it.refusal }
 
     /** Picks up what an earlier process left behind. */
@@ -181,12 +181,17 @@ class TakeList(
     suspend fun connect(id: String, context: TakeContext) {
         val take = takes[id] ?: return
         take.context = context
-        try {
-            withContext(Dispatchers.IO) { take.file.update(take.start.copy(context = context)) }
-        } catch (error: IOException) {
-            logFailure("Keeping the context", error)
-        }
+        withContext(Dispatchers.IO) { keep(take, take.start.copy(context = context, own = settings.known().own != null)) }
         if (take in front && take.client == null) open(take)
+    }
+
+    private fun keep(take: Take, start: TakeStart) {
+        take.start = start
+        try {
+            take.file.update(start)
+        } catch (error: IOException) {
+            logFailure("Keeping how a take starts", error)
+        }
     }
 
     fun audioAdded(id: String) {
@@ -228,6 +233,16 @@ class TakeList(
         sendNext()
     }
 
+    /** What was recorded for someone else waits for them. */
+    fun signedIn() {
+        for (take in takes.values.toList()) {
+            if (take.start.account == credentials.signedIn?.email) continue
+            close(take)
+            leaveFront(take)
+        }
+        retryHeld()
+    }
+
     /** Signing out: nothing may be left for the next account to find. */
     fun clear() {
         for (take in takes.values.toList()) {
@@ -244,18 +259,19 @@ class TakeList(
     private fun open(take: Take) {
         val account = credentials.signedIn
         val token = account?.token
-        if (token == null || account.email != take.start.account) return ended(take, UNAUTHORIZED)
+        if (token == null || account.email != take.start.account) return ended(take, Problem(UNAUTHORIZED))
         val events = Channel<TakeEvent>(Channel.UNLIMITED)
         val clientScope = CoroutineScope(
             Dispatchers.Default.limitedParallelism(1) + Job(scope.coroutineContext.job) +
                 CoroutineExceptionHandler { _, error ->
                     logFailure("A take", error)
-                    events.trySend(TakeEvent.Ended(BROKEN))
+                    events.trySend(TakeEvent.Ended(Problem(BROKEN)))
                 },
         )
         val server = Server(http, origin, token)
         val client = TakeClient(
-            server, take.file, take.context, clientScope, { wishesFor(take, server) }, take.resumed, silenceMs,
+            server, take.file, take.context, clientScope, { settings.known().own },
+            { certain -> wishesFor(take, server, certain) }, take.resumed, silenceMs,
         ) { events.trySend(it) }
         take.client = client
         take.clientScope = clientScope
@@ -277,17 +293,21 @@ class TakeList(
         client.start()
     }
 
-    private suspend fun wishesFor(take: Take, server: Server): Wishes {
-        val known = settings.latest(server)
+    private suspend fun wishesFor(take: Take, server: Server, certain: Boolean): Wishes {
+        val known = settings.latest(server, certain)
+        if (isLocked(take)) throw IOException("The recovery key is missing")
+        if (known.own != null && !take.start.own) {
+            withContext(Dispatchers.IO) { keep(take, take.start.copy(own = true)) }
+        }
         take.snippets = known.snippets
-        return Wishes(known.settings, phrasesOf(known.snippets, mayPaste()))
+        return Wishes(known.settings, phrasesOf(known.snippets, mayPaste()), known.own)
     }
 
     private suspend fun receive(take: Take, event: TakeEvent, token: String) {
         val shown = shownOn.takeIf { take in front }
         when (event) {
             TakeEvent.Connected -> {
-                if (take.trouble == UNREACHABLE) take.trouble = null
+                if (take.trouble?.code == UNREACHABLE) take.trouble = null
                 take.refusal = null
                 shown?.trouble(take.file.id, take.trouble)
                 changed()
@@ -307,12 +327,12 @@ class TakeList(
                 take.trouble = event.problem
                 shown?.trouble(take.file.id, event.problem)
                 // Without a reason from the server another take would fare no better.
-                val isAboutTake = event.problem != UNREACHABLE && event.problem != FAILED
+                val isAboutTake = event.problem.code != UNREACHABLE && event.problem.code != FAILED
                 if (isAboutTake && event.attempt >= ATTEMPTS_BEFORE_NEXT) letNextGoFirst(take)
             }
             is TakeEvent.Result -> receiveText(take, event.text, event.cleanup)
             is TakeEvent.Ended -> {
-                if (event.problem == UNAUTHORIZED) credentials.reject(token)
+                if (event.problem?.code == UNAUTHORIZED) credentials.reject(token)
                 ended(take, event.problem)
             }
         }
@@ -376,7 +396,7 @@ class TakeList(
         }
     }
 
-    private fun ended(take: Take, problem: String?) {
+    private fun ended(take: Take, problem: Problem?) {
         close(take)
         if (problem == null) {
             // One that has a text may still wait for an earlier one.
@@ -385,7 +405,7 @@ class TakeList(
             deliver()
         } else {
             take.held = true
-            take.refusal = problem.takeIf { it != UNAUTHORIZED }
+            take.refusal = problem.takeIf { it.code != UNAUTHORIZED }
             if (take in front) {
                 val shown = shownOn
                 toBack(take)
@@ -427,8 +447,11 @@ class TakeList(
     private fun isBusyBesides(take: Take?) =
         takes.values.any { it !== take && it !in front && it.client != null && it.text == null }
 
+    /** Someone's own models were to hear it, and which those are can't be read. Sooth's mustn't. */
+    private fun isLocked(take: Take) = take.start.own && !settings.areOpen
+
     private fun canSend(take: Take) = take !in front && take.recorded && take.client == null && !take.held &&
-        take.start.account == credentials.signedIn?.email
+        take.start.account == credentials.signedIn?.email && !isLocked(take)
 
     private fun sendNext() {
         if (isBusyBesides(null)) return

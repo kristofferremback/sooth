@@ -13,7 +13,6 @@ import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.FAILED
 import build.seer.sooth.take.Part
 import build.seer.sooth.take.RefusedException
-import build.seer.sooth.take.Wishes
 import build.seer.sooth.take.logFailure
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
@@ -32,6 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -75,7 +77,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     private fun describe(refusal: Refusal): WritableMap = Arguments.createMap().apply {
-        putString("text", context.getString(refusal.text))
+        putString("text", refusal.text(context))
         putString("action", refusal.action?.let { context.getString(it.label) })
         putString("path", refusal.action?.path)
     }
@@ -138,12 +140,33 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         phrases: ReadableArray,
         promise: Promise,
     ) = start(promise) {
-        val wishes = Wishes(json.decodeFromString(settings), phrases.toArrayList().map { it as String })
-        val result = sooth.runAgain(id, json.decodeFromString(takeContext), wishes)
+        val result = sooth.runAgain(
+            id, json.decodeFromString(takeContext), json.decodeFromString(settings),
+            phrases.toArrayList().map { it as String },
+        )
         Arguments.createMap().apply {
             putString("text", result.text)
             putString("raw", result.raw)
             putString("cleanup", result.cleanup)
+            putBoolean("own", result.own)
+        }
+    }
+
+    override fun askGateway(
+        certificate: String?,
+        method: String,
+        url: String,
+        authorization: String,
+        body: String?,
+        promise: Promise,
+    ) = start(promise) {
+        val request = Request.Builder().url(url).header("authorization", authorization)
+            .method(method, body?.toRequestBody("application/json".toMediaType())).build()
+        sooth.askGateway(certificate, request)?.let { (status, answer) ->
+            Arguments.createMap().apply {
+                putInt("status", status)
+                putString("body", answer.decodeToString())
+            }
         }
     }
 
@@ -269,7 +292,8 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             } catch (error: CancellationException) {
                 promise.reject("stopped", "Stopped", error)
             } catch (error: RefusedException) {
-                promise.reject(error.problem, "It was refused", error)
+                val about = Arguments.createMap().apply { putString("gateway", error.problem.gateway) }
+                promise.reject(error.problem.code, "It was refused", error, about)
             } catch (error: GeneralSecurityException) {
                 logFailure("Opening a recording", error)
                 promise.reject("damaged", "It can't be opened", error)

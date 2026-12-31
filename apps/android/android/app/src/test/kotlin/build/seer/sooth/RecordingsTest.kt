@@ -158,20 +158,20 @@ class RecordingsTest {
 
     @Test
     fun `should write audio out again without saving it, or say why it can't`() {
-        assertEquals(TakeEvent.Result(written(3, 4), said(3, 4), "cleaned"), again())
-        assertEquals(TakeEvent.Result(said(3, 4), said(3, 4), "off"), again(DEEPGRAM.copy(cleanupLevel = "off")))
+        assertEquals(TakeEvent.Result(written(3, 4), said(3, 4), "cleaned", own = false), again())
+        assertEquals(TakeEvent.Result(said(3, 4), said(3, 4), "off", own = false), again(DEEPGRAM.copy(cleanupLevel = "off")))
         val unavailable = DEEPGRAM.copy(transcriptionModel = "assemblyai/stt-3.7-realtime")
         assertEquals(
             "transcription_unavailable",
-            assertThrows(RefusedException::class.java) { again(unavailable) }.problem,
+            assertThrows(RefusedException::class.java) { again(unavailable) }.problem.code,
         )
         assertEquals(emptyList<Backend.Recording>(), backend.recordings())
         backend.tell("revoke")
-        assertEquals(UNAUTHORIZED, assertThrows(RefusedException::class.java) { again() }.problem)
+        assertEquals(UNAUTHORIZED, assertThrows(RefusedException::class.java) { again() }.problem.code)
         unlock()
         assertEquals(
             UNAUTHORIZED,
-            assertThrows(RefusedException::class.java) { runBlocking { fetchAudio(server, vault, "take_any") } }.problem,
+            assertThrows(RefusedException::class.java) { runBlocking { fetchAudio(server, vault, "take_any") } }.problem.code,
         )
     }
 

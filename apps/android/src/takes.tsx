@@ -6,7 +6,6 @@ import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNod
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native"
 import { never, useConnection, useSnippets } from "./account"
 import type { Tab } from "./home"
-import { Pin } from "./instructions"
 import { useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
@@ -17,6 +16,7 @@ import { explain, openWeb, server } from "./server"
 import { SignOut } from "./settings"
 import { SignInButton, type SignIn } from "./sign-in"
 import { HeldTake, TakeRow, type Item } from "./take"
+import { Pin } from "./tries"
 import { Button, Failure, Problem, Title, useBack, useMoment, Words } from "./ui"
 
 const COPIED_MS = 2_000

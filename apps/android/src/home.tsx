@@ -1,4 +1,5 @@
 import type { IconName } from "@sooth/client/icons"
+import type { PromptDrafts } from "@sooth/client/prompts"
 import { DOCK, seatOf } from "@sooth/client/one-stone"
 import { useDeferredValue, useEffect, useState } from "react"
 import {
@@ -32,6 +33,8 @@ const TABS = [
 ] as const satisfies { id: string; name: string; icon: IconName }[]
 export type Tab = (typeof TABS)[number]["id"]
 
+const NO_PROMPTS: PromptDrafts = {}
+
 /** Signed out there is only what the phone itself has. */
 export function Home(props: { state: SoothState; recent: RecentText[]; signIn: SignIn; firstTab: Tab }) {
   const { state, recent, signIn, firstTab } = props
@@ -46,9 +49,11 @@ export function Home(props: { state: SoothState; recent: RecentText[]; signIn: S
   const [typed, setTyped] = useState<string | null>(null)
   /** What someone wrote and hasn't saved. It is kept here, so that it is still there after they were elsewhere. */
   const [note, setNote] = useState<string | null>(null)
+  const [prompts, setPrompts] = useState<PromptDrafts>(NO_PROMPTS)
   const [draft, setDraft] = useState<Draft | null>(null)
-  if (!signedIn && (note !== null || draft)) {
+  if (!signedIn && (note !== null || prompts !== NO_PROMPTS || draft)) {
     setNote(null)
+    setPrompts(NO_PROMPTS)
     setDraft(null)
   }
   const search = useDeferredValue(typed)
@@ -101,7 +106,7 @@ export function Home(props: { state: SoothState; recent: RecentText[]; signIn: S
                 {unlocking && <Unlock close={() => setUnlocking(false)} />}
                 {!unlocking && tab === "words" && <WordsScreen {...{ state, unlock, draft, setDraft }} {...open} />}
                 {!unlocking && tab === "settings" && (
-                  <SettingsScreen {...{ state, signIn, unlock, note, setNote }} {...open} />
+                  <SettingsScreen {...{ state, signIn, unlock, note, setNote, prompts, setPrompts }} {...open} />
                 )}
                 <NoticePlace />
               </View>
