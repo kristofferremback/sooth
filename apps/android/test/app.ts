@@ -174,9 +174,11 @@ test("should say why a recording waits until the server takes it", async () => {
     await phone.tap("stone")
     const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
     expect(notice).toStartWith("The server can’t use the model you chose under Listens.")
-    // The bubble has a button with the same name.
-    await phone.until(({ state }) => state === "Rest", "the notice to go", 30_000)
-    await phone.openApp()
+    // The bubble's own button, over another app.
+    await phone.press("Open settings")
+    await phone.see("Listens")
+    await phone.until(({ state }) => state !== "Noticing", "the notice to go", 30_000)
+    await phone.press("History")
     await phone.see(notice!)
     await phone.press("Open settings")
     // Another model solves it, without leaving the app.

@@ -1,5 +1,6 @@
 package build.seer.sooth
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -31,7 +32,7 @@ class MainActivity : ReactActivity() {
     /** React Native only tells the screens about an address. */
     private fun addressed(intent: Intent): Intent {
         if (intent.component?.shortClassName != ".SettingsActivity") return intent
-        return Intent(Intent.ACTION_VIEW, Uri.parse("sooth:settings"), this, MainActivity::class.java)
+        return settings(this)
     }
 
     override fun onResume() {
@@ -39,5 +40,11 @@ class MainActivity : ReactActivity() {
         // The person may have solved what kept a take from being sent.
         sooth.takes.retryHeld()
         sooth.updates.look()
+    }
+
+    companion object {
+        /** Opens the app at its settings. */
+        fun settings(context: Context) =
+            Intent(Intent.ACTION_VIEW, Uri.parse("sooth:settings"), context, MainActivity::class.java)
     }
 }
