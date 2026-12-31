@@ -38,13 +38,18 @@ const panel = new Panel((latest) => {
 sooth.onState((state) => {
   const isFirst = !latestState
   latestState = state
-  if (!document.body.inert) panel.show(state)
-  if (!isFirst || !state.rehearsing) return
-  document.body.inert = true
-  const isNeeded = () => latestState?.view.kind === "rest"
-  void rehearse((scene) => panel.show(scene), state, isNeeded).then(() => {
+  if (!isFirst) {
+    if (!document.body.inert) panel.show(state)
+    return
+  }
+  const begin = () => {
     document.body.inert = false
     panel.show(latestState!)
+  }
+  if (!state.rehearsing) return begin()
+  const isNeeded = () => latestState?.view.kind === "rest"
+  void rehearse((scene) => panel.show(scene), state, isNeeded).then(() => {
+    begin()
     sooth.rehearsed()
   })
 })
