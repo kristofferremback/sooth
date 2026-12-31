@@ -10,6 +10,7 @@ code by email, both through WorkOS: those an owner invited, or anyone when the s
 - `apps/cli`: the `sooth` command
 - `apps/android`: the Android app
 - `apps/desktop`: the app for macOS and Linux
+- `apps/gateway`: lets the apps use speech and text models on a computer of your own
 - `packages/client`: connects to the server, for the CLI, the web app and the desktop app
 - `packages/protocol`: messages, API types and settings shared by all of them
 - `packages/crypto`: encryption and the recovery key
@@ -23,8 +24,9 @@ settings. If you lose it, nobody can open them again, including whoever runs the
 When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
 Reading and searching recordings happens on your own device.
 
-Your custom words, your snippets, your instructions for the cleanup, which recordings you pinned and your choice of
-models are locked by your devices before the server gets them, each as a piece of its own. When one changes, your other
+Your custom words, your snippets, your instructions and prompts for the cleanup, which recordings you pinned, your choice
+of models and how to reach your own ones are locked by your devices before the server gets them, each as a piece of its
+own. When one changes, your other
 devices get that piece and not the rest. A device without the recovery key can dictate, but without your words, snippets
 and settings.
 
@@ -166,6 +168,53 @@ The workflow "Signed desktop app", which every desktop release runs, makes `soot
 Mac app for its updates. The Mac app is signed with a certificate of our own and Apple hasn't checked it, so macOS
 refuses to open it the first time. Allow it under System Settings, Privacy & Security, with Open Anyway.
 
+## Your own models
+
+The gateway is a small program for Linux and macOS that takes the server's place while you dictate. It runs next to a
+speech model and a text model of yours, and the apps send it what they would otherwise send to the server. The audio and
+the text then never reach the server, OpenRouter or a transcription provider.
+
+You need ffmpeg, openssl and models that take requests the way OpenAI does. `POST /v1/audio/transcriptions` can be
+whisper.cpp or vLLM, and `POST /v1/chat/completions` can be Ollama, LM Studio, llama.cpp or vLLM. For example, with
+Ollama running already:
+
+```sh
+ollama pull qwen3:8b
+```
+
+And in a terminal that stays open, or as a service:
+
+```sh
+whisper-server -m ggml-large-v3-turbo.bin --port 8080 -l auto --inference-path /v1/audio/transcriptions
+```
+
+Then install the gateway, or update it, and run the `setup` command that this shows:
+
+```sh
+curl -fsSL https://sooth.seer.build/gateway.sh | sh
+```
+
+`setup` tries both models, keeps the gateway running in the background, and shows a link. Open it on one device where
+you are signed in, such as your phone. The browser asks before it connects the computer, and then every device of your
+account knows it, as a piece that the server can't open. They use it wherever they can reach it, for example over
+Tailscale. `sooth-gateway --help` lists the other commands, such as `link NAME` for someone else's account and `unlink
+NAME` to cut one off.
+
+- **Away:** when a device can't reach the gateway, the recording waits on that device until it can. "Use Sooth's models
+  meanwhile" under Settings sends it the usual way instead. That is off until someone switches it on.
+- **Encryption:** the gateway makes its own certificate, and the link carries it, so the apps trust that one and no other.
+  With `--no-tls` it uses plain HTTP, for behind a proxy with a certificate of its own or inside a network that already
+  encrypts.
+- **What is stored:** the gateway locks each recording with the account's public key and gives it to the device, which
+  passes it to the server. It deletes its own copy then, or after a week when no device came for it. It logs no words.
+- **What doesn't work with it:** a browser, which can only connect it, "Only my voice", and a device without the recovery
+  key, which uses Sooth's models. So does an app from before 0.11.
+
+Under "Whole prompts" in Settings, anyone can replace what the models are told, for Sooth's models and their own. A small
+model gets short prompts from the gateway when `setup` finds that it gets lost in Sooth's.
+
+From a checkout, `bun apps/gateway/src/index.ts` is the same program.
+
 ## Android
 
 Tap a text field in any app and a bubble appears with the keyboard. Tap it, talk, tap the checkmark, and the text lands
@@ -213,7 +262,8 @@ Publish a release on GitHub with a new tag on `main`. The desktop app and the An
 - `v1.2.3` is the desktop app, for Mac and Linux.
 - `android-v1.2.3` is the Android app.
 
-The workflow "Release" builds and signs the app with that version and attaches the files. If something fails, run the
+A desktop release also has the gateway, for `apps/web/src/public/gateway.sh` to install. The workflow "Release" builds and
+signs the app with that version and attaches the files. If something fails, run the
 failed jobs again within a day, or all of them later.
 
 A desktop release stays a pre-release until its files are there, so that sooth.seer.build/download keeps offering the one

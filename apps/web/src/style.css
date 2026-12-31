@@ -647,7 +647,7 @@ textarea {
 
   > .option {
     gap: 8px;
-    padding-inline: 14px;
+    padding-inline: min(14px, 2.8vw);
     white-space: nowrap;
   }
 }
@@ -1021,6 +1021,7 @@ mark {
 
 .instructions {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -1144,6 +1145,10 @@ mark {
   position: absolute;
   left: 0;
   color: var(--quiet);
+}
+
+.steps p {
+  margin: 8px 0;
 }
 
 .steps b {

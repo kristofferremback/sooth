@@ -1393,9 +1393,12 @@ test("should offer the app for the computer that someone is on first, before the
     const copy = page.getByRole("button", { name: "Copy command" })
     expect(await copy.getAttribute("class")).toBe(name === "Mac" ? "primary" : "tool")
     await visitor.see("curl -fsSL https://sooth.seer.build/install.sh | sh")
-    const script = await page.request.get("/install.sh")
-    expect(script.headers()["content-type"]).toStartWith("text/plain")
-    expect(await script.text()).toStartWith("#!/bin/sh")
+    await visitor.see("curl -fsSL https://sooth.seer.build/gateway.sh | sh")
+    for (const path of ["/install.sh", "/gateway.sh"]) {
+      const script = await page.request.get(path)
+      expect(script.headers()["content-type"]).toStartWith("text/plain")
+      expect(await script.text()).toStartWith("#!/bin/sh")
+    }
     await visitor.finish()
   }
 }, 20_000)
