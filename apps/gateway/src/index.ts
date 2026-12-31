@@ -10,6 +10,7 @@ import { startGateway } from "./server"
 import { seconds, setup, SETUP_OPTIONS, type SetupValues } from "./setup"
 
 const HELP = `Sooth gateway: your own models hear you, on your own computer.
+How to run them: https://sooth.seer.build/own-models
 
   setup            Choose the models and the address, start the gateway, and link your account
   link [NAME]      Make a link for another account. The same NAME again replaces the old link
@@ -85,8 +86,12 @@ const commands: Record<string, (home: Home, args: string[]) => unknown> = {
   async setup(home, args) {
     const isFirst = !home.links().length
     await setup(home, options(args, SETUP_OPTIONS) as SetupValues, say)
-    autostart.start()
-    say("The gateway is running.")
+    if (autostart.isPossible()) {
+      autostart.start()
+      say("The gateway is running.")
+    } else {
+      say("Nothing here can keep the gateway running. Run `sooth-gateway serve` yourself, also after a restart.")
+    }
     if (isFirst) link(home, FIRST_LINK)
   },
   link: (home, [name = FIRST_LINK]) => link(home, name),

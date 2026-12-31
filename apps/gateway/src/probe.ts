@@ -44,17 +44,19 @@ export async function checkSpeech(speech: Speech): Promise<number> {
 /** Finds out how to ask this model. Rejects when it doesn't answer at all. */
 export async function tuneText(model: Speech): Promise<GatewayConfig["text"]> {
   let accepted: object | null = null
-  let status = 0
+  let refusal = ""
   for (const extra of NO_THINKING) {
     const answer = await askShortly(model, extra)
-    status = answer.status
-    if (answer.status !== 200) continue
+    if (answer.refusal !== undefined) {
+      refusal = answer.refusal
+      continue
+    }
     accepted ??= extra
     if (!answer.text) continue
     accepted = extra
     break
   }
-  if (!accepted) throw new Error(`The text model answered ${status}`)
+  if (!accepted) throw new Error(`The text model answered ${refusal}`)
   const text = { ...model, extra: accepted as Record<string, unknown>, prompts: "full" as const }
   const { ms, isRight } = await checkText(text)
   return { ...text, prompts: isRight && ms < SLOW_MS ? "full" : "brief" }
@@ -69,20 +71,22 @@ export async function checkText(
   const timing = { ...DEFAULT_TIMING, cleanupAgainMs: TIDY_UP_MS }
   const service = textService({ text }, () => {})
   const { text: wrote, cleanup } = await tidyAgain(service, { ...asked, settings: DEFAULT_SETTINGS }, timing)
-  const isRight = cleanup === "cleaned" && /friday/i.test(wrote) && wrote.length < SAID.length * 1.5
+  const isRight =
+    cleanup === "cleaned" && /friday/i.test(wrote) && !/thursday/i.test(wrote) && wrote.length < SAID.length * 1.5
   return { ms: Math.round(performance.now() - startedAt), isRight, said: SAID, wrote }
 }
 
-async function askShortly({ url, model, apiKey }: Speech, extra: object): Promise<{ status: number; text?: string }> {
+async function askShortly({ url, model, apiKey }: Speech, extra: object): Promise<{ refusal?: string; text?: string }> {
   const messages = [{ role: "user", content: "Answer with only the word yes." }]
   const res = await fetch(`${url}/chat/completions`, {
     method: "POST",
-    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    // Some servers hang up after a refusal, and the next try mustn't go to the connection that is closing.
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", connection: "close" },
     body: JSON.stringify({ model, messages, max_tokens: 40, ...extra }),
     signal: AbortSignal.timeout(FIRST_ANSWER_MS),
   })
-  if (!res.ok) return { status: res.status }
+  if (!res.ok) return { refusal: `${res.status}: ${(await res.text()).slice(0, 300)}` }
   const { choices } = (await res.json()) as { choices?: { message?: { content?: string | null } }[] }
   // One that thinks anyway runs out of room before it says anything.
-  return { status: 200, text: choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?(<\/think>|$)/, "").trim() }
+  return { text: choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?(<\/think>|$)/, "").trim() }
 }
