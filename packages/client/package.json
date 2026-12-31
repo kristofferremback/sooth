@@ -19,6 +19,7 @@
     "./screen-terms": "./src/screen-terms.ts",
     "./snippets": "./src/snippets.ts",
     "./take-pages": "./src/take-pages.ts",
+    "./tries": "./src/tries.ts",
     "./time": "./src/time.ts",
     "./words": "./src/words.ts"
   },
