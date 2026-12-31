@@ -239,6 +239,20 @@ test("should transcribe a take again in the window", async () => {
   await window.see("Zebra2.")
 })
 
+test("should show the words as they will be typed as soon as someone pauses", async () => {
+  const computer = await Computer.ready()
+  computer.server.openRouter.answer = () => completion("One striped horse.")
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.stone.see("zebra1")
+  computer.server.provider.hears = 0
+  await computer.stone.see("One striped horse.")
+  expect(await computer.stone.run(() => document.body.innerText)).not.toMatch(/zebra/i)
+  await shoot("formatted")
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()).endsWith("One striped horse."), "the text")
+})
+
 test("should change its size under a pointer that stays where it is", async () => {
   const computer = await Computer.ready()
   const { x, y } = await computer.middleOf("#pebble")
