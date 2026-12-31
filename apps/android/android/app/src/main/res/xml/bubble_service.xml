@@ -4,5 +4,5 @@
     android:accessibilityFlags="flagInputMethodEditor|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/service_description"
-    android:settingsActivity="build.seer.sooth.MainActivity"
+    android:settingsActivity="build.seer.sooth.SettingsActivity"
     android:summary="@string/service_summary" />

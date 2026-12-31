@@ -303,6 +303,22 @@ test("should refuse a recovery key that isn't whole or is someone else's", async
   await phone.see("That isn’t a whole recovery key. Check for missing or mistyped characters.")
 })
 
+test("should open its settings from Android's, also when it is open already", async () => {
+  await signIn()
+  for (const before of ["closed", "open", "killed"]) {
+    if (before === "killed") {
+      await phone.goHome()
+      await phone.kill()
+    }
+    await phone.openAppInfo()
+    await phone.scrollTo(/^Additional settings in the app/)
+    await phone.press(/^Additional settings in the app/)
+    await phone.see("Read the screen")
+    await phone.press("History")
+    await phone.seeGo(/^Read the screen/)
+  }
+})
+
 test("should change words, settings and devices from the phone", async () => {
   await signIn()
   await phone.openApp()

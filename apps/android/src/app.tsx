@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
-import { AppState } from "react-native"
-import { Home } from "./home"
+import { AppState, Linking } from "react-native"
+import { Home, type Tab } from "./home"
 import NativeSooth, { type RecentText, type SoothState } from "./NativeSooth"
 import { missingStep, SetUp } from "./set-up"
 import { SigningIn, useSignIn, Welcome } from "./sign-in"
@@ -46,19 +46,31 @@ export function App() {
   )
 }
 
+/** Where the app opens. MainActivity gives it an address when someone comes for its settings. */
+function useFirstTab() {
+  const [tab, setTab] = useState<Tab | null>(null)
+  useEffect(() => {
+    void Linking.getInitialURL().then((url) => setTab(url ? "settings" : "takes"))
+    const comings = Linking.addEventListener("url", () => setTab("settings"))
+    return () => comings.remove()
+  }, [])
+  return tab
+}
+
 /** What there is to do before the app can be used, or else the app. */
 function Shown() {
   const { phone, failed, refresh } = usePhone()
   const signIn = useSignIn()
+  const firstTab = useFirstTab()
   const { kind } = signIn.state
   if (!phone && failed) return <Unreadable />
-  if (!phone || kind === "loading") return null
+  if (!phone || !firstTab || kind === "loading") return null
   if (kind === "waiting" || kind === "denied" || kind === "expired") return <SigningIn signIn={signIn} />
   const { state, recent } = phone
   if (!state.email) return <Welcome signIn={signIn} />
   const step = state.signedIn ? missingStep(state) : null
   if (step) return <SetUp step={step} stuck={state.accessibility === "stuck"} refresh={refresh} />
-  return <Home state={state} recent={recent} signIn={signIn} />
+  return <Home {...{ state, recent, signIn, firstTab }} />
 }
 
 /** Not the same as being signed out, and usually over in a moment. */

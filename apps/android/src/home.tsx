@@ -1,10 +1,11 @@
 import type { IconName } from "@sooth/client/icons"
 import { DOCK, seatOf } from "@sooth/client/one-stone"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue, useEffect, useState } from "react"
 import {
   Animated,
   Easing,
   KeyboardAvoidingView,
+  Linking,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -32,11 +33,12 @@ const TABS = [
 export type Tab = (typeof TABS)[number]["id"]
 
 /** Signed out there is only what the phone itself has. */
-export function Home({ state, recent, signIn }: { state: SoothState; recent: RecentText[]; signIn: SignIn }) {
+export function Home(props: { state: SoothState; recent: RecentText[]; signIn: SignIn; firstTab: Tab }) {
+  const { state, recent, signIn, firstTab } = props
   const { signedIn, unlocked } = state
   const wide = useWide()
   const { right, bottom, left } = useInsets()
-  const [chosen, setTab] = useState<Tab>("takes")
+  const [chosen, setTab] = useState<Tab>(firstTab)
   const [unlocking, setUnlocking] = useState(false)
   /** What the stone holds, of what is on the screen. */
   const [openId, setOpenId] = useState<string | null>(null)
@@ -60,6 +62,10 @@ export function Home({ state, recent, signIn }: { state: SoothState; recent: Rec
     setTyped(null)
     setTab(next)
   }
+  useEffect(() => {
+    const comings = Linking.addEventListener("url", () => choose("settings"))
+    return () => comings.remove()
+  }, [])
   const unlock = () => {
     setOpenId(null)
     setUnlocking(true)
