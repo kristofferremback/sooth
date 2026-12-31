@@ -11,7 +11,8 @@ export function Transparency() {
       <Section title="Only you">
         <ul className="points">
           <li>Your recordings: the sound, what you said and what was written.</li>
-          <li>Your words, your snippets and your instructions.</li>
+          <li>Your words, your snippets, your instructions and your prompts.</li>
+          <li>Where your own models are and what lets your devices in there, if you connected any.</li>
         </ul>
         <p>
           All of it is stored locked. Only your recovery key opens it, and that key never reaches the server unlocked. So
@@ -62,6 +63,17 @@ export function Transparency() {
         <p>
           WorkOS signs you in, so it knows your email address and when you signed in. If you use Google, Google knows that
           too, and WorkOS gets the name and picture you have there. They get nothing else from Sooth.
+        </p>
+      </Section>
+      <Section title="If you use your own models">
+        <p>
+          Your devices send the sound and everything else to the computer you connected, and not to this server or those
+          companies. That computer locks the recording with your key, and your device brings it here. This server then
+          only sees when you recorded something, for how long, and that it was with your own models.
+        </p>
+        <p>
+          A device without your recovery key, or with an older version of Sooth, doesn’t know about your models and uses
+          Sooth’s. So do all of them while yours can’t be reached, but only if you chose that.
         </p>
       </Section>
       <Section title="Whoever runs this server">

@@ -13,6 +13,7 @@ function thisSystem(): System | null {
 }
 
 const INSTALL = "curl -fsSL https://sooth.seer.build/install.sh | sh"
+const INSTALL_GATEWAY = "curl -fsSL https://sooth.seer.build/gateway.sh | sh"
 
 function Mac({ button }: { button: string }) {
   return (
@@ -68,6 +69,35 @@ const Android = () => (
   </Section>
 )
 
+const Gateway = () => (
+  <Section title="Your own models">
+    <p className="quiet">
+      For the apps to use a speech model and a text model on a computer of yours, with Linux or macOS, instead of
+      Sooth’s.
+    </p>
+    <ol className="steps">
+      <li>
+        Start the models there, with anything that takes requests the way OpenAI does: whisper.cpp or vLLM for speech,
+        and Ollama, LM Studio, llama.cpp or vLLM for text.
+      </li>
+      <li>
+        Run this there, also to update:
+        <p>
+          <code className="key">{INSTALL_GATEWAY}</code>
+        </p>
+        <CopyButton text={INSTALL_GATEWAY} label="Copy gateway command" look="tool" />
+      </li>
+      <li>
+        Run the <b>setup</b> command that it shows, and open the link you get on any one of your devices. All of them
+        have it then, and use it wherever they can reach that computer, for example over Tailscale.
+      </li>
+    </ol>
+    <p>
+      <a href="/gateway.sh">Read what the command does</a> first if you like. The apps use the models, not this website.
+    </p>
+  </Section>
+)
+
 const APPS: Record<System, (props: { button: string }) => ReactNode> = { mac: Mac, linux: Linux, android: Android }
 
 /** The one for this computer comes first. */
@@ -80,6 +110,7 @@ export function Download() {
         const App = APPS[system]
         return <App key={system} button={system === mine ? "primary" : "tool"} />
       })}
+      <Gateway />
     </Screen>
   )
 }

@@ -12,7 +12,10 @@ export function Privacy() {
           Sooth turns what you say into text. It’s made and run by Kristoffer Remback in Sweden, who is responsible for
           your data. Questions or requests: <Email />.
         </p>
-        <p>This covers the Sooth apps for Android, Mac and Linux, the command line program and sooth.seer.build.</p>
+        <p>
+          This covers the Sooth apps for Android, Mac and Linux, the command line program, the gateway for your own
+          models and sooth.seer.build.
+        </p>
       </div>
       <Section title="What Sooth uses while you dictate">
         <ul className="points">
@@ -24,7 +27,7 @@ export function Privacy() {
             27.3 calls System & App Protection Override. On Linux it only gets the name of the app. You can switch this
             off in the app’s settings.
           </li>
-          <li>Your own words, your instructions, the phrases of your snippets and your choice of models.</li>
+          <li>Your own words, your instructions or prompts, the phrases of your snippets and your choice of models.</li>
         </ul>
         <p>
           The text of a snippet isn’t sent to us: your device puts it where you said its phrase. The same goes for what
@@ -47,14 +50,27 @@ export function Privacy() {
           writes it to a disk or a log unlocked.
         </p>
       </Section>
+      <Section title="With your own models">
+        <p>
+          You can connect a computer with your own speech model and text model. Your devices then send all of the above
+          there instead of to us, and the companies that run models get none of it. That computer gives the recording
+          back locked, and your device sends us only that, with what we need for the list under “What we can see”. Whoever runs that computer can see what goes through it, and
+          is responsible for it.
+        </p>
+        <p>
+          When you choose to use Sooth’s models while yours can’t be reached, everything goes the usual way during that
+          time. So it does from a device without your recovery key or with an older version of Sooth, which don’t know
+          about your models.
+        </p>
+      </Section>
       <Section title="What is stored locked">
         <ul className="points">
           <li>
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
           </li>
           <li>
-            Your words and what they were misheard as, your snippets, instructions, pinned recordings and choice of
-            models.
+            Your words and what they were misheard as, your snippets, instructions, prompts, pinned recordings and
+            choice of models, and how your devices reach your own models if you connected any.
           </li>
         </ul>
         <p>
@@ -125,8 +141,8 @@ export function Privacy() {
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
               GitHub
             </a>{" "}
-            has the files of the Mac and Linux apps, and gets your IP address when you download one. The Mac app
-            downloads new versions of itself.
+            has the files of the Mac and Linux apps and of the gateway, and gets your IP address when you download one.
+            The Mac app downloads new versions of itself.
           </li>
         </ul>
         <p>
@@ -168,7 +184,8 @@ export function Privacy() {
       </Section>
       <Section title="Safety">
         <p>
-          Everything is sent over an encrypted connection. <a href={SOURCE_URL}>The code is open</a>, so anyone can
+          Everything is sent over an encrypted connection, except to a gateway that was set up without encryption by
+          whoever runs it. <a href={SOURCE_URL}>The code is open</a>, so anyone can
           check what it does. <Link href="/transparency">Who can see what</Link> explains what the locks can and can’t
           protect you from.
         </p>
