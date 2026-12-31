@@ -35,6 +35,10 @@ data class TakeContext(
     val selected: String = "",
 )
 
+/** What someone corrected before: [heard] was [word]. */
+@Serializable
+data class Mishearing(val word: String, val heard: String)
+
 /** The server uses its own defaults for what is null. */
 @Serializable
 data class TakeSettings(
@@ -43,6 +47,7 @@ data class TakeSettings(
     val cleanupModel: String? = null,
     val cleanupLevel: String? = null,
     val cleanupInstructions: String? = null,
+    val mishearings: List<Mishearing>? = null,
 )
 
 /** What someone has set up for every take: also what they may say for a text that the server doesn't get to see. */

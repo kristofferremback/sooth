@@ -1,10 +1,13 @@
 package build.seer.sooth
 
 import build.seer.sooth.take.AccountSettings
+import build.seer.sooth.take.Change
 import build.seer.sooth.take.Credentials
+import build.seer.sooth.take.Mishearing
 import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.Sealer
+import build.seer.sooth.take.Server
 import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeFile
 import build.seer.sooth.take.TakeFront
@@ -34,6 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -119,7 +123,7 @@ class TakesTest {
             troubles += problem
         }
 
-        override suspend fun deliver(text: RecentText, replaces: String?) {
+        override suspend fun deliver(text: RecentText, replaces: String?, filledIn: Boolean) {
             typed += text.text
             this.replaces += replaces
         }
@@ -210,6 +214,26 @@ class TakesTest {
         assertEquals("zebra1 ⟦zebra2⟧", backend.recordings().single().text)
         assertEquals(listOf("zebra1 ⟦zebra2⟧"), phone.recent.list().map { it.text })
         assertEquals("zebra1 Ada", fillIn("zebra1 ⟦zebra2⟧", phone.settings.known().snippets))
+    }
+
+    @Test
+    fun `should learn a word for all devices, and forget it again`() {
+        val server = Server(http, backend.origin, backend.token)
+        fun learn(heard: String) = runBlocking {
+            checkNotNull(phone.settings.learn(server, Change(heard, "Åsa", "Call Åsa.")))
+        }
+        assertNull(runBlocking { phone.settings.learn(server, Change("sound", "stone", "Move the stone.")) })
+        backend.tell("lesson")
+        val (word, forget) = learn("Osa")
+        assertEquals("Åsa", word)
+        val (_, forgetSecond) = learn("Oosa")
+        val both = listOf(Mishearing("Åsa", "Oosa"), Mishearing("Åsa", "Osa"))
+        assertEquals(both, backend.mishearings())
+        assertEquals(both, runBlocking { phone.settings.latest(server) }.settings.mishearings)
+        runBlocking { forgetSecond(server) }
+        assertEquals(both.drop(1), backend.mishearings())
+        runBlocking { forget(server) }
+        assertEquals(listOf("Threa"), runBlocking { phone.settings.latest(server) }.settings.words)
     }
 
     @Test

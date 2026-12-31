@@ -44,6 +44,8 @@ const actions: Record<string, () => unknown> = {
     await settings.saveSnippet({ phrase: "zebra2", text: "Ada" })
     await settings.change({ cleanupLevel: "off" })
   },
+  lesson: () => void (server.openRouter.lesson = () => "<meaning>A name.</meaning><word>Åsa</word>"),
+  mishearings: async () => (await backend.settings()).get().mishearings,
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
 }
 

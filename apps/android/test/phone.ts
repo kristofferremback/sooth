@@ -218,15 +218,17 @@ export class Phone {
     await this.shell("input keyevent KEYCODE_PASTE")
   }
 
-  /** Up, until it is on the screen and nothing moves any more. */
+  /** Up, until it is on the screen, clear of the tabs at the bottom, and nothing moves any more. */
   async scrollTo(name: string | RegExp): Promise<void> {
     let last = ""
     for (let i = 0; i < 40; i++) {
-      const found = await this.see(name, 300).catch(() => null)
+      const tabs = await this.see("History", 300).catch(() => null)
+      const seen = await this.see(name, 300).catch(() => null)
+      const found = seen && (!tabs || seen.at[1] < tabs.at[1] - 200) ? seen : null
       const at = found ? found.at.join() : ""
       if (at && at === last) return
       last = at
-      if (!found) await this.shell("input swipe 500 1100 500 500 300")
+      if (!found) await this.shell("input swipe 500 1100 500 700 600")
       await Bun.sleep(400)
     }
     throw new Error(`${name} isn't on the screen`)

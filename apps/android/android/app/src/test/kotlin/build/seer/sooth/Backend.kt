@@ -1,5 +1,6 @@
 package build.seer.sooth
 
+import build.seer.sooth.take.Mishearing
 import java.io.Closeable
 import java.io.File
 import java.nio.ByteBuffer
@@ -65,6 +66,8 @@ class Backend : Closeable {
     fun record(): Sealed = json.decodeFromString(tell("record"))
 
     fun recordings(): List<Recording> = json.decodeFromString(tell("recordings"))
+
+    fun mishearings(): List<Mishearing> = json.decodeFromString(tell("mishearings"))
 
     fun diagnostics(): List<Diagnostic> = json.decodeFromString(tell("diagnostics"))
 

@@ -6,6 +6,7 @@ import android.net.Network
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import build.seer.sooth.take.AccountSettings
+import build.seer.sooth.take.Change
 import build.seer.sooth.take.Credentials
 import build.seer.sooth.take.LinkKey
 import build.seer.sooth.take.RecentText
@@ -156,6 +157,15 @@ class Sooth(private val context: Context) {
                 }
             }
         }
+    }
+
+    /** Whether there is anywhere to keep what is learned, and it is all right for a model to see it. Reads files. */
+    val canLearn: Boolean
+        get() = accountSettings.canLearn
+
+    /** The word in it that no machine could know, which is among the account's words now, and what takes it back. */
+    suspend fun learn(change: Change): Pair<String, suspend () -> Unit>? = ask { server ->
+        accountSettings.learn(server, change)?.let { (word, forget) -> word to suspend { ask(forget) } }
     }
 
     fun stopRunningAgain() = again.stop()

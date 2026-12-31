@@ -41,8 +41,9 @@ open class Panel(context: Context, look: Look) : LinearLayout(context) {
 }
 
 /** What happened, and at most one thing to do about it. Without a text it is the stone's menu. */
-class Notice(val text: String?, val action: Action? = null, val copied: Boolean = false) {
+class Notice(val text: String?, val action: Action? = null, val copied: Boolean = false, val learned: List<Learned>? = null) {
     class Action(val label: String, val run: () -> Unit)
+    class Learned(val word: String, val undo: () -> Unit)
 
     val isMenu = text == null
 }

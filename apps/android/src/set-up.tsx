@@ -127,6 +127,10 @@ function Accessibility() {
         never reads password fields.
       </Words>
       <Words style={styles.next}>
+        For up to three minutes after it typed something, Sooth watches that field, to learn the names you correct. You
+        can switch this and the reading off in the settings.
+      </Words>
+      <Words style={styles.next}>
         In the settings, look for “Sooth bubble” under Installed apps or Downloaded apps.
       </Words>
       <View style={styles.buttons}>

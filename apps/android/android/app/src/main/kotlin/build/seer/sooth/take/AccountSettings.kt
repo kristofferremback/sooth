@@ -10,13 +10,28 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val WORDS_MAX = 100
+private const val HEARD_AS_MAX = 3
+
+/** Another device would have to change the same word again and again. */
+private const val WRITE_ATTEMPTS = 3
 
 /** Longer than this a take doesn't wait for what changed on other devices. Nothing said meanwhile is lost. */
 private const val REFRESH_WITHIN_MS = 2_000L
 private val json = Json { ignoreUnknownKeys = true }
+private val JSON_TYPE = "application/json".toMediaType()
 
 /** The server gets the settings, and of the snippets only what someone says for them. */
 class Known(val settings: TakeSettings = TakeSettings(), val snippets: List<Snippet> = emptyList())
@@ -41,6 +56,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     private class Content(
         val kind: String,
         val word: String = "",
+        val heardAs: List<String> = emptyList(),
         val phrase: String = "",
         val addedAt: Double = 0.0,
         val text: String = "",
@@ -48,6 +64,21 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val cleanupModel: String? = null,
         val cleanupLevel: String? = null,
     )
+
+    @Serializable
+    private class NewPiece(val version: Int, val content: String?)
+
+    /** What `POST /api/learn` takes and answers. */
+    @Serializable
+    private class Correction(
+        val heard: String,
+        val written: String,
+        val sentence: String,
+        val cleanupModel: String? = null,
+    )
+
+    @Serializable
+    private class Lesson(val word: String?, val heard: String?)
 
     private val refreshing = Mutex()
     private var stored: Stored? = null
@@ -63,6 +94,77 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
 
     /** Those that are on the phone already. */
     fun known(): Known = read { open(read(it)) }
+
+    /** Not without the recovery key, nor for someone who doesn't want their text to go to a model. */
+    val canLearn: Boolean
+        get() = try {
+            vault.isOpen && known().settings.cleanupLevel != "off"
+        } catch (error: IOException) {
+            logFailure("Reading the settings", error)
+            false
+        }
+
+    /** The word that was learned from it, if there was one to learn, and what takes it back. */
+    suspend fun learn(server: Server, change: Change): Pair<String, suspend (Server) -> Unit>? =
+        withContext(Dispatchers.IO) {
+            val settings = known().settings
+            val correction = Correction(change.heard, change.written, change.sentence, settings.cleanupModel)
+            val request = server.request("/api/learn").post(correction.toBody()).build()
+            val lesson = json.decodeFromString<Lesson>(server.ask(request))
+            val word = lesson.word ?: return@withContext null
+            val isNew = settings.words.orEmpty().none { it.equals(word, ignoreCase = true) }
+            if (isNew && settings.words.orEmpty().size >= WORDS_MAX) return@withContext null
+            val name = "word|${word.lowercase()}"
+            var before: JsonObject? = null
+            write(server, name) { known ->
+                before = known
+                val heardAs = known?.get("heardAs")?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+                buildJsonObject {
+                    put("kind", "word")
+                    put("addedAt", System.currentTimeMillis())
+                    known?.forEach { (key, value) -> put(key, value) }
+                    put("word", word)
+                    putJsonArray("heardAs") {
+                        for (heard in (listOfNotNull(lesson.heard) + heardAs).distinct().take(HEARD_AS_MAX)) add(heard)
+                    }
+                }
+            }
+            word to { later -> withContext(Dispatchers.IO) { write(later, name) { before } } }
+        }
+
+    /** What this device gets to know of it is what it asks for when the next take starts. */
+    private suspend fun write(server: Server, name: String, next: (JsonObject?) -> JsonObject?) {
+        repeat(WRITE_ATTEMPTS) {
+            val userId = vault.userId ?: return
+            val box = vault.pieces ?: return
+            refresh(server, userId)
+            val id = box.idOf(name)
+            val old = read(userId).pieces.find { it.id == id }
+            val content = next(old?.content?.let { json.parseToJsonElement(box.open(id, old.version, it)).jsonObject })
+            val version = (old?.version ?: 0) + 1
+            val piece = NewPiece(version, content?.let { box.seal(id, version, it.toString()) })
+            val (code) = server.http.newCall(server.request("/api/pieces/$id").put(piece.toBody()).build()).answer()
+            // Another device was first.
+            if (code != 409) return checkAnswer(code)
+        }
+        throw RefusedException(BROKEN)
+    }
+
+    private inline fun <reified Body> Body.toBody() = json.encodeToString(this).toRequestBody(JSON_TYPE)
+
+    private suspend fun Server.ask(request: Request): String {
+        val (code, body) = http.newCall(request).answer()
+        checkAnswer(code)
+        return body.decodeToString()
+    }
+
+    private fun checkAnswer(code: Int) {
+        if (code == 401) throw RefusedException(UNAUTHORIZED)
+        if (code !in 200..299) throw RefusedException(BROKEN)
+    }
+
+    private fun Server.request(path: String) =
+        Request.Builder().url(origin + path).header("authorization", "Bearer $token")
 
     private inline fun read(known: (userId: String) -> Known): Known = try {
         vault.userId?.let(known) ?: Known()
@@ -81,10 +183,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
 
     private suspend fun refresh(server: Server, userId: String) = refreshing.withLock {
         val known = read(userId)
-        val request = Request.Builder()
-            .url("${server.origin}/api/pieces?after=${known.number}")
-            .header("authorization", "Bearer ${server.token}")
-            .build()
+        val request = server.request("/api/pieces?after=${known.number}").build()
         val (code, body) = try {
             server.http.newCall(request).answer()
         } catch (_: IOException) {
@@ -125,12 +224,14 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             }
         }
         val choices = contents.find { it.kind == "choices" }
+        val words = contents.filter { it.kind == "word" }.sortedBy { it.addedAt }.take(WORDS_MAX)
         val settings = TakeSettings(
-            words = contents.filter { it.kind == "word" }.sortedBy { it.addedAt }.take(WORDS_MAX).map { it.word },
+            words = words.map { it.word },
             transcriptionModel = choices?.transcriptionModel,
             cleanupModel = choices?.cleanupModel,
             cleanupLevel = choices?.cleanupLevel,
             cleanupInstructions = contents.find { it.kind == "instructions" }?.text,
+            mishearings = words.flatMap { known -> known.heardAs.map { Mishearing(known.word, it) } },
         )
         val snippets = contents.filter { it.kind == "snippet" }.take(SNIPPETS_MAX).map { Snippet(it.phrase, it.text) }
         return Known(settings, snippets)

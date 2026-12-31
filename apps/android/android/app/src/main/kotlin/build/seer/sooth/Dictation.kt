@@ -66,6 +66,12 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             notice(R.string.notice_failed)
         }
     private val screen = ScreenReader(service)
+    private val learning = Learning(sooth, scope, { service.inputMethod }) { word, undo ->
+        // Together with what is still in view, or nobody could take that back.
+        val learned = notice?.learned.orEmpty() + Notice.Learned(word, undo)
+        val text = service.getString(R.string.notice_learned, learned.joinToString(" and ") { "“${it.word}”" })
+        notice(Notice(text, Notice.Action(text(R.string.undo)) { learned.forEach { it.undo() } }, learned = learned))
+    }
     val bubble = Bubble(service, sooth.settings, this)
     private var recording: Recording? = null
 
@@ -105,6 +111,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     /** The service is going away. What was said so far is still turned into text. */
     fun close() {
         recording?.let(::end)
+        learning.stop()
         sooth.takes.hide()
         closed = true
         scope.cancel()
@@ -116,6 +123,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     fun settingsChanged() = bubble.hide(!sooth.settings.bubbleShown)
 
     fun stopForSignOut() {
+        learning.stop()
         recording?.let(::end)
         closeNotice()
     }
@@ -139,6 +147,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             },
             onEnd = { error -> onMain { recorded(id, file.length > 0, error) } },
         )
+        learning.stop()
         recorder.start()
         recording = Recording(id, recorder)
         RecordingService.start(service) { change(id) { unprotected = true } }
@@ -208,7 +217,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     override fun trouble(id: String, problem: String?) = change(id) { trouble = problem }
 
-    override suspend fun deliver(text: RecentText, replaces: String?) {
+    override suspend fun deliver(text: RecentText, replaces: String?, filledIn: Boolean) {
         // Nothing that was said can be about the selected text when nobody saw that.
         val replaced = replaces.takeIf { sooth.settings.readScreen }
         val typed = try {
@@ -221,6 +230,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         if (typed == Typed.WITHOUT_PASTE) {
             notice(if (text.text == PASTE_MARK) R.string.notice_no_paste else R.string.notice_paste_missing)
         } else if (typed == Typed.YES) {
+            if (!filledIn) learning.follow(text.text)
             done?.cancel()
             done = scope.launch {
                 delay(DONE_MS)

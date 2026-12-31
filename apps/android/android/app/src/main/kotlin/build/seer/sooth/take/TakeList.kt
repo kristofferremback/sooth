@@ -33,9 +33,10 @@ interface TakeFront {
 
     /**
      * Puts the text where the person is typing, and what they copied at each [PASTE_MARK] in it, or says where it went
-     * instead. Null [replaces] any selected text, and otherwise it is the only one that may be replaced.
+     * instead. Null [replaces] any selected text, and otherwise it is the only one that may be replaced. What was put in
+     * for a phrase, as [filledIn] says, isn't for the server.
      */
-    suspend fun deliver(text: RecentText, replaces: String?)
+    suspend fun deliver(text: RecentText, replaces: String?, filledIn: Boolean)
 
     /** There were no words in it. */
     fun empty()
@@ -83,6 +84,7 @@ class TakeList(
         var events: Channel<TakeEvent>? = null
         var recorded = resumed
         var text: RecentText? = null
+        var filledIn = false
 
         /** See [TakeFront.deliver]. */
         var replaces: String? = null
@@ -338,6 +340,7 @@ class TakeList(
             "cleaned" -> take.context.selected
             else -> ""
         }
+        take.filledIn = hasMarks(words)
         take.text = text.copy(text = fillIn(words, take.snippets))
         if (take in front) deliver() else if (words.isNotEmpty()) notifyReady(text)
         sendNext()
@@ -357,7 +360,7 @@ class TakeList(
                         when {
                             text.text.isEmpty() -> shown?.empty()
                             shown == null -> notifyReady(text)
-                            else -> shown.deliver(text, take.replaces)
+                            else -> shown.deliver(text, take.replaces, take.filledIn)
                         }
                     } catch (error: CancellationException) {
                         throw error
