@@ -533,6 +533,65 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await visitor.finish(/ERR_INTERNET_DISCONNECTED/)
 }, 20_000)
 
+test("should try instructions on someone's own recordings before they are saved", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const key = await visitor.setUp()
+  const dictate = await visitor.dictation()
+  for (const word of [1, 2, 3, 4]) await dictate(word, 9)
+  const open = async () => {
+    await page.getByRole("link", { name: "Settings" }).click()
+    await page.getByRole("button", { name: /^Your instructions/ }).click()
+    await visitor.still()
+  }
+  const tries = page.locator(".try")
+  const pin = visitor.button("Try your instructions on this")
+
+  // Without the nine, but not for one of them.
+  server.openRouter.answer = ({ system, transcript }) => {
+    if (transcript.includes("zebra3")) return new Response("no", { status: 502 })
+    const text = system.includes("Leave out nines") ? transcript.replace(" zebra9", "") : transcript
+    return completion(text.toUpperCase())
+  }
+  await open()
+  await page.getByLabel("How should your text turn out?").fill("Leave out nines")
+  await visitor.button("Try").click()
+  await tries.getByText("ZEBRA4", { exact: true }).waitFor()
+  await tries.getByText("ZEBRA2", { exact: true }).waitFor()
+  await visitor.see("Tidying up didn’t work this time. Try again.")
+  expect(await tries.count()).toBe(3)
+  expect(await tries.first().locator("del").innerText()).toBe("ZEBRA9")
+  await visitor.see("These are your latest")
+  expect(server.openRouter.requests.at(-1)!.user).toContain("zebra9")
+  expect((await visitor.settings(key)).get().cleanupInstructions).toBe("")
+
+  // The one that someone pinned, also when that isn't one of the latest.
+  await page.getByRole("link", { name: "History" }).click()
+  await page.locator(".take", { hasText: "ZEBRA1" }).click()
+  await visitor.still()
+  await pin.click()
+  await visitor.see("Your instructions will be tried on this one.")
+  await open()
+  await page.getByLabel("How should your text turn out?").fill("Leave out nines")
+  await visitor.button("Try").click()
+  await tries.getByText("ZEBRA1", { exact: true }).waitFor()
+  expect(await tries.count()).toBe(1)
+  expect(await tries.getByRole("button", { name: /^Try your instructions on this, Today / }).getAttribute("aria-pressed")).toBe("true")
+  await visitor.button("Save instructions").click()
+  while (!(await visitor.settings(key)).get().cleanupInstructions) await Bun.sleep(20)
+  await page.getByLabel("How should your text turn out?").fill("")
+  await visitor.button("Try").click()
+  await visitor.see(", stays the same")
+
+  await page.getByRole("link", { name: "History" }).click()
+  await page.locator(".take", { hasText: "ZEBRA1" }).click()
+  await visitor.button("Delete").click()
+  await visitor.button("Delete for good").click()
+  while ((await visitor.settings(key)).getExamples().length) await Bun.sleep(20)
+  await visitor.finish(/status of 502/)
+}, 20_000)
+
 test("should let a device in through sign-in, and remove it again", async () => {
   const server = startServer()
   const start = async (name: string) =>

@@ -79,7 +79,7 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
       {pathname === "/usage" ? (
         <UsageScreen />
       ) : pathname === "/settings" ? (
-        <SettingsScreen live={live.settings} />
+        <SettingsScreen live={live} />
       ) : pathname === "/words" ? (
         <Words settings={live.settings} />
       ) : (

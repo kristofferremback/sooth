@@ -1,7 +1,7 @@
 import { ApiRequestError, TakeError } from "@sooth/client"
 import type { IconName } from "@sooth/client/icons"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
-import { SNIPPETS_MAX, WORDS_MAX } from "@sooth/protocol"
+import { EXAMPLES_MAX, SNIPPETS_MAX, WORDS_MAX } from "@sooth/protocol"
 import {
   Component,
   createContext,
@@ -25,12 +25,13 @@ export function explain(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
     if (error.code === "too_many_snippets") return `There’s room for ${SNIPPETS_MAX} snippets. Remove one first.`
+    if (error.code === "too_many_examples") return `There’s room for ${EXAMPLES_MAX} pins. Unpin one first.`
     if (error.code === "account_changed") return "This browser is signed in to another account now."
     if (error.code === "not_deleted") return "Your account isn’t deleted yet. Try again in a moment."
     if (error.status === null) return UNREACHABLE
     if (error.status === 404) return "That’s already gone. Reload the page to see what’s left."
   }
-  if (error instanceof TakeError) {
+  if (error instanceof TakeError || error instanceof ApiRequestError) {
     const why = error.code === "unreachable" ? UNREACHABLE : WHY_NOT_AGAIN[error.code]
     if (why) return why
   }
