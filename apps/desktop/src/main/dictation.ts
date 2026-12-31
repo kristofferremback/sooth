@@ -37,6 +37,8 @@ interface Surroundings {
   /** Resolves when the shortcut isn't held, whose keys would make something else of pasting. */
   shortcutReleased(): Promise<void>
   read(withTexts: boolean, withinMs: number): Promise<Screen>
+  /** False when someone has to allow it first. */
+  mayType(): boolean
   paste(text: string): Promise<boolean>
   /** What someone has copied, or nothing when that isn't text. */
   copied(): Promise<string>
@@ -308,7 +310,11 @@ export class Dictation implements Talks {
       this.around.notify(text)
     } else {
       this.around.copy(text)
-      this.tell({ text: "Couldn’t type it here, so it’s copied. It’s also in Sooth." })
+      if (this.around.mayType()) this.tell({ text: "Couldn’t type it here, so it’s copied. It’s also in Sooth." })
+      else {
+        const action = { label: "Let Sooth type", run: () => this.around.openWindow("/") }
+        this.tell({ text: "Your Mac doesn’t let Sooth type yet, so your text is copied.", action })
+      }
     }
     return false
   }

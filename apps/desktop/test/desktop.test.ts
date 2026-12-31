@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, expect, onTestFinished, setDefaultTimeout, test } from "bun:test"
 import { mkdirSync } from "node:fs"
 import { Computer } from "./computer"
 import { completion } from "../../server/test/harness"
@@ -7,6 +7,9 @@ import { Desk } from "./desk"
 import { until } from "./until"
 
 const isMac = process.platform === "darwin"
+/** Has a Mac that these tests may change: what is allowed on it, and its Applications folder. */
+const { SOOTH_APP } = process.env
+const hasOwnMac = isMac && !!process.env.CI && SOOTH_APP === "/Applications/Sooth.app"
 /** By its number, as xdotool sometimes takes the F8 that needs alt as well. */
 const CONTROL_F8 = isMac ? ["control", "f8"] : ["ctrl", "74"]
 /** For the ones who make it: the folder that gets pictures of the screen. */
@@ -263,6 +266,35 @@ test("should copy the text and say so when there is nowhere to type it", async (
   await computer.stone.see("Couldn’t type it here, so it’s copied. It’s also in Sooth.")
   await shoot("notice")
   expect(await desk.pasted()).toBe("Zebra1.")
+})
+
+test.if(hasOwnMac)("should say that the Mac doesn't let it type, and notice when it does", async () => {
+  const letType = async (allowed: boolean) => {
+    const change = `UPDATE access SET auth_value = ${allowed ? 2 : 0}
+      WHERE service = 'kTCCServiceAccessibility' AND client = 'build.seer.sooth'`
+    await Bun.$`sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" ${change}`
+    await Bun.$`sudo pkill tccd`.nothrow()
+  }
+  onTestFinished(() => letType(true))
+  await letType(false)
+  const computer = await Computer.ready(false)
+  await (await computer.window()).see("Without this, your shortcut does nothing")
+  await shoot("not-allowed")
+  await desk.write("text")
+  await computer.click(desk, "#pebble")
+  await computer.hears()
+  await computer.click(desk, "#finish")
+  await computer.stone.see("Your Mac doesn’t let Sooth type yet, so your text is copied.")
+  await shoot("not-allowed-notice")
+  expect(await desk.read()).toBe("")
+
+  await letType(true)
+  await until(async () => (await computer.state()).allowed.typing, "the permission", 20_000)
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await typed()
 })
 
 test("should record on without the server, and write the text when it is back", async () => {

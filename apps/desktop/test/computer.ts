@@ -51,12 +51,12 @@ export class Computer {
   }
 
   /** With someone signed in who can dictate. */
-  static async ready(): Promise<Computer> {
+  static async ready(mayType = true): Promise<Computer> {
     const computer = await Computer.start()
     const user = await computer.server.createUser()
     await computer.server.useFakeProvider(user.cookie, user.identity)
     await computer.signIn(user)
-    expect((await computer.state()).allowed).toEqual({ microphone: true, typing: true })
+    expect((await computer.state()).allowed).toEqual({ microphone: true, typing: mayType })
     return computer
   }
 

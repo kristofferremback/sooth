@@ -1,6 +1,7 @@
 import { OpenableRow } from "@sooth/web/row"
 import { Beginning } from "@sooth/web/takes"
 import { useEffect } from "react"
+import { OVERRIDE } from "../shared"
 import { Keys, sooth, useDesktop } from "./desktop"
 
 /** What the system has to allow first. Gone when it does. */
@@ -22,13 +23,7 @@ export function SetUp() {
         {!allowed.typing && platform === "mac" && (
           <li>
             <h2>Let Sooth type for you</h2>
-            <p>
-              Your Mac calls this Accessibility. Sooth uses it to notice your shortcut, to put the text where your
-              cursor is, and to read names on the screen while you dictate. Turn on Sooth in the list that opens.
-            </p>
-            <button className="primary" onClick={() => sooth.allow("typing")}>
-              Open System Settings
-            </button>
+            <LetType />
           </li>
         )}
         {!allowed.typing && platform === "linux" && (
@@ -39,6 +34,43 @@ export function SetUp() {
         )}
       </ul>
     </section>
+  )
+}
+
+/** Without it neither the shortcut nor typing works on a Mac. */
+function LetType() {
+  const { typingList } = useDesktop()
+  return (
+    <>
+      <p>
+        Without this, your shortcut does nothing and your text is only copied. Sooth uses it to notice the shortcut, to
+        put the text where your cursor is, and to read names on the screen while you dictate.
+      </p>
+      {typingList === OVERRIDE ? (
+        <>
+          <p>
+            Your Mac calls it {OVERRIDE} and warns you about it, as an app could do far more with it than Sooth does.
+          </p>
+          <ol className="steps">
+            <li>
+              In the list that opens, click <b>+</b> and choose Sooth. If it’s there already, first remove it with{" "}
+              <b>−</b>.
+            </li>
+            <li>
+              Click <b>Override System Protections</b>. With Choose Apps, the shortcut doesn’t work.
+            </li>
+            <li>
+              Click <b>OK</b> on every point, then <b>Allow</b>, and enter your password.
+            </li>
+          </ol>
+        </>
+      ) : (
+        <p>Your Mac calls it {typingList}. Turn on Sooth in the list that opens.</p>
+      )}
+      <button className="primary" onClick={() => sooth.allow("typing")}>
+        Open System Settings
+      </button>
+    </>
   )
 }
 
@@ -70,7 +102,7 @@ export function NoTakes() {
 }
 
 export function ShortcutSetting() {
-  const { capturing, prefs } = useDesktop()
+  const { allowed, capturing, prefs } = useDesktop()
   const stop = () => sooth.capture(false)
   useEffect(() => stop, [])
   useEffect(() => {
@@ -81,6 +113,13 @@ export function ShortcutSetting() {
     return () => window.removeEventListener("keydown", escape, true)
   }, [capturing])
   if (!useHasShortcut()) return null
+  if (!allowed.typing) {
+    return (
+      <OpenableRow icon="keyboard" name="Shortcut" value="Not allowed yet">
+        <p>First let Sooth type for you, at the top of this page.</p>
+      </OpenableRow>
+    )
+  }
   return (
     <OpenableRow icon="keyboard" name="Shortcut" value={<Keys shortcut={prefs.shortcut} />} onClose={stop}>
       <HowToTalk />

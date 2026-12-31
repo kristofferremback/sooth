@@ -2,6 +2,10 @@
 // one JSON object on a line. Whatever else is typed stays in here.
 import AppKit
 
+/** What the helper is started with to only answer that, with how it ends. */
+let IS_ALLOWED = "is-allowed"
+if CommandLine.arguments.contains(IS_ALLOWED) { exit(mayType() ? 0 : 1) }
+
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 
@@ -15,7 +19,7 @@ func obey(_ command: [String: Any]) {
   switch command["do"] as? String {
   case "watch": keys.watch(Shortcut(command))
   case "capture": keys.capture(command["on"] as? Bool ?? false)
-  case "ask": AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+  case "ask": askToType()
   case "read":
     let app = NSWorkspace.shared.frontmostApplication
     let deadline = Date(timeIntervalSinceNow: (command["withinMs"] as? Double ?? 200) / 1_000)
@@ -25,7 +29,7 @@ func obey(_ command: [String: Any]) {
     let front = NSWorkspace.shared.frontmostApplication
     let text = command["text"] as? String ?? ""
     Reader.queue.async {
-      let canType = Reader(front, Date(timeIntervalSinceNow: 0.2)).canType()
+      let canType = mayType() && Reader(front, Date(timeIntervalSinceNow: 0.2)).canType()
       DispatchQueue.main.async {
         guard canType else { return say(["id": id, "pasted": false]) }
         paster.paste(text) { say(["id": id, "pasted": $0]) }
