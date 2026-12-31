@@ -21,6 +21,8 @@ export class FakeModels {
   readonly heard: { text: string; prompt: string | null; ms: number }[] = []
   readonly asked: { model: string; max_tokens: number; messages: { content: string }[]; [extra: string]: unknown }[] =
     []
+  /** How many times someone hung up before it was done hearing. */
+  hungUp = 0
   /** How many of the next recordings it can't hear. */
   failures = 0
   hearMs = 0
@@ -44,6 +46,10 @@ export class FakeModels {
     const form = await req.formData()
     const samples = new Int16Array((await (form.get("file") as File).arrayBuffer()).slice(WAV_HEADER))
     await Bun.sleep(this.hearMs)
+    if (req.signal.aborted) {
+      this.hungUp++
+      return new Response()
+    }
     if (this.failures-- > 0) return new Response("no", { status: 503 })
     const words: number[] = []
     // A piece can begin anywhere in a word.
