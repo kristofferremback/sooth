@@ -12,7 +12,7 @@ export interface Store {
   keys: Keys
 }
 
-const DATABASE_FILE = "sooth.db"
+export const DATABASE_FILE = "sooth.db"
 const LOCAL_FILE = "local.db"
 
 /** Applied in order; `user_version` is how many have run. Never edit one that has shipped. */
@@ -149,6 +149,14 @@ const MIGRATIONS: (string | ((db: Database, keys: Keys) => void))[] = [
   `,
   lockEverything,
   forgetSettings,
+  `
+  CREATE TABLE IF NOT EXISTS backup_check (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    -- Written just before a backup is tried, to find it in there.
+    marked_at INTEGER NOT NULL,
+    worked_at INTEGER
+  ) STRICT;
+  `,
 ]
 
 /** Recordings were saved with all the settings of their account, where only the models belong. */

@@ -12,6 +12,14 @@ const EXTENSION = ".key"
 const copyName = (id: string) => `${FOLDER}${id}${EXTENSION}`
 /** How many copies are written or read at the same time. */
 const BATCH = 50
+const CHECKED = 20
+
+/** Why a new server couldn't start from the backup. Its code is all that gets logged. */
+export class BackupError extends Error {
+  constructor(readonly code: "restore_failed" | "damaged" | "old" | "key_missing" | "key_differs") {
+    super(code)
+  }
+}
 
 /**
  * The server's own lock on everything personal in the database. Each account has a key, and so does each recording and
@@ -110,6 +118,22 @@ export class Keys {
 
   unlockText(id: string, locked: string): string {
     return this.unlock(id, Buffer.from(locked, "base64")).toString()
+  }
+
+  /** Throws when a machine that has only the copies couldn't open everything. Reads a few of them, not all. */
+  async checkCopies(): Promise<void> {
+    const ids = this.local
+      .query<{ id: string }, []>("SELECT id FROM keys ORDER BY random()")
+      .all()
+      .map(({ id }) => id)
+    const copies = new Set(await this.blobs.list(FOLDER))
+    // It may have been destroyed since.
+    if (ids.some((id) => !copies.has(copyName(id)) && this.has(id))) throw new BackupError("key_missing")
+    for (const id of ids.slice(0, CHECKED)) {
+      const copy = await this.blobs.get(copyName(id)).catch(() => null)
+      const key = this.find(id)
+      if (key && !(copy && Buffer.from(key).equals(copy))) throw new BackupError("key_differs")
+    }
   }
 
   /** Lets the copies that are being written finish. The rest are written after the next start. */

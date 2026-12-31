@@ -1,0 +1,18 @@
+name: Backup
+
+# The server restores its own backup every day. This fails, and GitHub sends an email, when that stops working.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Restored within a day
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The server is away for a moment when it is updated.
+      - run: curl -fsS --retry 6 --retry-delay 20 --retry-all-errors https://sooth.seer.build/healthz/backup
