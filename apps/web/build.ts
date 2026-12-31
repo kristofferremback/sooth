@@ -67,7 +67,9 @@ export async function readWeb(): Promise<WebFiles> {
 }
 
 async function readFiles(directory: string): Promise<WebFiles> {
-  return new Map((await readdir(directory)).map((name) => [`/${name}`, Bun.file(join(directory, name))]))
+  // A browser shows a script that is text, and downloads any other.
+  const typeOf = (name: string) => (name.endsWith(".sh") ? { type: "text/plain;charset=utf-8" } : undefined)
+  return new Map((await readdir(directory)).map((name) => [`/${name}`, Bun.file(join(directory, name), typeOf(name))]))
 }
 
 interface SignInFailure {

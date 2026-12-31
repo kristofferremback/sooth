@@ -247,10 +247,10 @@ function useCopy(text: string) {
   return [copied, copy] as const
 }
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label, look = "tool" }: { text: string; label: string; look?: string }) {
   const [copied, copy] = useCopy(text)
   return (
-    <button className="tool" onClick={copy}>
+    <button className={look} onClick={copy}>
       <span aria-live="polite">{copied ? "Copied" : label}</span>
     </button>
   )

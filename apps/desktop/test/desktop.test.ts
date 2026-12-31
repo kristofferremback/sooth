@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, onTestFinished, setDefaultTimeout, test } from "bun:test"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Computer } from "./computer"
 import { completion } from "../../server/test/harness"
 import { AGAIN_MS } from "../src/main/press"
@@ -401,4 +403,25 @@ test("should listen to another shortcut when someone presses it in the settings"
   await computer.hears()
   await desk.keys("up", ...CONTROL_F8)
   await typed()
+})
+
+test.if(hasOwnMac)("should be installed by the script, over the one that is open", async () => {
+  await Computer.ready()
+  const before = (await Bun.$`pgrep -x Sooth`.text()).trim()
+  const dir = mkdtempSync(join(tmpdir(), "sooth-install-"))
+  onTestFinished(async () => {
+    await Bun.$`pkill -TERM -x Sooth`.nothrow()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await Bun.$`ditto ${SOOTH_APP} ${dir}/disk/Sooth.app`
+  await Bun.$`hdiutil create -quiet -srcfolder ${dir}/disk ${dir}/sooth.dmg`
+  // What is released is older than this.
+  const curl = `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp "${dir}/sooth.dmg" "$2"\n`
+  writeFileSync(join(dir, "curl"), curl, { mode: 0o755 })
+  const script = join(import.meta.dir, "../../web/src/public/install.sh")
+  const install = Bun.$`sh < ${Bun.file(script)}`.env({ ...process.env, PATH: `${dir}:${process.env.PATH}` })
+  expect(await install.text()).toContain("Sooth is in your Applications folder")
+  const after = await until(async () => (await Bun.$`pgrep -x Sooth`.nothrow().text()).trim(), "Sooth")
+  expect(after).not.toBe(before)
+  expect(await Bun.$`ls /Applications`.text()).not.toContain("Sooth.app.new")
 })
