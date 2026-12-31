@@ -17,5 +17,5 @@
     "noImplicitOverride": true,
     "noUnusedLocals": true
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/server", "apps/cli", "apps/web", "apps/desktop", "apps/android/scripts", "apps/android/test"]
+  "include": ["packages/*/src", "packages/*/test", "apps/server", "apps/cli", "apps/web", "apps/desktop", "apps/gateway", "apps/android/scripts", "apps/android/test"]
 }
