@@ -186,7 +186,7 @@ export function HeldTake(props: HeldProps) {
       {choice ? (
         <View style={styles.choice} accessibilityLiveRegion="polite">
           <Words size="small" voice="firm" color="quiet">
-            {describeNew(done.settings)}
+            {describeNew(done)}
           </Words>
           <Switch label="Which text" options={VERSIONS} value={version} onChange={setVersion} />
           <View style={styles.choices}>

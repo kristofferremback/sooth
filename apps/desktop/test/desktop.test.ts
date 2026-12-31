@@ -3,6 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Computer } from "./computer"
+import { Api } from "@sooth/client"
+import { LiveSettings } from "@sooth/client/live-settings"
+import { accountKeys } from "@sooth/client/link-device"
+import { TestGateway } from "../../gateway/test/test-gateway"
 import { completion } from "../../server/test/harness"
 import { AGAIN_MS } from "../src/main/press"
 import { Desk } from "./desk"
@@ -268,6 +272,46 @@ test("should transcribe a take again in the window", async () => {
   await window.press("Use the new text")
   await until(() => window.shows('[aria-label="Transcribe again"]'), "the end of the choice")
   await window.see("Zebra2.")
+})
+
+test("should have someone's own models do it all once another device has connected them", async () => {
+  const computer = await Computer.ready()
+  const { server, user } = computer
+  const gateway = new TestGateway()
+  onTestFinished(() => gateway.close())
+  gateway.models.hears = "zebra1"
+  gateway.models.tidyUp = () => completion("Horse1.")
+  const api = new Api(server.baseUrl, user.token)
+  const { settings } = await LiveSettings.load(api, accountKeys(user.id, user.identity).pieces)
+  await settings.connectGateway(gateway.link())
+  const window = await computer.window()
+  await window.press("Settings")
+  await window.see("Your own models")
+
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Horse1.", "the text")
+
+  await window.press("History")
+  await window.see("Horse1.")
+  gateway.models.tidyUp = () => completion("Horse2.")
+  await window.press("Transcribe again")
+  await window.see("Use the new text")
+  await window.see("Horse2.")
+
+  await gateway.stop()
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.stone.see("Can’t reach Desk. Still recording.")
+  await shoot("own-models-away")
+  gateway.start()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Horse2.", "the text that waited")
+  expect(server.provider.urls).toEqual([])
+  expect(server.openRouter.requests).toEqual([])
 })
 
 test("should show the words as they will be typed as soon as someone pauses", async () => {

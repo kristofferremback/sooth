@@ -1,25 +1,15 @@
-import { fetchAudio, TakeClient, type Api } from "@sooth/client"
+import { fetchAudio, type Api } from "@sooth/client"
+import type { Hear } from "@sooth/client/hear"
 import type { WriteAgain } from "@sooth/client/runs"
 import { SAMPLE_RATE } from "@sooth/protocol"
 
-/** Someone is looking at it, so after some eight seconds without getting any further it's better to say so. */
-const ATTEMPTS = 6
-
-export function writeAgainWith(api: Api, privateKey: CryptoKey, userId: string): WriteAgain {
+export function writeAgainWith(hear: Hear, api: Api, privateKey: CryptoKey, userId: string): WriteAgain {
   return async ({ id, context }, using, signal) => {
     const opus = await fetchAudio(api, privateKey, userId, id)
     signal.throwIfAborted()
     const pcm = await decode(opus)
     signal.throwIfAborted()
-    const take = new TakeClient(
-      api,
-      { context, ...using, save: false },
-      { interrupted: (attempt) => attempt >= ATTEMPTS && take.giveUp() },
-    )
-    signal.addEventListener("abort", () => take.cancel())
-    take.push(pcm)
-    take.finish()
-    return take.result
+    return hear(pcm, { context, ...using }, signal)
   }
 }
 

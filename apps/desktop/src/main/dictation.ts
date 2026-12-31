@@ -1,5 +1,6 @@
-import { fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError, type Api } from "@sooth/client"
-import type { LiveSettings } from "@sooth/client/live-settings"
+import { fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError } from "@sooth/client"
+import { explainOwn } from "@sooth/client/gateway"
+import type { LiveAccount } from "@sooth/client/live-account"
 import { findTerms } from "@sooth/client/screen-terms"
 import { CONTEXT_SELECTED_MAX, type CleanupOutcome, type TakeContext } from "@sooth/protocol"
 import type { Prefs, StoneView, Words } from "../shared"
@@ -35,7 +36,7 @@ interface Surroundings {
   microphoneAllowed(): boolean | "ask"
   askForMicrophone(): void
   /** Null for someone who can't dictate yet. */
-  account(): { api: Api; settings: Promise<LiveSettings | null> } | null
+  account(): Promise<LiveAccount> | null
   prefs(): Prefs
   /** Resolves when the shortcut isn't held, whose keys would make something else of pasting. */
   shortcutReleased(): Promise<void>
@@ -55,7 +56,7 @@ interface Surroundings {
 class Take {
   words = NO_WORDS
   silenced = false
-  trouble: string | null = null
+  trouble: Pick<TakeError, "code" | "gateway"> | null = null
   late = false
   private client: TakeClient | null = null
   private early: Uint8Array[] = []
@@ -254,33 +255,34 @@ export class Dictation implements Talks {
   }
 
   /** Until the server has saved it, or it is over in another way. */
-  private async send(take: Take, account: NonNullable<ReturnType<Surroundings["account"]>>): Promise<void> {
+  private async send(take: Take, account: Promise<LiveAccount>): Promise<void> {
     const { readScreen, pasteCopied } = this.around.prefs()
     const reading = readScreen ? this.around.read(true, CONTEXT_WITHIN_MS) : null
     // Without the settings the names would be wrong, so an unreachable server holds up the take, but not the recording.
-    const slow = setTimeout(() => this.change(take, { trouble: "unreachable" }), 3_000)
-    let known: [Screen | null, LiveSettings | null] | null
+    const slow = setTimeout(() => this.change(take, { trouble: { code: "unreachable", gateway: null } }), 3_000)
+    let known: [Screen | null, LiveAccount] | null
     try {
-      known = await Promise.race([Promise.all([reading, account.settings]), take.cancelled])
+      known = await Promise.race([Promise.all([reading, account]), take.cancelled])
     } catch (error) {
       return this.failed(take, error)
     } finally {
       clearTimeout(slow)
     }
     if (!known) return
-    const [screen, settings] = known
+    const [screen, live] = known
+    const { models, settings } = live
     const context = screen ? contextOf(screen) : undefined
-    const snippets = settings?.getSnippets() ?? []
+    const snippets = settings.getSnippets()
     const client = new TakeClient(
-      account.api,
-      { context, settings: settings?.get() ?? {}, phrases: phrasesOf(snippets, pasteCopied) },
+      models,
+      { context, settings: settings.get(), phrases: phrasesOf(snippets, pasteCopied) },
       {
         live: (settled, partial) => this.change(take, { words: { ...take.words, settled, partial }, trouble: null }),
         tidied: (latest) => {
           const tidied = latest && { ...latest, text: fillIn(latest.text, snippets) }
           this.change(take, { words: { ...take.words, tidied } })
         },
-        interrupted: (_, { code }) => this.change(take, { trouble: code }),
+        interrupted: (_, trouble) => this.change(take, { trouble }),
         limit: () => this.limit(take),
       },
     )
@@ -301,7 +303,7 @@ export class Dictation implements Talks {
       else {
         const typed = await this.type(text, replaceable(cleanup, context))
         // What was put in for a phrase isn't for the server.
-        if (typed && settings && text === marked) void this.learning.follow(text, { api: account.api, settings })
+        if (typed && text === marked) void this.learning.follow(text, live)
         if (typed && copied === "") this.tell({ text: `${NOTHING_COPIED} The rest is there.` })
       }
       take.letNextGo()
@@ -342,19 +344,23 @@ export class Dictation implements Talks {
     if (error instanceof TakeError && error.code === "cancelled") return this.refresh()
     log("A take", error)
     if (this.take === take) this.cancel()
-    this.tell(this.refusal(error instanceof TakeError ? error.code : null))
+    this.tell(this.refusal(error))
   }
 
-  private refusal(code: TakeError["code"] | null): Notice {
-    switch (code) {
+  private refusal(error: unknown): Notice {
+    const openSettings = { label: "Open settings", run: () => this.around.openWindow("/settings") }
+    const own = explainOwn(error)
+    if (own) return { text: own, action: openSettings }
+    switch (error instanceof TakeError ? error.code : null) {
       case "free_hour_used":
         return { text: "You’ve used this month’s free hour, so this wasn’t written down." }
       case "free_budget_used":
         return { text: "Sooth has given away all the free time it can this month, so this wasn’t written down." }
-      case "transcription_unavailable": {
-        const action = { label: "Open settings", run: () => this.around.openWindow("/settings") }
-        return { text: "The server can’t use the model you chose under Listens. Choose another.", action }
-      }
+      case "transcription_unavailable":
+        return {
+          text: "The server can’t use the model you chose under Listens. Choose another.",
+          action: openSettings,
+        }
       case "unauthorized":
       case "no_public_key":
         return { text: "You’re signed out, so this wasn’t written down.", action: this.openSooth }
@@ -375,8 +381,9 @@ export class Dictation implements Talks {
       if (!this.waiting.delete(take)) return
       take.late = true
       take.letNextGo()
-      const why = take.trouble === "unreachable" ? "Can’t reach the server." : "This is taking a while."
-      this.tell({ text: `${why} Leave Sooth running, and it tells you when the text is ready.` })
+      const { trouble } = take
+      const slow = trouble?.code === "unreachable" ? "Can’t reach the server." : "This is taking a while."
+      this.tell({ text: `${explainOwn(trouble) ?? slow} Leave Sooth running, and it tells you when the text is ready.` })
     }, LATE_MS)
   }
 
@@ -416,8 +423,11 @@ export class Dictation implements Talks {
 
 function problemOf({ silenced, trouble }: Take): string | null {
   if (silenced) return "The microphone is off or in use by another app."
-  if (trouble === "unreachable") return "No connection. Still recording."
-  return trouble && "Sooth is having trouble. Still recording."
+  if (!trouble) return null
+  const { code, gateway } = trouble
+  if (code === "not_linked") return `${gateway} doesn’t know this link any more. Still recording.`
+  if (code !== "unreachable") return `${gateway ?? "Sooth"} is having trouble. Still recording.`
+  return `${gateway ? `Can’t reach ${gateway}` : "No connection"}. Still recording.`
 }
 
 function contextOf({ app, before, after, selected, texts }: Screen): TakeContext {

@@ -33,7 +33,7 @@ export function Instructions(props: {
   const start = async () => {
     Keyboard.dismiss()
     try {
-      if ((await tries.start(cleanupInstructions)) === "none") say({ text: NOTHING_TO_TRY })
+      if ((await tries.start({ cleanupInstructions })) === "none") say({ text: NOTHING_TO_TRY })
     } catch (error) {
       say({ text: explain(error), failed: true })
     }
@@ -60,7 +60,7 @@ export function Instructions(props: {
         />
         {tried.tries.length > 0 && (
           // What was tried may not be what is in the field any more.
-          <View style={[styles.tries, tried.instructions !== cleanupInstructions && styles.stale]}>
+          <View style={[styles.tries, tried.change?.cleanupInstructions !== cleanupInstructions && styles.stale]}>
             {!examples.length && (
               <Words size="small" voice="firm" color="quiet">
                 {ABOUT_LATEST}

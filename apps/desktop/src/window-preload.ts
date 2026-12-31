@@ -20,5 +20,7 @@ contextBridge.exposeInMainWorld("sooth", {
   setPrefs: ask("setPrefs"),
   setOpenAtLogin: ask("setOpenAtLogin"),
   openWeb: ask("openWeb"),
+  hear: ask("hear"),
+  stopHearing: ask("stopHearing"),
   restart: ask("restart"),
 } satisfies WindowBridge)

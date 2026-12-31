@@ -1,5 +1,12 @@
-import type { Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
-import { changeWords, DEFAULT_SETTINGS, EXAMPLES_MAX, HEARD_AS_MAX, WORDS_MAX } from "@sooth/protocol/models"
+import type { Gateway, Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
+import {
+  changeWords,
+  DEFAULT_SETTINGS,
+  EXAMPLES_MAX,
+  HEARD_AS_MAX,
+  PROMPT_MAX_LENGTH,
+  WORDS_MAX,
+} from "@sooth/protocol/models"
 import { isSamePhrase, SNIPPETS_MAX, type Snippet } from "@sooth/protocol/snippets"
 import { ApiRequestError, type Api } from "./api"
 
@@ -19,12 +26,28 @@ interface Word {
   heardAs?: string[]
 }
 
+/** Someone's own models, for every device of theirs. */
+export interface LinkedGateway extends Gateway {
+  /** Without it, Sooth's models are used and the link is only kept. */
+  on: boolean
+  /** Whether Sooth's models do it while theirs can't be reached. */
+  meanwhile: boolean
+}
+
+/** A whole prompt in place of one of Sooth's. Each has a piece to itself, as it can fill one. */
+const PROMPT_SETTINGS = ["tidyUpPrompt", "changePrompt", "learnPrompt"] as const
+export type PromptSetting = (typeof PROMPT_SETTINGS)[number]
+/** What fits in a piece, in UTF-8 with what is around it. */
+const PROMPT_MAX_BYTES = 16_000
+
 /** What is in the pieces that settings are kept in. The Android app also reads them, in AccountSettings.kt. */
 type Content =
   | Word
   /** Only what someone chose, so that new defaults reach everyone else. */
-  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "mishearings" | "cleanupInstructions">>)
+  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "mishearings" | "cleanupInstructions" | PromptSetting>>)
   | { kind: "instructions"; text: string }
+  | { kind: "prompt"; setting: PromptSetting; text: string }
+  | ({ kind: "gateway" } & LinkedGateway)
   | ({ kind: "snippet"; addedAt: number } & Snippet)
   | { kind: "example"; recordingId: string; addedAt: number }
 
@@ -45,6 +68,7 @@ interface State {
   settings: Settings
   snippets: Snippet[]
   examples: string[]
+  gateway: LinkedGateway | null
 }
 
 interface PendingChange {
@@ -61,7 +85,7 @@ export class LiveSettings {
   /** Everything up to this one is known. */
   private number = 0
   private pending: PendingChange[] = []
-  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [], examples: [] }
+  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [], examples: [], gateway: null }
   private queue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<() => void>()
 
@@ -85,18 +109,27 @@ export class LiveSettings {
   getSnippets = () => this.shown.snippets
   /** The recordings that someone tries their instructions on. */
   getExamples = () => this.shown.examples
+  /** Null when there is none. One that is off is there. */
+  getGateway = () => this.shown.gateway
 
-  change = ({ cleanupInstructions: text, ...choices }: SettingsPatch): Promise<void> => {
+  change = (patch: SettingsPatch): Promise<void> => {
+    const { cleanupInstructions: text, tidyUpPrompt, changePrompt, learnPrompt, ...choices } = patch
     const edits: Edit[] = []
+    for (const setting of PROMPT_SETTINGS) {
+      const text = patch[setting]
+      if (text === undefined) continue
+      const content = { kind: "prompt", setting, text } as const
+      if (text.length > PROMPT_MAX_LENGTH || utf8Length(JSON.stringify(content)) > PROMPT_MAX_BYTES) {
+        return Promise.reject(new ApiRequestError(400, "prompt_too_long", "That prompt is too long to save."))
+      }
+      edits.push({ name: `prompt|${setting}`, next: () => (text ? content : null) })
+    }
     if (text !== undefined) edits.push({ name: "instructions", next: () => ({ kind: "instructions", text }) })
     if (Object.keys(choices).length) {
       edits.push({ name: "choices", next: (now) => ({ ...now, ...choices, kind: "choices" }) as Content })
     }
     return this.save({
-      apply: ({ settings, ...others }) => ({
-        ...others,
-        settings: { ...settings, ...choices, ...(text !== undefined && { cleanupInstructions: text }) },
-      }),
+      apply: ({ settings, ...others }) => ({ ...others, settings: { ...settings, ...patch } }),
       send: () => this.writeAll(edits),
     })
   }
@@ -202,6 +235,29 @@ export class LiveSettings {
       send: () => this.write({ name: exampleName(recordingId), next: () => null }),
     })
 
+  /** In place of the one before. Every device of the account uses it from now on. */
+  connectGateway = ({ name, url, secret, certificate }: Gateway): Promise<void> =>
+    this.putGateway((now) => ({ name, url, secret, certificate, on: true, meanwhile: now?.meanwhile ?? false }))
+
+  changeGateway = (change: Partial<Pick<LinkedGateway, "on" | "meanwhile">>): Promise<void> =>
+    this.putGateway((now) => now && { ...now, ...change })
+
+  disconnectGateway = (): Promise<void> => this.putGateway(() => null)
+
+  private putGateway(next: (now: LinkedGateway | null) => LinkedGateway | null): Promise<void> {
+    return this.save({
+      apply: (state) => ({ ...state, gateway: next(state.gateway) }),
+      send: () =>
+        this.write({
+          name: "gateway",
+          next: (known) => {
+            const gateway = next(known?.kind === "gateway" ? known : null)
+            return gateway && { ...gateway, kind: "gateway" }
+          },
+        }),
+    })
+  }
+
   private checkRoom(change: WordsChange): void {
     if (changeWords(this.saved().settings.words, change).length <= WORDS_MAX) return
     throw new ApiRequestError(400, "too_many_words", `There is room for ${WORDS_MAX} words. Remove some first.`)
@@ -270,6 +326,7 @@ export class LiveSettings {
 
   private saved() {
     const settings = { ...DEFAULT_SETTINGS }
+    let gateway = null as LinkedGateway | null
     const words: Word[] = []
     const snippets: (Content & { kind: "snippet" })[] = []
     const examples: (Content & { kind: "example" })[] = []
@@ -279,6 +336,8 @@ export class LiveSettings {
       else if (content?.kind === "snippet") snippets.push(content)
       else if (content?.kind === "example") examples.push(content)
       else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
+      else if (content?.kind === "prompt") settings[content.setting] = content.text
+      else if (content?.kind === "gateway") gateway = content
       else if (content?.kind === "choices") {
         const { kind, ...choices } = content
         Object.assign(settings, choices)
@@ -292,6 +351,7 @@ export class LiveSettings {
       settings,
       snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX),
       examples: examples.sort(byAge).map(({ recordingId }) => recordingId),
+      gateway,
     }
   }
 
@@ -302,6 +362,8 @@ export class LiveSettings {
 }
 
 const byAge = (a: { addedAt: number }, b: { addedAt: number }) => a.addedAt - b.addedAt
+/** Without a TextEncoder, which the Android app doesn't have. */
+const utf8Length = (text: string) => encodeURI(text).replace(/%../g, "-").length
 const wordName = (word: string) => `word|${word.toLowerCase()}`
 const exampleName = (recordingId: string) => `example|${recordingId}`
 const snippetName = (phrase: string) => `snippet|${phrase.toLowerCase()}`

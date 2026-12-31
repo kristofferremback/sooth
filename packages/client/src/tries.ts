@@ -1,5 +1,6 @@
-import type { OpenedRecording, RecordingSummary } from "@sooth/protocol"
+import type { OpenedRecording, RecordingSummary, SettingsPatch } from "@sooth/protocol"
 import { ApiRequestError, type Api } from "./api"
+import type { Models } from "./gateway"
 import type { LiveSettings } from "./live-settings"
 import { fillIn, hasPasteMark, phrasesOf } from "./snippets"
 
@@ -20,16 +21,19 @@ export interface Try {
   failed: boolean
 }
 
+/** Something about the tidy-up that isn't saved. */
+export type TriedChange = Pick<SettingsPatch, "cleanupInstructions" | "tidyUpPrompt">
+
 export interface TriesState {
-  /** Null when nothing was tried. */
-  instructions: string | null
+  /** What was tried, or null for nothing. */
+  change: TriedChange | null
   busy: boolean
   tries: Try[]
 }
 
-const NOTHING: TriesState = { instructions: null, busy: false, tries: [] }
+const NOTHING: TriesState = { change: null, busy: false, tries: [] }
 
-/** Tries instructions on some recordings before they are saved. Fits React's `useSyncExternalStore`. */
+/** Tries instructions, or a prompt, on some recordings before they are saved. Fits React's `useSyncExternalStore`. */
 export class Tries {
   private state = NOTHING
   /** What the latest start began with. */
@@ -39,6 +43,7 @@ export class Tries {
   constructor(
     private readonly api: Api,
     private readonly settings: LiveSettings,
+    private readonly models: Models,
     private readonly open: (sealed: RecordingSummary) => Promise<OpenedRecording>,
   ) {}
 
@@ -49,8 +54,8 @@ export class Tries {
   getState = () => this.state
 
   /** What comes back from an earlier start isn't shown any more. Throws when none of it worked. */
-  async start(instructions: string): Promise<"none" | void> {
-    const started: TriesState = { instructions, busy: true, tries: [] }
+  async start(tried: TriedChange): Promise<"none" | void> {
+    const started: TriesState = { change: tried, busy: true, tries: [] }
     this.started = started
     this.set(started)
     const isLatest = () => this.started === started
@@ -72,14 +77,14 @@ export class Tries {
           failed: false,
         })),
       })
-      const settings = { ...this.settings.get(), cleanupInstructions: instructions }
+      const settings = { ...this.settings.get(), ...tried }
       const errors = await Promise.all(
         takes.map(async ({ id, raw, text, context }) => {
           const finish = (result: Partial<Try>) =>
             change({ tries: this.state.tries.map((one) => (one.id === id ? { ...one, ...result } : one)) })
           try {
             const phrases = phrasesOf(snippets, hasPasteMark(text))
-            const answer = await this.api.tidyUp({ raw, context, phrases, settings })
+            const answer = await this.models.tidyUp({ raw, context, phrases, settings })
             finish(answer.cleanup === "failed" ? { failed: true } : { after: fill(answer.text) })
             return null
           } catch (error) {

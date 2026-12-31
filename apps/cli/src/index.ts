@@ -80,3 +80,5 @@ async function main(argv: string[]): Promise<number> {
 }
 
 process.exitCode = await main(process.argv.slice(2))
+// A gateway that doesn't answer would keep the program going for minutes. One that does gets to clean up.
+setTimeout(() => process.exit(), 3_000).unref()

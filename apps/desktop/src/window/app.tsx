@@ -1,4 +1,6 @@
-import { Api } from "@sooth/client"
+import { Api, TakeError } from "@sooth/client"
+import { GatewayApi, type Reach } from "@sooth/client/gateway"
+import type { Hear } from "@sooth/client/hear"
 import { accountKeys, unlockAccount } from "@sooth/client/link-device"
 import { LiveAccount } from "@sooth/client/live-account"
 import type { Me } from "@sooth/protocol"
@@ -10,6 +12,7 @@ import { Failure, LoadingScreen, useLoad, useReturn } from "@sooth/web/ui"
 import { UsageScreen } from "@sooth/web/usage"
 import { Words } from "@sooth/web/words"
 import { useEffect, useMemo } from "react"
+import { GATEWAY_PATH } from "../shared"
 import { sooth, useDesktop } from "./desktop"
 import { SettingsOffline, SettingsScreen } from "./settings"
 import { NewVersion } from "./new-version"
@@ -28,6 +31,18 @@ class WindowApi extends Api {
   override openSocket(path: string): WebSocket {
     return new WebSocket(this.sockets + path)
   }
+}
+
+/** The app has the certificate to trust, and adds the secret. */
+const reach: Reach = ({ name, secret }) => new GatewayApi({ name, url: location.origin + GATEWAY_PATH, secret })
+
+/** The app does it, as a page can't choose which certificate to trust. */
+const hear: Hear = async (pcm, options, signal) => {
+  signal.addEventListener("abort", () => sooth.stopHearing())
+  const heard = await sooth.hear(pcm, options)
+  if ("result" in heard) return heard.result
+  const { code, message, gateway } = heard.error
+  throw new TakeError(code, message, gateway)
 }
 
 export function App() {
@@ -61,7 +76,7 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
     const me = await api.me()
     const identity = await unlockAccount(me.publicKey, recoveryKey)
     if (!identity) throw new Error("The recovery key is another account's")
-    const live = await LiveAccount.load(api, accountKeys(userId, identity))
+    const live = await LiveAccount.load(api, accountKeys(userId, identity), reach)
     return { me, privateKey: identity.privateKey, live }
   })
   useEffect(() => data?.live.listen(), [data])
@@ -75,7 +90,7 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
   if (!data) return <LoadingScreen />
   const { me, privateKey, live } = data
   return (
-    <SessionContext value={{ api, me }}>
+    <SessionContext value={{ api, me, hear }}>
       {pathname === "/usage" ? (
         <UsageScreen />
       ) : pathname === "/settings" ? (

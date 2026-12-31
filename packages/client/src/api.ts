@@ -16,6 +16,7 @@ import type {
   PersonUsage,
   Passkey,
   Pieces,
+  Prompts,
   RecordingPage,
   RecordingSummary,
   RequestKind,
@@ -27,7 +28,7 @@ import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
 
 const TIMEOUT_MS = 15_000
 /** An hour of audio is 14 MB. */
-const AUDIO_TIMEOUT_MS = 5 * 60_000
+export const AUDIO_TIMEOUT_MS = 5 * 60_000
 /** A long text is tidied up piece by piece. */
 const TIDY_UP_TIMEOUT_MS = 120_000
 
@@ -39,6 +40,8 @@ export class ApiRequestError extends Error {
     readonly status: number | null,
     readonly code: string,
     message: string,
+    /** Whose answer it is, or isn't, when that is someone's own computer. */
+    readonly gateway: string | null = null,
   ) {
     super(message)
   }
@@ -51,6 +54,21 @@ export interface Visit {
   lost(reason: "signed_out" | "account_changed"): void
 }
 
+/** How requests get out, for whoever has to trust a certificate that others don't. */
+export interface Dialer {
+  fetch(url: string, init: RequestInit): Promise<Response>
+  openSocket(url: string, headers: Record<string, string>): WebSocket
+}
+
+export const DIALER: Dialer = {
+  fetch: (url, init) => fetch(url, init),
+  openSocket(url, headers) {
+    // Only a browser has no way to send headers. Bun and Node take them second, React Native third.
+    const Socket = WebSocket as unknown as new (url: string, ...rest: unknown[]) => WebSocket
+    return isReactNative ? new Socket(url, undefined, { headers }) : new Socket(url, { headers })
+  },
+}
+
 export class Api {
   /** `server` is an origin, such as https://sooth.example.com. */
   constructor(
@@ -58,6 +76,7 @@ export class Api {
     /** Null in a browser, which has a cookie instead. */
     readonly token: string | null,
     private readonly visit?: Visit,
+    private readonly dialer = DIALER,
   ) {}
 
   /** Of the apps that can be downloaded. */
@@ -109,7 +128,12 @@ export class Api {
 
   learn = (from: Correction) => this.json<Lesson>("POST", "/api/learn", from)
 
+  prompts = () => this.json<Prompts>("GET", "/api/prompts")
+
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
+  /** One that a gateway made and sealed. It may be there already. */
+  addRecording = (id: string, sealed: Uint8Array) =>
+    this.fetch("PUT", `/api/recordings/${encodeURIComponent(id)}`, sealed, AUDIO_TIMEOUT_MS)
   deleteRecording = (id: string) => this.remove(`/api/recordings/${encodeURIComponent(id)}`)
   replacePayload = (id: string, next: NewPayload) =>
     this.request("PUT", `/api/recordings/${encodeURIComponent(id)}/payload`, next)
@@ -135,13 +159,10 @@ export class Api {
   openSocket(path: string): WebSocket {
     const url = this.server.replace(/^http/, "ws") + path
     if (!this.token) return new WebSocket(`${url}?${new URLSearchParams({ [USER_PARAM]: this.visit?.userId ?? "" })}`)
-    const options = { headers: { authorization: `Bearer ${this.token}` } }
-    // Only a browser has no way to send headers. Bun and Node take them second, React Native third.
-    const Socket = WebSocket as unknown as new (url: string, ...rest: unknown[]) => WebSocket
-    return isReactNative ? new Socket(url, undefined, options) : new Socket(url, options)
+    return this.dialer.openSocket(url, { authorization: `Bearer ${this.token}` })
   }
 
-  private async json<T>(method: string, path: string, body?: object, timeoutMs?: number): Promise<T> {
+  protected async json<T>(method: string, path: string, body?: object, timeoutMs?: number): Promise<T> {
     return JSON.parse(new TextDecoder().decode(await this.fetch(method, path, body, timeoutMs))) as T
   }
 
@@ -158,16 +179,18 @@ export class Api {
     }
   }
 
-  private async fetch(method: string, path: string, body?: object, timeoutMs = TIMEOUT_MS): Promise<Uint8Array> {
+  protected async fetch(method: string, path: string, body?: object, timeoutMs = TIMEOUT_MS): Promise<Uint8Array> {
     const headers: Record<string, string> = {}
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (this.visit?.userId) headers[USER_HEADER] = this.visit.userId
-    if (body) headers["content-type"] = "application/json"
+    const isBytes = body instanceof Uint8Array
+    if (body && !isBytes) headers["content-type"] = "application/json"
     const signal = AbortSignal.timeout(timeoutMs)
     let response: Response
     let bytes: Uint8Array
     try {
-      response = await fetch(this.server + path, { method, headers, body: body && JSON.stringify(body), signal })
+      const init = { method, headers, body: isBytes ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body), signal }
+      response = await this.dialer.fetch(this.server + path, init)
       bytes = new Uint8Array(await response.arrayBuffer())
     } catch {
       throw new ApiRequestError(null, "unreachable", `Couldn't reach ${this.server}`)

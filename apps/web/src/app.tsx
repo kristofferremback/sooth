@@ -6,6 +6,7 @@ import type { Me } from "@sooth/protocol"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { AccountContext, SessionContext, useAccount, type Account, type Key } from "./account"
 import { AccountDeleted, DeleteAccount } from "./delete-account"
+import { Connect } from "./connect"
 import { DeviceApproval } from "./device"
 import { Download } from "./download"
 import { Frame, PAGES } from "./frame"
@@ -22,7 +23,7 @@ import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
 import { Words } from "./words"
 
-const OTHER_PAGES = ["/device", "/usage", "/delete-account", "/recovery-key"]
+const OTHER_PAGES = ["/device", "/usage", "/delete-account", "/recovery-key", "/connect"]
 
 type State =
   | { kind: "loading" }
@@ -126,6 +127,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (!key) return <Unlock publicKey={me.publicKey} />
   if (pathname === "/recovery-key") return <SaveKeyAgain />
   if (live) {
+    if (pathname === "/connect") return <Connect settings={live.settings} />
     if (pathname === "/settings") return <SettingsScreen live={live} />
     if (pathname === "/words") return <Words settings={live.settings} />
     return <Takes live={live} privateKey={key.identity.privateKey} empty={<NoTakes />} />
@@ -155,7 +157,7 @@ function SignedIn(props: {
   const load = async ({ identity }: Key) => {
     setError(null)
     try {
-      setLive(await LiveAccount.load(api, accountKeys(me.id, identity)))
+      setLive(await LiveAccount.load(api, accountKeys(me.id, identity), null))
     } catch (error) {
       setError(error)
     }

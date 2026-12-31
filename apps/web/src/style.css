@@ -641,6 +641,17 @@ textarea {
   grid-auto-columns: 1fr;
 }
 
+/* A third has no room to spare on a phone. */
+.switch:has(> :nth-child(3)) {
+  grid-auto-columns: auto;
+
+  > .option {
+    gap: 8px;
+    padding-inline: 14px;
+    white-space: nowrap;
+  }
+}
+
 .chooses {
   padding: 36px 20px 30px;
 }
@@ -1751,6 +1762,11 @@ p.key {
 
   .chooses > .texts {
     margin: auto 0;
+  }
+
+  /* What fills it from edge to edge stays clear of its round corners. */
+  .chooses:has(textarea) {
+    padding-block: 72px 60px;
   }
 
   .held .row {

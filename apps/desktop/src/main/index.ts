@@ -1,4 +1,6 @@
 import { join } from "node:path"
+import { TakeError } from "@sooth/client"
+import { hearWith } from "@sooth/client/hear"
 import {
   app,
   autoUpdater,
@@ -54,7 +56,11 @@ function start(): void {
     changed()
   })
   const account = new Account(SERVER, file("account"), changed, (url) => void shell.openExternal(url))
-  servePages(SERVER, () => account.token)
+  servePages(
+    SERVER,
+    () => account.token,
+    async () => (await account.live)?.settings.getGateway() ?? null,
+  )
   // Before there is any.
   app.on("web-contents-created", (_, contents) => {
     contents.setWindowOpenHandler(() => ({ action: "deny" }))
@@ -105,6 +111,7 @@ function start(): void {
     changed()
   }
   const openWeb = (path: string) => void shell.openExternal(new URL(path, SERVER).href)
+  let hearing: AbortController | null = null
   const main = new MainWindow(
     {
       state: async () => state(),
@@ -123,6 +130,18 @@ function start(): void {
         changed()
       },
       openWeb,
+      async hear(pcm, options) {
+        hearing = new AbortController()
+        const { signal } = hearing
+        try {
+          return { result: await hearWith((await account.live!).models)(pcm, options, signal) }
+        } catch (error) {
+          if (!(error instanceof TakeError)) throw error
+          const { code, message, gateway } = error
+          return { error: { code, message, gateway } }
+        }
+      },
+      stopHearing: () => hearing?.abort(),
       restart,
     },
     // Someone may come back from the system's settings.
@@ -150,7 +169,7 @@ function start(): void {
     microphone: (take) => page.send("microphone", take),
     microphoneAllowed: () => (microphone() === "not-determined" ? "ask" : microphone() === "granted"),
     askForMicrophone: () => void allow("microphone"),
-    account: () => (account.signedIn?.recoveryKey ? { api: account.api(), settings: account.settings() } : null),
+    account: () => account.live,
     shortcutReleased: () => press.released(),
     prefs: prefs.get,
     read: (withTexts, withinMs) => helper.read(withTexts, withinMs),

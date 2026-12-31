@@ -9,10 +9,14 @@ import {
   type TidiedText,
 } from "@sooth/protocol"
 import { ApiRequestError, type Api } from "./api"
+import type { Models, OwnModels } from "./gateway"
+import { TakeError } from "./take-error"
 
 const RECONNECT_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000]
 /** The server says something every 5 seconds, so this long without a word means that the connection is dead. */
 const SILENCE_MS = 15_000
+/** A computer that is off, or on another network, doesn't answer at all. */
+const GATEWAY_OPENS_WITHIN_MS = 5_000
 /** Trying again would only get the same answer. */
 const FATAL = new Set<TakeErrorCode>([
   "bad_message",
@@ -21,15 +25,6 @@ const FATAL = new Set<TakeErrorCode>([
   "free_hour_used",
   "free_budget_used",
 ])
-
-export class TakeError extends Error {
-  constructor(
-    readonly code: TakeErrorCode | "unauthorized" | "unreachable" | "cancelled",
-    message: string,
-  ) {
-    super(message)
-  }
-}
 
 export interface TakeEvents {
   /** Everything heard so far: `partial` still changes, and `settled` only when some of it was someone else's. */
@@ -56,7 +51,7 @@ export class TakeClient {
   readonly id = createTakeId()
   /** The text, as soon as there is one. */
   readonly result: Promise<TakeResult>
-  /** The server has saved the take, or has nothing to save. */
+  /** The server has saved the take, or has nothing to save. What a gateway made of it gets there from this device. */
   readonly done: Promise<void>
   private readonly resultReady = Promise.withResolvers<TakeResult>()
   private readonly ended = Promise.withResolvers<void>()
@@ -76,14 +71,21 @@ export class TakeClient {
   private attempt = 0
   private furthestReceived = 0
   private furthestSettled = 0
-  private problem = unreachable()
+  private api: Api
+  /** Null when Sooth's models hear it. */
+  private own: OwnModels | null
+  /** Their own models didn't do it the last time, so this time it may be Sooth's. */
+  private ownFailed = false
+  private problem: TakeError
 
   constructor(
-    private readonly api: Api,
+    private readonly models: Api | Pick<Models, "forTake">,
     private readonly options: Omit<StartMessageInput, "type" | "takeId">,
     private readonly events: TakeEvents = {},
     private readonly silenceMs = SILENCE_MS,
   ) {
+    ;({ api: this.api, own: this.own } = this.choose())
+    this.problem = this.unreachable()
     this.result = this.resultReady.promise
     this.done = this.ended.promise
     // Either may be left unread, for example `done` after `result` failed.
@@ -115,36 +117,63 @@ export class TakeClient {
     else if (this.ready) this.send({ type: "cancel" })
   }
 
+  /** Whether someone's own models hear it, or heard it. */
+  get byOwnModels(): boolean {
+    return this.own !== null
+  }
+
   /** Stops trying. `result` and `done` reject with what went wrong last. */
   giveUp(): void {
     this.end(this.problem)
   }
 
+  /** Anew for each attempt: whoever changes their settings doesn't have to say it all again. */
+  private choose(): { api: Api; own: OwnModels | null } {
+    const models = "forTake" in this.models ? this.models.forTake() : this.models
+    if (!("gateway" in models)) return { api: models, own: null }
+    // Sooth has it already.
+    if (this.hasResult && !this.own) return { api: this.api, own: null }
+    if (this.ownFailed && models.meanwhile && !this.hasResult) return { api: models.home, own: null }
+    return { api: models.gateway, own: models }
+  }
+
   private connect(): void {
+    const before = this.api.server
+    try {
+      ;({ api: this.api, own: this.own } = this.choose())
+    } catch (error) {
+      return this.end(error as TakeError)
+    }
+    // Another server hears all of it, from the start.
+    if (this.api.server !== before && !this.hasResult) this.events.tidied?.(null)
     this.ready = false
-    this.problem = unreachable()
+    this.problem = this.unreachable()
     let opened = false
+    let silent = false
     const socket = this.api.openSocket("/api/take")
     this.socket = socket
     const closed = (code: number) => {
       if (this.socket !== socket) return
       this.socket = null
       clearTimeout(this.silenceTimer)
-      void this.disconnected(opened, code)
+      void this.disconnected(opened, silent, code)
     }
-    const expectWord = () => {
+    const expectWord = (withinMs = this.silenceMs) => {
       clearTimeout(this.silenceTimer)
       this.silenceTimer = setTimeout(() => {
+        silent = true
         closed(1006)
         socket.close()
-      }, this.silenceMs)
+      }, withinMs)
     }
-    expectWord()
+    expectWord(this.own ? Math.min(GATEWAY_OPENS_WITHIN_MS, this.silenceMs) : this.silenceMs)
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return
       opened = true
       this.started = true
-      this.send({ type: "start", takeId: this.id, ...this.options })
+      expectWord()
+      const sealTo = this.own && this.options.save !== false ? this.own.sealTo : undefined
+      this.send({ type: "start", takeId: this.id, ...this.options, sealTo })
     })
     socket.addEventListener("message", ({ data }) => {
       if (this.socket !== socket) return
@@ -195,10 +224,13 @@ export class TakeClient {
       }
       case "saved":
         // The server closes after this, and a cancelled take then deletes its recording.
-        if (!this.cancelled) this.end()
+        if (this.cancelled) return
+        if (!this.own) return this.end()
+        this.hangUp()
+        void this.relay(this.own)
         return
       case "error":
-        this.problem = new TakeError(message.code, message.message)
+        this.problem = new TakeError(message.code, message.message, this.own?.gateway.name)
         if (this.isFatal(message.code)) this.end(this.problem)
     }
   }
@@ -209,7 +241,7 @@ export class TakeClient {
     return FATAL.has(code)
   }
 
-  private async disconnected(opened: boolean, code: number): Promise<void> {
+  private async disconnected(opened: boolean, silent: boolean, code: number): Promise<void> {
     if (this.over) return
     // The server closes normally once it has read the cancel, or when it had already saved the take.
     if (this.cancelled && this.ready && (code === 1000 || code === 1005)) {
@@ -218,21 +250,77 @@ export class TakeClient {
       if (this.over) return
       if (deleted) return this.end(cancelled())
     }
+    // Nothing gets home from there without this device.
+    if (this.cancelled && this.own) return this.end(cancelled())
     // A WebSocket doesn't say why it was refused, so ask over HTTP whether it was the token.
-    if (!opened) {
-      const error = await this.api.me().then(
+    if (!opened && !silent) {
+      const error = await (this.own ? this.own.gateway.about() : this.api.me()).then(
         () => null,
         (error: unknown) => error,
       )
       if (this.over) return
       if (error instanceof ApiRequestError && error.status === 401) {
-        return this.end(new TakeError("unauthorized", error.message))
+        if (!this.own) return this.end(new TakeError("unauthorized", error.message))
+        this.problem = this.notLinked(error.message)
       }
     }
+    if (this.own) {
+      // One that doesn't know the link can be reached, so it isn't for Sooth.
+      const away = !opened && this.problem.code !== "not_linked"
+      this.ownFailed = away || this.problem.code === "transcription_unavailable"
+      if (!this.choose().own) return this.connect()
+    } else if (!opened) this.ownFailed = false
+    this.tryAgain(() => this.connect())
+  }
+
+  private tryAgain(again: () => void): void {
     this.attempt++
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length) - 1]
-    this.retryTimer = setTimeout(() => this.connect(), delay)
+    this.retryTimer = setTimeout(again, delay)
     this.events.interrupted?.(this.attempt, this.problem)
+  }
+
+  /** Brings what the gateway made to where it is kept. Each step can be done again. */
+  private async relay(own: OwnModels): Promise<void> {
+    const { gateway, home } = own
+    let from: Api = gateway
+    try {
+      const sealed = this.cancelled ? null : await gateway.sealedRecording(this.id)
+      from = home
+      if (sealed && !this.cancelled) await home.addRecording(this.id, sealed)
+      if (this.cancelled) await home.deleteRecording(this.id)
+      this.end(this.cancelled ? cancelled() : undefined)
+      // When that fails, the gateway throws it away after a while.
+      void gateway.deleteRecording(this.id).catch(() => {})
+    } catch (error) {
+      if (this.over) return
+      const { status, message } = error as ApiRequestError
+      if (from === gateway && status === 404) {
+        // It lost the recording, but the audio is still here.
+        return this.tryAgain(() => this.connect())
+      }
+      if (status === 401) {
+        if (from === home) return this.end(new TakeError("unauthorized", message))
+        this.problem = this.notLinked(message)
+        return this.tryAgain(() => this.connect())
+      }
+      // Sent again, it would only be refused again.
+      const refused = from === home && status !== null && status >= 400 && status < 500
+      if (refused) return this.end(new TakeError("save_failed", message))
+      this.problem = from === gateway ? this.unreachable() : new TakeError("unreachable", message)
+      // Someone who doesn't use it any more doesn't get it from there either.
+      this.tryAgain(() => (from === gateway && !this.choose().own ? this.connect() : void this.relay(own)))
+    }
+  }
+
+  /** Until they connect it again. */
+  private notLinked(message: string): TakeError {
+    return new TakeError("not_linked", message, this.own!.gateway.name)
+  }
+
+  private unreachable(): TakeError {
+    if (this.own) return new TakeError("unreachable", `Couldn't reach ${this.own.gateway.name}`, this.own.gateway.name)
+    return new TakeError("unreachable", "The connection to the server was lost")
   }
 
   private deleteRecording(): Promise<boolean> {
@@ -271,15 +359,19 @@ export class TakeClient {
     this.socket?.send(JSON.stringify(message))
   }
 
-  private end(error?: TakeError): void {
-    if (this.over) return
-    this.over = true
-    clearTimeout(this.retryTimer)
+  private hangUp(): void {
     clearTimeout(this.silenceTimer)
     const { socket } = this
     this.socket = null
     this.ready = false
     socket?.close()
+  }
+
+  private end(error?: TakeError): void {
+    if (this.over) return
+    this.over = true
+    clearTimeout(this.retryTimer)
+    this.hangUp()
     this.audio.clear()
     if (!error) return this.ended.resolve()
     this.resultReady.reject(error)
@@ -287,7 +379,6 @@ export class TakeClient {
   }
 }
 
-const unreachable = () => new TakeError("unreachable", "The connection to the server was lost")
 const cancelled = () => new TakeError("cancelled", "The take was cancelled")
 
 function createTakeId(): string {

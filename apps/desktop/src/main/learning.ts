@@ -1,5 +1,4 @@
-import type { Api } from "@sooth/client"
-import type { LiveSettings } from "@sooth/client/live-settings"
+import type { LiveAccount } from "@sooth/client/live-account"
 import { TypedText, type Change } from "@sooth/client/typed-text"
 import type { Screen } from "./helper"
 import { log } from "./log"
@@ -10,10 +9,7 @@ const LOOK_WITHIN_MS = 300
 const THERE_WITHIN_MS = 1_500
 const LOOK_FOR_MS = 3 * 60_000
 
-interface Account {
-  api: Api
-  settings: LiveSettings
-}
+type Account = Pick<LiveAccount, "models" | "settings">
 
 /** Watches the last text that Sooth typed for words that someone corrects, and learns those that no machine could know. */
 export class Learning {
@@ -56,9 +52,10 @@ export class Learning {
     this.watch?.abort()
   }
 
-  private async learn(change: Change, { api, settings }: Account): Promise<void> {
+  private async learn(change: Change, { models, settings }: Account): Promise<void> {
     try {
-      const { word, heard } = await api.learn({ ...change, cleanupModel: settings.get().cleanupModel })
+      const { cleanupModel, learnPrompt } = settings.get()
+      const { word, heard } = await models.learn({ ...change, cleanupModel, learnPrompt })
       if (!word) return
       const undo = await settings.learn(word, heard)
       this.learned(word, () => void undo().catch((error) => log("Forgetting a word", error)))

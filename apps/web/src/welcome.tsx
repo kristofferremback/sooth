@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 import { WhatDeletingDoes } from "./delete-account"
+import { linkedGateway } from "./gateway-link"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
 import { Held, MouthPlace } from "./one-stone"
@@ -14,7 +15,10 @@ export function Welcome({ expired }: { expired: boolean }) {
   const { pathname, search, searchParams } = useLocation()
   const next = pathname + search
   // Before the sign-in loses it.
-  useEffect(() => void linkKeyFor(searchParams.get("code")), [])
+  useEffect(() => {
+    if (pathname === "/connect") linkedGateway()
+    else linkKeyFor(searchParams.get("code"))
+  }, [])
   if (pathname === "/delete-account") {
     return (
       <Screen title="Delete your Sooth account">
@@ -36,6 +40,14 @@ export function Welcome({ expired }: { expired: boolean }) {
     return (
       <Screen title="Sign in to connect your device">
         <p className="inset">You’ll come back here to let it in.</p>
+        <SignIn next={next} />
+      </Screen>
+    )
+  }
+  if (pathname === "/connect") {
+    return (
+      <Screen title="Sign in to use your own models">
+        <p className="inset">You’ll come back here to connect them.</p>
         <SignIn next={next} />
       </Screen>
     )

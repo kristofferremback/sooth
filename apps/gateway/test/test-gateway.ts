@@ -25,6 +25,8 @@ export class FakeModels {
   failures = 0
   hearMs = 0
   silence = ""
+  /** What it hears in anything, instead of the words that are in there. */
+  hears: string | null = null
   tidyUp: (transcript: string) => Response | Promise<Response> = (transcript) => completion(transcript.toUpperCase())
   /** Of the text models that think out loud unless this is asked of them. */
   refuses: (request: object) => boolean = () => false
@@ -48,7 +50,7 @@ export class FakeModels {
     for (let at = CHUNK_SAMPLES / 2; at < samples.length; at += CHUNK_SAMPLES) {
       if (samples[at]) words.push(samples[at]! - LOUD)
     }
-    const text = said(...words) || this.silence
+    const text = this.hears ?? (said(...words) || this.silence)
     this.heard.push({ text, prompt: form.get("prompt") as string | null, ms: samples.length / 16 })
     return Response.json({ text: ` ${text}\n` })
   }
