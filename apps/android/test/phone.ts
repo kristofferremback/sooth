@@ -162,6 +162,11 @@ export class Phone {
     throw new Error("The app didn't open")
   }
 
+  /** Android's own page about it. */
+  openAppInfo(): Promise<string> {
+    return this.shell(`am start --activity-clear-task -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`)
+  }
+
   goHome(): Promise<string> {
     return this.shell("input keyevent KEYCODE_HOME")
   }

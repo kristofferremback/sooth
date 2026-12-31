@@ -2,8 +2,11 @@ package build.seer.sooth
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.Secure
 import android.util.Base64
 import build.seer.sooth.take.FAILED
@@ -192,6 +195,17 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         sooth.scope.launch { sooth.settings.skipStep(step) }
     }
 
+    /** Android has no public way to the page of one service, but most phones scroll to it in the list and light it up. */
+    override fun openAccessibility() {
+        val key = ":settings:fragment_args_key"
+        val name = bubbleService.flattenToString()
+        val intent = Intent(ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(key, name)
+            .putExtra(":settings:show_fragment_args", Bundle().apply { putString(key, name) })
+        context.startActivity(intent)
+    }
+
     override fun copy(text: String) = copyText(context, text)
 
     override fun getFlightMoment(flight: Double): Double {
@@ -205,10 +219,11 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     private fun isBatteryExempt() =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
+    private val bubbleService = ComponentName(context, BubbleService::class.java)
+
     private fun accessibility(): String {
-        val service = ComponentName(context, BubbleService::class.java)
         val enabled = Secure.getString(context.contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val isOn = enabled.split(':').any { ComponentName.unflattenFromString(it) == service }
+        val isOn = enabled.split(':').any { ComponentName.unflattenFromString(it) == bubbleService }
         return when {
             !isOn -> "off"
             sooth.bubble?.stuck == true -> "stuck"

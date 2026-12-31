@@ -91,8 +91,6 @@ function PermissionStep(props: {
   )
 }
 
-const openAccessibility = () => Linking.sendIntent("android.settings.ACCESSIBILITY_SETTINGS")
-
 function Accessibility() {
   const [greyedOut, setGreyedOut] = useState(false)
   useBack(greyedOut, () => setGreyedOut(false))
@@ -132,7 +130,7 @@ function Accessibility() {
         In the settings, look for “Sooth bubble” under Installed apps or Downloaded apps.
       </Words>
       <View style={styles.buttons}>
-        <Button primary onPress={openAccessibility}>
+        <Button primary onPress={() => NativeSooth.openAccessibility()}>
           Open accessibility settings
         </Button>
         <Button onPress={() => setGreyedOut(true)}>The switch is greyed out</Button>
@@ -150,7 +148,7 @@ function Stuck() {
         Installed apps or Downloaded apps.
       </Words>
       <View style={styles.buttons}>
-        <Button primary onPress={openAccessibility}>
+        <Button primary onPress={() => NativeSooth.openAccessibility()}>
           Open accessibility settings
         </Button>
       </View>

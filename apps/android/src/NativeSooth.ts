@@ -109,6 +109,8 @@ export interface Spec extends TurboModule {
   setPasteCopied(on: boolean): void
   /** Remembers that the person doesn't want this part of the set-up. */
   skipStep(step: string): void
+  /** Android's list of services, at the bubble where the phone can do that. */
+  openAccessibility(): void
   copy(text: string): void
 
   /** Which moment of this flight the stage shows now. Zero before it has begun. */
