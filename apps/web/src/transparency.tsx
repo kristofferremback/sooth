@@ -30,8 +30,14 @@ export function Transparency() {
           cursor.
         </p>
         <p>
+          After it has typed something, your phone or Mac watches that field for up to three minutes. When you put other
+          words in the place of up to three that Sooth wrote, the server gets both and the sentence they’re in, to tell
+          whether there is a name to learn. It gets nothing else from this watching.
+        </p>
+        <p>
           On your phone and computer you can switch off reading the screen under Settings. Then your device sends
-          nothing along with new recordings. Pasting what you’ve copied is off until you switch it on.
+          nothing along with new recordings, and doesn’t learn from what you correct. You can also switch off only the
+          learning. Pasting what you’ve copied is off until you switch it on.
         </p>
         <p>
           When you try your instructions on earlier recordings, your device opens those and sends the same along again,
@@ -46,7 +52,7 @@ export function Transparency() {
           </li>
           <li>
             Tidy-up: the text, your words, instructions and phrases, and what your device sent along go through OpenRouter to a
-            company that runs the model you chose. For GPT that’s OpenAI and for Claude it’s Anthropic, or for either of
+            company that runs the model you chose, and so do your corrections. For GPT that’s OpenAI and for Claude it’s Anthropic, or for either of
             them Google, Amazon or Microsoft. OpenRouter is told to only use companies that don’t collect what they get.
           </li>
         </ul>

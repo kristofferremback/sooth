@@ -33,6 +33,11 @@ get the phrases. They leave a mark where you said one, and your device puts the 
 way with whatever you copied last, once you switch it on under Settings on that device. What is stored of a recording
 has the marks and not the texts. A text that is already in the field you write in is screen text like any other.
 
+On a phone or a Mac, Sooth learns from corrections. For up to three minutes after typing it watches that text, on the
+device. When you change up to three words in it for others, those, the old ones and their sentence go to the server and the
+cleanup model, which only says whether there is a name or a rare word in it. If there is, the device adds it to your
+words, with what it was misheard as. You can undo that at once, and switch all of it off under Settings on that device.
+
 You rarely have to type the recovery key:
 
 - A new device or browser makes a key pair for one time and puts the public half in the link that lets it in, after the
@@ -49,7 +54,8 @@ What the server can see:
 - While you dictate, and until the recording is saved: the audio, the text, your words, phrases and settings, and any
   screen text the app sends along, which you can switch off on each device. It has to, to transcribe. They are kept in
   memory only, never written to disk or logs. The same goes for earlier recordings when you try your
-  instructions on them: their text and the screen text saved with them, but not their audio.
+  instructions on them: their text and the screen text saved with them, but not their audio. And to what you correct,
+  with its sentence.
 - Always: your email address, your devices and when each was last used, your passkeys (never their secrets), how many
   custom words, snippets and pinned recordings you have and when they changed, and each recording's date, duration, size
   and models.
