@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNod
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native"
 import { never, useConnection, useSnippets } from "./account"
 import type { Tab } from "./home"
+import { Pin } from "./instructions"
 import { useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
@@ -133,6 +134,7 @@ export function Takes(props: {
         }}
         run={runs.get(held.id)}
         fill={fill}
+        pin={account?.live && <Pin id={held.id} settings={account.live.settings} />}
         start={(take) => {
           setOpenId(held.id)
           void start(take)
@@ -142,7 +144,7 @@ export function Takes(props: {
         drop={() => drop(held.id)}
         remove={async () => {
           try {
-            await pages!.remove(held.id)
+            await account!.live!.deleteTake(held.id)
             setOpenId((id) => (id === held.id ? null : id))
             await NativeSooth.changeRecentText(held.id, null)
           } catch (error) {

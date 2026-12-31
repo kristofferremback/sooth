@@ -391,6 +391,40 @@ test("should change words, settings and devices from the phone", async () => {
   })
 })
 
+test("should try instructions on a pinned recording before they are saved", async () => {
+  await signIn()
+  await (await backend.settings()).change({ cleanupInstructions: "" })
+  backend.server.openRouter.answer = ({ system, transcript }) =>
+    completion((system.includes("Leave out nines") ? transcript.replace(" zebra9", "") : transcript).toUpperCase())
+  try {
+    for (const word of [1, 2]) {
+      await dictate(word, 9)
+      await phone.until(({ unsent, recent }) => unsent === 0 && recent.length === word, "the take to be saved")
+    }
+    await phone.openApp()
+    await giveRecoveryKey()
+    await phone.press("ZEBRA1 ZEBRA9")
+    await phone.press("Try your instructions on this")
+    await phone.see("Your instructions will be tried on this one.")
+
+    await phone.press("Settings")
+    await phone.press("Your instructions")
+    await phone.press("How should your text turn out?")
+    await phone.paste("Leave out nines")
+    await phone.press("Try")
+    await phone.see("ZEBRA1")
+    await phone.see("ZEBRA1 ZEBRA9")
+    await phone.seeGo(/ZEBRA2/)
+    expect((await backend.settings()).get().cleanupInstructions).toBe("")
+    await phone.press("Save instructions")
+    await phone.see("Leave out nines")
+    await phone.seeGo(/^ZEBRA1$/)
+    expect((await backend.settings()).get().cleanupInstructions).toBe("Leave out nines")
+  } finally {
+    backend.holdTexts()()
+  }
+})
+
 test("should write a snippet and what was copied where someone says so, if they let Sooth paste that", async () => {
   await signIn()
   await phone.openApp()

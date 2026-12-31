@@ -2,14 +2,15 @@ import { describeAllowance } from "@sooth/client/allowance"
 import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
 import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
-import type { LiveSettings } from "@sooth/client/live-settings"
+import type { LiveAccount } from "@sooth/client/live-account"
 import type { Device, SettingsPatch } from "@sooth/protocol"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, INSTRUCTIONS_MAX_LENGTH, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
+import { CLEANUP_LEVELS, CLEANUP_MODELS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
 import { StyleSheet, View } from "react-native"
 import { never, useConnection, type Account } from "./account"
 import { Icon } from "./icon"
+import { Instructions } from "./instructions"
 import { useColors } from "./look"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
@@ -19,7 +20,7 @@ import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { ConfirmButton, Failure, Field, IconButton, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
+import { ConfirmButton, Failure, pebble, Press, useBack, useConfirm, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
 /** Something in the list, and what the stone holds when it is open. */
@@ -44,7 +45,7 @@ export function SettingsScreen(props: {
 }) {
   const { state, signIn, unlock, openId, setOpenId, note, setNote } = props
   const { account, error, connect } = useConnection()
-  const live = account?.live?.settings
+  const live = account?.live
   const close = () => setOpenId(null)
   const choices = useChoices({ live, openId, close, typed: note, type: setNote })
 
@@ -172,9 +173,11 @@ export function SignOut({
   )
 }
 
+const note: Named = { id: "note", icon: "note", name: "Your instructions" }
+
 /** Null while there is nothing to choose for. */
 function useChoices(props: {
-  live: LiveSettings | undefined
+  live: LiveAccount | null | undefined
   openId: string | null
   close: () => void
   /** Instructions. */
@@ -182,13 +185,19 @@ function useChoices(props: {
   type: Dispatch<SetStateAction<string | null>>
 }): Item[] | null {
   const { live, openId, close, typed, type } = props
-  const settings = useSyncExternalStore(live?.subscribe ?? never, live?.get ?? (() => null))
+  const settings = useSyncExternalStore(live?.settings.subscribe ?? never, live?.settings.get ?? (() => null))
+  const trying = useSyncExternalStore(live?.tries.subscribe ?? never, () => live?.tries.getState().busy ?? false)
+  const isOpen = openId === note.id
+  // Whatever closed it.
+  useEffect(() => {
+    if (!isOpen) live?.tries.clear()
+  }, [isOpen, live])
   const say = useNotice()
   if (!live || !settings) return null
   /** Whether it was saved. */
   const change = async (patch: SettingsPatch): Promise<boolean> => {
     try {
-      await live.change(patch)
+      await live.settings.change(patch)
     } catch (error) {
       say({ text: `That wasn’t saved. ${explain(error)}`, failed: true })
       return false
@@ -218,7 +227,6 @@ function useChoices(props: {
     ),
   })
   const { transcriptionModel, cleanupModel, cleanupLevel, cleanupInstructions } = settings
-  const note: Named = { id: "note", icon: "note", name: "Your instructions" }
   const edited = typed !== null && typed.trim() !== cleanupInstructions
   return [
     choice(
@@ -254,40 +262,20 @@ function useChoices(props: {
               <Opens
                 {...note}
                 value={edited ? "Not saved yet" : cleanupInstructions || "None"}
-                open={openId === note.id}
+                open={isOpen}
                 press={press}
               />
             ),
             held: (order: number) => (
-              <Held key={note.id} id={note.id} order={order} foot close={close}>
-                <Name {...note} close={close} />
-                <Field
-                  label="How should your text turn out?"
-                  problem={null}
-                  multiline
-                  maxLength={INSTRUCTIONS_MAX_LENGTH}
-                  placeholder="In WhatsApp, write in lowercase."
-                  value={typed ?? cleanupInstructions}
-                  onChangeText={(text) => type(text === cleanupInstructions ? null : text)}
-                  autoCapitalize="sentences"
-                  style={styles.instructions}
-                />
-                <StoneFoot
+              <Held key={note.id} id={note.id} order={order} foot chews={trying} close={close}>
+                <Instructions
+                  name={<Name {...note} close={close} />}
+                  live={live}
+                  saved={cleanupInstructions}
+                  typed={typed}
+                  type={type}
+                  change={change}
                   close={close}
-                  tools={
-                    <IconButton
-                      icon="tick"
-                      color="ink"
-                      label="Save instructions"
-                      disabled={!edited}
-                      onPress={async () => {
-                        close()
-                        const saved = await change({ cleanupInstructions: typed!.trim() })
-                        // Someone may have gone on writing.
-                        if (saved) type((now) => (now === typed ? null : now))
-                      }}
-                    />
-                  }
                 />
               </Held>
             ),
@@ -444,7 +432,6 @@ const styles = StyleSheet.create({
   instead: { paddingHorizontal: 14, paddingVertical: 8 },
   // Under the name above it.
   allowance: { marginTop: -8, paddingLeft: 48, paddingRight: 14, paddingBottom: 8 },
-  instructions: { minHeight: 96, textAlignVertical: "top" },
   option: {
     flexDirection: "row",
     alignItems: "center",
