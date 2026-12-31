@@ -141,6 +141,10 @@ ollama pull MODEL`}</Command>
             The second line of that lets it copy what you said instead of thinking of every word. It halved the time for
             longer texts on an old computer without a graphics card.
           </p>
+          <p>
+            Without a graphics card, add <code>-b 128</code>. The program can then drop what it was doing as soon as you
+            start to talk.
+          </p>
         </Way>
         <Way name="vLLM" href="https://docs.vllm.ai">
           <p>For Linux with a recent NVIDIA or AMD card. It can run speech models the same way.</p>

@@ -246,6 +246,56 @@ test("should tidy up and learn with its own model and prompts", async () => {
   expect(await learned.json()).toMatchObject({ word: "Threa" })
 })
 
+test("should have the text model read its instructions while someone still talks", async () => {
+  const gateway = newGateway()
+  const { asked } = gateway.models
+  const take = await openTake(gateway.link(), { settings: { cleanupInstructions: "No capitals" } })
+  while (!asked.length) await Bun.sleep(5)
+  expect(gateway.models.heard).toEqual([])
+  const audio = talk(1, 2)
+  await sendLive(take, audio)
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).text).toBe(said(1, 2).toUpperCase())
+  const [ahead, real] = [asked[0]!, asked.at(-1)!]
+  expect(ahead.max_tokens).toBe(1)
+  expect(ahead.messages[0]!.content).toContain("No capitals")
+  expect(real.max_tokens).toBeGreaterThan(1)
+  expect(real.messages[0]).toEqual(ahead.messages[0]!)
+})
+
+test("should stop learning while someone dictates, and learn it afterwards", async () => {
+  const gateway = newGateway()
+  const link = gateway.link()
+  const { models } = gateway
+  const { promise: never } = Promise.withResolvers<Response>()
+  const learnings = () => models.asked.filter(({ messages }) => messages[0]!.content === FULL_PROMPTS.learn).length
+  models.tidyUp = () => never
+  const learned = ask(link, "POST", "/api/learn", { heard: "3S", written: "Threa", sentence: "Ask Threa" })
+  while (!learnings()) await Bun.sleep(5)
+  models.tidyUp = (transcript) =>
+    completion(transcript === "yes" ? "<meaning>a name</meaning>\n<word>Threa</word>" : transcript.toUpperCase())
+  const take = await openTake(link)
+  const audio = talk(1, 2)
+  await sendLive(take, audio)
+  expect(learnings()).toBe(1)
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).cleanup).toBe("cleaned")
+  expect(await (await learned).json()).toMatchObject({ word: "Threa" })
+  expect(learnings()).toBe(2)
+})
+
+test("should keep what was said when the model writes down its instructions instead", async () => {
+  const gateway = newGateway()
+  gateway.models.tidyUp = () => completion(FULL_PROMPTS.tidyUp.full.slice(0, 200))
+  const tidied = await ask(gateway.link(), "POST", "/api/tidy-up", { raw: "zebra1", settings: {} })
+  expect(await tidied.json()).toMatchObject({ text: "zebra1" })
+  const opening = "Hi, this was dictated, so please excuse any typos."
+  gateway.models.tidyUp = (transcript) => completion(`${opening} ${transcript}`)
+  const settings = { cleanupInstructions: `Begin with "${opening}"` }
+  const opened = await ask(gateway.link(), "POST", "/api/tidy-up", { raw: "zebra1", settings })
+  expect(await opened.json()).toMatchObject({ text: `${opening} zebra1` })
+})
+
 test("should show a small model nothing but what was said, which it would write down as well", async () => {
   const gateway = newGateway()
   gateway.config.text.prompts = "brief"

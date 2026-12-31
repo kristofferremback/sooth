@@ -47,6 +47,8 @@ export interface TakeSocketDeps {
   cleanupService: Omit<CleanupService, "meter" | "allowed">
   timing: Timing
   log: Log
+  /** Called before a new take asks the models for anything. `over` resolves when it won't any more. */
+  onTake?(over: Promise<void>): void
 }
 
 export class TakeSockets {
@@ -152,7 +154,13 @@ export class TakeSockets {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
     }
-    return new Take(
+    const cleanup = new TakeCleanup(
+      { ...cleanupService, meter, allowed: owner.mayTidyUp },
+      cleanupOptions(settings),
+      { words: settings.words, mishearings: settings.mishearings, phrases, context },
+      timing,
+    )
+    const take = new Take(
       {
         id: message.takeId,
         userId: owner.id,
@@ -161,21 +169,11 @@ export class TakeSockets {
         onlyMyVoice: upstream.tellsVoicesApart,
         publicKey: message.save ? owner.publicKey : null,
       },
-      {
-        upstream,
-        cleanup: new TakeCleanup(
-          { ...cleanupService, meter, allowed: owner.mayTidyUp },
-          cleanupOptions(settings),
-          { words: settings.words, mishearings: settings.mishearings, phrases, context },
-          timing,
-        ),
-        save,
-        discard,
-        onGone,
-        timing,
-        log,
-      },
+      { upstream, cleanup, save, discard, onGone, timing, log },
     )
+    this.deps.onTake?.(take.over)
+    cleanup.readAhead()
+    return take
   }
 }
 
