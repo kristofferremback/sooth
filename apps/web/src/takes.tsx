@@ -67,7 +67,8 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   useEffect(() => {
     // What someone just said matters more, unless they wait for the one that the stone holds.
     if (wide) setChosenId((id) => (id !== null && runs.has(id) ? id : null))
-  }, [newest?.id, query])
+    // As they type, since the search can be done only after they chose one with the arrows.
+  }, [newest?.id, typed])
   // Beside the list the stone always holds a text. In the list it is what someone opened.
   const held = found.find(({ id }) => id === chosenId) ?? (wide ? found[0] : undefined)
 
