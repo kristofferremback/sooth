@@ -2,6 +2,7 @@
   "name": "@sooth/server",
   "private": true,
   "type": "module",
+  "exports": { "./*": "./src/*.ts" },
   "scripts": { "start": "bun src/index.ts" },
   "dependencies": {
     "@sooth/crypto": "workspace:*",

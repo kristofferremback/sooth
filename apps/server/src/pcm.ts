@@ -2,8 +2,12 @@ const INITIAL_BYTES = 1024 * 1024
 
 /** The take's audio so far, in memory only. */
 export class PcmBuffer {
-  private bytes = new Uint8Array(INITIAL_BYTES)
+  private bytes: Uint8Array
   length = 0
+
+  constructor(initialBytes = INITIAL_BYTES) {
+    this.bytes = new Uint8Array(initialBytes)
+  }
 
   append(audio: Uint8Array): void {
     const needed = this.length + audio.length

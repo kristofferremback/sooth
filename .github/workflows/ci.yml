@@ -28,7 +28,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test apps/server apps/android packages
+      - run: bun test apps/server apps/gateway apps/android packages
       - run: bun test apps/cli
       # With the Chrome that the runner has.
       - run: bun test apps/web

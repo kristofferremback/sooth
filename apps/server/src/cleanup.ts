@@ -47,6 +47,8 @@ export interface CleanupService {
   extra: object
   /** What the model is told unless someone wrote their own. */
   prompts: Prompts
+  /** It stops, and counts nothing, when nobody waits any more. */
+  canStop?: boolean
   meter: Meter
   /** Asked before each request. */
   allowed(): boolean
@@ -186,7 +188,10 @@ async function complete(
     ]
     const stopped = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
-    const answer = await Promise.race([requestCompletion(service, model, messages, temperature), stopped.promise])
+    const answer = await Promise.race([
+      requestCompletion(service, model, messages, temperature, signal),
+      stopped.promise,
+    ])
     if ("status" in answer) {
       report("http_error", answer)
       return null
@@ -215,12 +220,13 @@ interface Completion {
   usage?: { prompt_tokens: number; completion_tokens: number; cost: number }
 }
 
-/** Goes on when nobody waits any more: OpenRouter finishes and bills a request that was aborted, so it has to count. */
+/** Most go on when nobody waits any more: OpenRouter finishes and bills a request that was aborted, so it has to count. */
 async function requestCompletion(
   service: CleanupService,
   model: CleanupModel,
   messages: { role: string; content: string }[],
   temperature: number,
+  unwanted: AbortSignal,
 ): Promise<Completion | { status: number }> {
   const { url, apiKey, meter } = service
   const res = await fetch(url, {
@@ -233,7 +239,7 @@ async function requestCompletion(
       temperature,
       ...service.extra,
     }),
-    signal: AbortSignal.timeout(REQUEST_MAX_MS),
+    signal: service.canStop ? unwanted : AbortSignal.timeout(REQUEST_MAX_MS),
   })
   if (!res.ok) return { status: res.status }
   const completion = (await res.json()) as Completion
