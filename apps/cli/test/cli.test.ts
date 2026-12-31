@@ -252,6 +252,7 @@ test("should change words and settings, also on two devices at once", async () =
   expect((await machine.run("words", "remove", "nope")).code).toBe(1)
   expect(await machine.json("settings", "level", "light")).toEqual({
     model: "deepgram/nova-3",
+    "only-my-voice": "off",
     cleanup: "openai/gpt-6-luna",
     level: "light",
     instructions: "",
@@ -260,6 +261,11 @@ test("should change words and settings, also on two devices at once", async () =
   expect(await machine.json("settings", "instructions", instructions)).toMatchObject({ level: "light", instructions })
   expect(await machine.run("settings", "instructions", "x".repeat(2_001))).toMatchObject({ code: 2, stdout: "" })
   expect(await machine.run("settings", "level", "loud")).toMatchObject({ code: 2, stdout: "" })
+  expect((await machine.run("settings", "only-my-voice", "on")).stderr).toContain("does nothing with this model")
+  const soniox = await machine.run("settings", "model", "soniox/stt-rt-v6")
+  expect(soniox.stdout).toContain("only-my-voice on\n")
+  expect(soniox.stderr).not.toContain("does nothing")
+  await machine.run("settings", "model", "deepgram/nova-3")
 
   await Promise.all(["Anna", "Bo", "Cy"].map((word) => machine.run("words", "add", word)))
   expect((await machine.json<{ words: string[] }>("words")).words.toSorted()).toEqual(["Anna", "Bo", "Cy", "Sooth"])

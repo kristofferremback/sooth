@@ -1,13 +1,13 @@
 import type { RequestKind } from "./api"
-import type { Settings, WordsChange } from "./settings"
+import type { Settings, TranscriptionModel, WordsChange } from "./settings"
 
 // Without the schemas, so that the Android app can have the lists without loading them.
 
 export const TRANSCRIPTION_MODELS = [
-  { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3" },
-  { id: "deepgram/nova-3", name: "Deepgram Nova-3" },
-  { id: "assemblyai/stt-3.7-realtime", name: "AssemblyAI 3.7" },
-  { id: "soniox/stt-rt-v6", name: "Soniox v6" },
+  { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3", tellsVoicesApart: true },
+  { id: "deepgram/nova-3", name: "Deepgram Nova-3", tellsVoicesApart: false },
+  { id: "assemblyai/stt-3.7-realtime", name: "AssemblyAI 3.7", tellsVoicesApart: false },
+  { id: "soniox/stt-rt-v6", name: "Soniox v6", tellsVoicesApart: true },
 ] as const
 export const CLEANUP_MODELS = [
   { id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
@@ -44,10 +44,15 @@ export const DEFAULT_SETTINGS: Settings = {
   words: [],
   mishearings: [],
   transcriptionModel: "elevenlabs/scribe-v3-live",
+  onlyMyVoice: false,
   cleanupModel: "openai/gpt-6-luna",
   cleanupLevel: "full",
   cleanupInstructions: "",
 }
+
+/** Without this, `onlyMyVoice` does nothing. */
+export const tellsVoicesApart = (model: TranscriptionModel) =>
+  TRANSCRIPTION_MODELS.some(({ id, tellsVoicesApart }) => id === model && tellsVoicesApart)
 
 /** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
 export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {

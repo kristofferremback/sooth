@@ -32,10 +32,13 @@ export class TakeError extends Error {
 }
 
 export interface TakeEvents {
-  /** Everything heard so far: `settled` won't change any more, `partial` still can. */
+  /** Everything heard so far: `partial` still changes, and `settled` only when some of it was someone else's. */
   live?(settled: string, partial: string): void
-  /** The take so far as it would be typed now. Each one replaces the one before. */
-  tidied?(tidied: TidiedText): void
+  /**
+   * The take so far as it would be typed now. Each one replaces the one before. Null when some of it turned out to be
+   * someone else's.
+   */
+  tidied?(tidied: TidiedText | null): void
   /** The hour is up. The take finishes by itself with the audio it has. */
   limit?(): void
   /**
@@ -173,6 +176,10 @@ export class TakeClient {
       case "final":
         this.settled.push(message.text)
         this.noteProgress()
+        return this.showLive("")
+      case "changed":
+        this.settled = message.settled ? [message.settled] : []
+        if (!this.hasResult && !this.cancelled) this.events.tidied?.(null)
         return this.showLive("")
       case "limit":
         this.finished = true

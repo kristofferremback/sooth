@@ -1,8 +1,9 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, onTestFinished, test } from "bun:test"
 import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { StartMessageInput } from "@sooth/protocol"
 import { completion, FAKE_PROVIDER, joinAudio, PAUSE, range, said, speak, TestServer } from "../../../apps/server/test/harness"
+import { hum, LOUD, ONLY_MY_VOICE, QUIET, TwoVoices } from "../../../apps/server/test/two-voices"
 import { Api, TakeClient, type TakeError } from "../src"
 import { Proxy } from "./proxy"
 
@@ -11,8 +12,12 @@ afterEach(() => {
   for (const proxy of proxies.splice(0)) proxy.stop()
 })
 
-async function setUp(deps?: ConstructorParameters<typeof TestServer>[0], silenceMs?: number) {
-  const server = new TestServer(deps)
+async function setUp(
+  deps?: ConstructorParameters<typeof TestServer>[0],
+  silenceMs?: number,
+  env?: Record<string, string>,
+) {
+  const server = new TestServer(deps, env)
   const user = await server.createUser()
   const proxy = new Proxy(server.baseUrl)
   proxies.push(proxy)
@@ -57,6 +62,29 @@ test("should show live words, then the result, then be done when audio is pushed
   expect(await take.result).toEqual({ text: said(1, 2, 3).toUpperCase(), raw: said(1, 2, 3), cleanup: "cleaned" })
   await take.done
   expect((await recordings()).map(({ id }) => id)).toEqual([take.id])
+})
+
+test("should take back what someone else said once the user is heard", async () => {
+  const provider = new TwoVoices()
+  onTestFinished(() => provider.stop())
+  const { api } = await setUp(provider.deps, undefined, provider.env)
+  const seen: string[] = []
+  const take = new TakeClient(
+    api,
+    { settings: ONLY_MY_VOICE },
+    {
+      live: (settled) => void (settled && !seen.includes(settled) && seen.push(settled)),
+      tidied: (tidied) => void seen.push(tidied?.text ?? "not tidied"),
+    },
+  )
+  take.push(joinAudio(hum(QUIET, 300), hum(0, 1_000)))
+  await until(() => seen.includes("TV1 TV2 TV3"))
+  take.push(joinAudio(hum(LOUD, 300), hum(0, 1_000)))
+  await until(() => seen.includes("MINE4 MINE5 MINE6"))
+  take.finish()
+  expect((await take.result).raw).toBe("mine4 mine5 mine6")
+  await take.done
+  expect(seen).toEqual(["tv1 tv2 tv3", "TV1 TV2 TV3", "not tidied", "mine4 mine5 mine6", "MINE4 MINE5 MINE6"])
 })
 
 test("should send only what is missing when the connection drops mid-take", async () => {

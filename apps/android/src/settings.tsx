@@ -3,8 +3,9 @@ import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
 import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
+import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import type { Device, SettingsPatch } from "@sooth/protocol"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
+import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
 import { StyleSheet, View } from "react-native"
@@ -242,7 +243,8 @@ function useChoices(props: {
       </Held>
     ),
   })
-  const { transcriptionModel, cleanupModel, cleanupLevel, cleanupInstructions } = settings
+  const { transcriptionModel, onlyMyVoice, cleanupModel, cleanupLevel, cleanupInstructions } = settings
+  const canTellVoices = tellsVoicesApart(transcriptionModel)
   const edited = typed !== null && typed.trim() !== cleanupInstructions
   return [
     choice(
@@ -251,6 +253,19 @@ function useChoices(props: {
       transcriptionModel,
       (to) => void change({ transcriptionModel: to }),
     ),
+    {
+      id: "voice",
+      row: () => (
+        <ToggleRow
+          icon="voice"
+          name="Only my voice"
+          about={describeOnlyMyVoice(transcriptionModel)}
+          on={onlyMyVoice && canTellVoices}
+          disabled={!canTellVoices}
+          change={(to) => void change({ onlyMyVoice: to })}
+        />
+      ),
+    },
     choice(
       { id: "pen", icon: "pen", name: "Writes" },
       CLEANUP_MODELS,

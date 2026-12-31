@@ -321,7 +321,10 @@ export class TestServer {
       workOsUrl: this.workOs.url,
       latestReleaseUrl: this.releases.url,
       ...this.deps,
-      providers: { deepgram: { url: this.provider.url, maxSpeed: 1000, ...this.deps.providers?.deepgram } },
+      providers: {
+        ...this.deps.providers,
+        deepgram: { url: this.provider.url, maxSpeed: 1000, ...this.deps.providers?.deepgram },
+      },
       timing: { ...FAST, ...this.deps.timing },
     })
   }

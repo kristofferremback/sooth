@@ -14,6 +14,7 @@ import type { FinishedTake } from "./recordings"
 import type { Timing } from "./timing"
 import type { Upstream } from "./transcription"
 import { Feed } from "./transcription/feed"
+import { MyVoice } from "./transcription/my-voice"
 
 const MAX_BYTES = MAX_TAKE_MS * BYTES_PER_MS
 
@@ -27,6 +28,7 @@ export interface TakeOptions {
   userId: string
   settings: Settings
   context: StartMessage["context"]
+  onlyMyVoice: boolean
   /** Null when the take isn't to be saved. */
   publicKey: Uint8Array | null
 }
@@ -51,7 +53,7 @@ export class Take {
   private readonly audio = new PcmBuffer()
   private readonly feed: Feed
   private readonly transcribed = Promise.withResolvers<void>()
-  private readonly settled: string[] = []
+  private settled: string[] = []
   private shownPartial = ""
   private finishBytes: number | null = null
   private limited = false
@@ -66,9 +68,16 @@ export class Take {
     private readonly options: TakeOptions,
     private readonly deps: TakeDeps,
   ) {
+    const words = {
+      partial: (text: string) => this.showPartial(text),
+      final: (text: string) => this.settle(text),
+      changed: (finals: string[]) => this.resettle(finals),
+    }
+    const mine = options.onlyMyVoice ? new MyVoice(this.audio, words) : null
     this.feed = new Feed(this.audio, deps.upstream, deps.timing, {
-      partial: (text) => this.showPartial(text),
-      final: (text) => this.settle(text),
+      partial: (...heard) => (mine ?? words).partial(...heard),
+      final: (...heard) => (mine ?? words).final(...heard),
+      sameVoice: (from, to) => mine?.sameVoice(from, to),
       done: () => this.transcribed.resolve(),
       unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
     })
@@ -95,6 +104,9 @@ export class Take {
     if (!this.result) {
       const { tidied } = this.deps.cleanup
       if (tidied) this.send({ type: "tidied", ...tidied })
+      // What the client has tidied may have been taken back while it was away.
+      else if (this.options.onlyMyVoice && this.settled.length)
+        this.send({ type: "changed", settled: this.settled.join(" ") })
       return
     }
     this.send({ type: "result", ...this.result })
@@ -168,6 +180,13 @@ export class Take {
     this.shownPartial = ""
     this.deps.cleanup.add(text)
     this.send({ type: "final", text })
+  }
+
+  private resettle(finals: string[]): void {
+    this.settled = finals
+    this.shownPartial = ""
+    this.send({ type: "changed", settled: finals.join(" ") })
+    this.deps.cleanup.replace(finals)
   }
 
   private async complete(): Promise<void> {

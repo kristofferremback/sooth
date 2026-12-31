@@ -5,10 +5,12 @@ import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
+import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { when } from "@sooth/client/time"
 import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
+  tellsVoicesApart,
   TRANSCRIPTION_MODELS,
   type Me,
   type SettingsPatch,
@@ -19,7 +21,7 @@ import { BesideList, Held, useWide } from "./one-stone"
 import { Instructions } from "./instructions"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
-import { ButtonRow, Group, LinkRow, OpenableRow, OpenableRows, Row } from "./row"
+import { ButtonRow, Group, LinkRow, OpenableRow, OpenableRows, Row, ToggleRow } from "./row"
 import { SaidText } from "./said-text"
 import {
   ConfirmButton,
@@ -120,6 +122,7 @@ function useChange(live: LiveSettings) {
 export function Choices({ live }: { live: LiveAccount }) {
   const settings = useSyncExternalStore(live.settings.subscribe, live.settings.get)
   const change = useChange(live.settings)
+  const canTellVoices = tellsVoicesApart(settings.transcriptionModel)
   return (
     <>
       <Choice
@@ -128,6 +131,14 @@ export function Choices({ live }: { live: LiveAccount }) {
         options={TRANSCRIPTION_MODELS}
         value={settings.transcriptionModel}
         onChange={(transcriptionModel) => change({ transcriptionModel })}
+      />
+      <ToggleRow
+        icon="voice"
+        name="Only my voice"
+        about={describeOnlyMyVoice(settings.transcriptionModel)}
+        on={settings.onlyMyVoice && canTellVoices}
+        disabled={!canTellVoices}
+        change={(onlyMyVoice) => change({ onlyMyVoice })}
       />
       <Choice
         icon="pen"

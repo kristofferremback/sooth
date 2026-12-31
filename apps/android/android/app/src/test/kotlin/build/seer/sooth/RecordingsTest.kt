@@ -43,7 +43,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private val DEEPGRAM = TakeSettings(null, "deepgram/nova-3", "openai/gpt-6-luna", "full")
+private val DEEPGRAM =
+    TakeSettings(transcriptionModel = "deepgram/nova-3", cleanupModel = "openai/gpt-6-luna", cleanupLevel = "full")
 
 /** What the phone does with recordings that the server has sealed, against the real server and its encryption. */
 class RecordingsTest {
@@ -159,7 +160,7 @@ class RecordingsTest {
     fun `should write audio out again without saving it, or say why it can't`() {
         assertEquals(TakeEvent.Result(written(3, 4), said(3, 4), "cleaned"), again())
         assertEquals(TakeEvent.Result(said(3, 4), said(3, 4), "off"), again(DEEPGRAM.copy(cleanupLevel = "off")))
-        val unavailable = DEEPGRAM.copy(transcriptionModel = "soniox/stt-rt-v6")
+        val unavailable = DEEPGRAM.copy(transcriptionModel = "assemblyai/stt-3.7-realtime")
         assertEquals(
             "transcription_unavailable",
             assertThrows(RefusedException::class.java) { again(unavailable) }.problem,

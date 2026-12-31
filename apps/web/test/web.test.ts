@@ -505,6 +505,18 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await page.getByText("Tidies up").click()
   await level("Light").and(page.locator(":checked")).waitFor({ state: "attached" })
 
+  const onlyMyVoice = page.getByRole("checkbox", { name: "Only my voice" })
+  await page.getByText("Only my voice").click()
+  while (!(await saved()).onlyMyVoice) await Bun.sleep(20)
+  await page.getByText("Listens").click()
+  await page.locator(".option", { hasText: "Deepgram" }).click()
+  await visitor.see("Works when ElevenLabs Scribe v3 or Soniox v6 listens.")
+  expect(await onlyMyVoice.isDisabled()).toBe(true)
+  expect(await onlyMyVoice.isChecked()).toBe(false)
+  await page.locator(".option", { hasText: "Soniox" }).click()
+  await page.getByText("Leaves out the TV and other people").waitFor()
+  expect(await onlyMyVoice.isChecked()).toBe(true)
+
   const instructions = page.getByLabel("How should your text turn out?")
   await page.getByText("Your instructions").click()
   await instructions.fill("Never end with a period.\nWrite lists as bullets.")

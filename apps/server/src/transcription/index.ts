@@ -28,8 +28,13 @@ export interface Upstream {
   connect(events: SessionEvents): RealtimeSession
 }
 export type ProviderOverrides = Partial<Record<ProviderName, Partial<Pick<Provider, "url" | "maxSpeed">>>>
+interface UpstreamOptions {
+  terms: readonly string[]
+  tellVoicesApart: boolean
+  meter: Meter
+}
 /** Null when the server has no key for the model's provider. */
-export type FindUpstream = (model: TranscriptionModel, terms: readonly string[], meter: Meter) => Upstream | null
+export type FindUpstream = (model: TranscriptionModel, options: UpstreamOptions) => Upstream | null
 
 export function createTranscription(
   keys: ProviderKeys,
@@ -37,7 +42,7 @@ export function createTranscription(
   timing: Timing,
   log: Log,
 ): FindUpstream {
-  return (transcriptionModel, terms, meter) => {
+  return (transcriptionModel, { meter, ...options }) => {
     const { provider: name, model } = ROUTES[transcriptionModel]
     const apiKey = keys[name]
     if (!apiKey) return null
@@ -47,7 +52,7 @@ export function createTranscription(
     return {
       maxSpeed,
       aheadMs,
-      connect: (events) => new RealtimeSession(name, protocol({ url, apiKey, model, terms }), events, used, timing, log),
+      connect: (events) => new RealtimeSession(name, protocol({ url, apiKey, model, ...options }), events, used, timing, log),
     }
   }
 }

@@ -61,6 +61,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val addedAt: Double = 0.0,
         val text: String = "",
         val transcriptionModel: String? = null,
+        val onlyMyVoice: Boolean? = null,
         val cleanupModel: String? = null,
         val cleanupLevel: String? = null,
     )
@@ -228,6 +229,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val settings = TakeSettings(
             words = words.map { it.word },
             transcriptionModel = choices?.transcriptionModel,
+            onlyMyVoice = choices?.onlyMyVoice,
             cleanupModel = choices?.cleanupModel,
             cleanupLevel = choices?.cleanupLevel,
             cleanupInstructions = contents.find { it.kind == "instructions" }?.text,

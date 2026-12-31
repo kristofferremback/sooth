@@ -93,7 +93,9 @@ export function Privacy() {
             <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>,{" "}
             <a href="https://deepgram.com/privacy">Deepgram</a>,{" "}
             <a href="https://www.assemblyai.com/legal/privacy-policy">AssemblyAI</a> and{" "}
-            <a href="https://soniox.com/policies/privacy-policy">Soniox</a>.
+            <a href="https://soniox.com/policies/privacy-policy">Soniox</a>. When you switch on “Only my voice”, we also ask
+            it to tell the voices in a recording apart. We compare how loud each word is ourselves, and don’t keep
+            anything that could recognise you or someone else by voice.
           </li>
           <li>
             The company that runs the tidy-up model you chose gets the text, your words, instructions and phrases, and

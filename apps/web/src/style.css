@@ -683,6 +683,14 @@ textarea {
   background: var(--light);
 }
 
+.row:has(:disabled) {
+  cursor: default;
+}
+
+:disabled ~ .toggle {
+  opacity: 0.4;
+}
+
 .icon {
   flex: none;
   display: block;

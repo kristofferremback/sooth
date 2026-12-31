@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
-import { PASTE_HERE, type ServerMessage } from "@sooth/protocol"
+import { DEFAULT_SETTINGS, PASTE_HERE, takeContextSchema, type ServerMessage } from "@sooth/protocol"
+import { cleanupOptions, TakeCleanup } from "../src/cleanup"
 import { tidyMarks } from "../src/phrases"
-import { completion, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
+import { DEFAULT_TIMING } from "../src/timing"
+import { completion, FakeOpenRouter, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
 
 test("should reuse the speculative result when nothing is said after it", async () => {
   const server = new TestServer()
@@ -363,4 +365,25 @@ test("should ask no model when cleanup is off", async () => {
   expect(await take.waitFor("result")).toMatchObject({ text: said(1, 2), cleanup: "off" })
   expect(take.find("tidied")).toBeUndefined()
   expect(server.openRouter.requests).toEqual([])
+})
+
+test("should only clean again what comes after the first change to what was heard", async () => {
+  const openRouter = new FakeOpenRouter()
+  const service = { url: openRouter.url, apiKey: "secret", meter: () => {}, allowed: () => true, log: () => {} }
+  const input = { words: [], mishearings: [], phrases: [], context: takeContextSchema.parse({}) }
+  const timing = { ...DEFAULT_TIMING, speculateMs: 1 }
+  const cleanup = new TakeCleanup(service, cleanupOptions(DEFAULT_SETTINGS), input, timing)
+  const long = (word: string) => `${`${word} `.repeat(250)}${word}.`
+  const cleaned = Promise.withResolvers<void>()
+  cleanup.onTidied = ({ text }) => text.includes("LAMP") && cleaned.resolve()
+  for (const final of [long("zebra"), long("radio"), "And a lamp."]) cleanup.add(final)
+  await cleaned.promise
+
+  openRouter.requests.length = 0
+  cleanup.replace([long("zebra"), "And a lamp."])
+  expect(cleanup.tidied?.text).toBe(long("zebra").toUpperCase())
+  const text = `${long("zebra")} And a lamp.`.toUpperCase()
+  expect(await cleanup.finish()).toEqual({ text, outcome: "cleaned" })
+  expect(openRouter.requests.map(({ transcript }) => transcript)).toEqual(["And a lamp."])
+  openRouter.stop()
 })

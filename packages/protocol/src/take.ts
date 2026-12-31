@@ -115,6 +115,11 @@ export type ServerMessage =
    * joined by a space, it stands for. Each one replaces the one before, and the latest comes again after `ready`.
    */
   | ({ type: "tidied" } & TidiedText)
+  /**
+   * Everything settled so far, in place of what it was, because someone else said some of it. `tidied` starts over.
+   * Only with `onlyMyVoice`.
+   */
+  | { type: "changed"; settled: string }
   /** The hour is up: the server finishes the take with what it has. */
   | { type: "limit" }
   | ({ type: "result" } & TakeResult)

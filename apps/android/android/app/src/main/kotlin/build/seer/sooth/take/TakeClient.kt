@@ -219,6 +219,12 @@ class TakeClient(
                 tidied = Tidied(message.text, message.covers)
                 showLive(partial)
             }
+            is ServerMessage.Changed -> {
+                settled.clear()
+                if (message.settled.isNotEmpty()) settled += message.settled
+                tidied = null
+                showLive("")
+            }
             // The server finishes it by itself, and the recorder stops at the same length.
             ServerMessage.Limit -> finished = true
             is ServerMessage.Result -> {

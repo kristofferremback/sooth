@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
 import { LinkError, linkDevice, unlockAccount, type LinkedDevice } from "@sooth/client/link-device"
+import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { asPhrase, readSnippet } from "@sooth/client/snippets"
 import { InvalidRecoveryKeyError } from "@sooth/crypto"
 import {
@@ -9,6 +10,7 @@ import {
   cleanupLevelSchema,
   INSTRUCTIONS_MAX_LENGTH,
   isSamePhrase,
+  tellsVoicesApart,
   TRANSCRIPTION_MODELS,
   WORD_MAX_LENGTH,
   WORDS_MAX,
@@ -186,13 +188,14 @@ export const snippets = command({
 
 const SETTINGS = {
   model: { field: "transcriptionModel", choices: TRANSCRIPTION_MODELS.map(({ id }) => id) },
+  "only-my-voice": { field: "onlyMyVoice", choices: ["on", "off"] },
   cleanup: { field: "cleanupModel", choices: CLEANUP_MODELS.map(({ id }) => id) },
   level: { field: "cleanupLevel", choices: cleanupLevelSchema.options },
 } as const
 type SettingName = keyof typeof SETTINGS
 
 export const settings = command({
-  usage: "settings [model | cleanup | level | instructions VALUE]",
+  usage: "settings [model | only-my-voice | cleanup | level | instructions VALUE]",
   summary:
     "Show or change your settings.\n" +
     Object.entries(SETTINGS)
@@ -216,13 +219,18 @@ export const settings = command({
     if (patch) await settings.change(patch)
     const current = settings.get()
     const shown = {
-      ...Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, current[field]])),
+      ...Object.fromEntries(Object.entries(SETTINGS).map(([name, { field }]) => [name, asTyped(current[field])])),
       instructions: current.cleanupInstructions,
     }
     for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(14)}${value || "none"}`)
+    if (current.onlyMyVoice && !tellsVoicesApart(current.transcriptionModel)) {
+      progress(`only-my-voice does nothing with this model. ${describeOnlyMyVoice(current.transcriptionModel)}`)
+    }
     return { json: shown }
   },
 })
+
+const asTyped = (value: string | boolean) => (typeof value === "string" ? value : value ? "on" : "off")
 
 function parseInstructions(typed: string): SettingsPatch {
   const cleanupInstructions = typed.trim()
@@ -238,7 +246,7 @@ export function parseSetting(name: SettingName, value: string): SettingsPatch {
   if (!(choices as readonly string[]).includes(value)) {
     throw new UsageError(`"${value}" isn't a choice for ${name}. Use one of ${choices.join(", ")}.`)
   }
-  return { [field]: value }
+  return { [field]: field === "onlyMyVoice" ? value === "on" : value }
 }
 
 export const devices = command({
