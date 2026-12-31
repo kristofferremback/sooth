@@ -97,10 +97,27 @@ export class Computer {
 
   /** The way someone does it, who may still have a take on its way. */
   async quit(): Promise<void> {
-    if (isLinux) this.app?.kill("SIGTERM")
-    else await Bun.$`pkill -TERM -f ${`MacOS/Sooth --user-data-dir=${this.dir}`}`.nothrow()
-    await this.app?.exited
+    if (!this.app) return
+    const { app } = this
     this.app = null
+    if (isLinux) app.kill("SIGTERM")
+    else await Bun.$`pkill -TERM -f ${this.program}`.nothrow()
+    if (await Promise.race([app.exited.then(() => false), Bun.sleep(60_000).then(() => true)])) {
+      throw new Error(`Sooth didn't quit. ${isLinux ? "" : await this.whatItDoes()}`)
+    }
+  }
+
+  private get program(): string {
+    return `MacOS/Sooth --user-data-dir=${this.dir}`
+  }
+
+  /** It has once kept running on a Mac, and nothing told why. */
+  private async whatItDoes(): Promise<string> {
+    const processes = await Bun.$`ps -axo pid,ppid,etime,command | grep -E "Sooth|ShipIt|/usr/bin/security"`
+      .nothrow()
+      .text()
+    const stacks = await Bun.$`sample $(pgrep -f ${this.program} | head -1) 1`.nothrow().text()
+    return `${processes}\n${stacks.slice(0, 20_000)}`
   }
 
   private async find(wanted: (url: string) => boolean): Promise<{ id: string; page: Page }> {
