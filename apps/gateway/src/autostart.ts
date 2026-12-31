@@ -13,6 +13,10 @@ const ENVIRONMENT = {
   ...(process.env.SOOTH_GATEWAY_DIR && { SOOTH_GATEWAY_DIR: process.env.SOOTH_GATEWAY_DIR }),
 }
 
+/** Not every Linux has a systemd to keep it running. */
+export const isPossible = () =>
+  process.platform === "darwin" || (!!Bun.which("systemctl") && succeeds("systemctl", "--user", "show-environment"))
+
 /** Has the system run the gateway from now on, also after a restart. */
 export function start(): void {
   if (process.platform === "darwin") return startOnMac()

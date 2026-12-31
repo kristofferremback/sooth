@@ -291,8 +291,13 @@ test("should find out how to ask a model, and give a small one short prompts", a
   const text = await tuneText(model)
   expect(text).toMatchObject({ extra: { chat_template_kwargs: { enable_thinking: false } }, prompts: "full" })
   expect(await checkText(text)).toMatchObject({ isRight: true })
-  models.tidyUp = tidy("Sure! Here is a folder of things about meetings.")
-  expect(await tuneText(model)).toMatchObject({ prompts: "brief" })
+  for (const wrong of [
+    "Sure! Here is a folder of things about meetings.",
+    "Let's meet on Thursday, no wait, Friday.",
+  ]) {
+    models.tidyUp = tidy(wrong)
+    expect(await tuneText(model)).toMatchObject({ prompts: "brief" })
+  }
   models.refuses = () => true
   expect(tuneText(model)).rejects.toThrow("answered 400")
   expect(BRIEF_PROMPTS.tidyUp.full.length).toBeLessThan(FULL_PROMPTS.tidyUp.full.length / 10)
