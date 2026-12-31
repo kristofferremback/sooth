@@ -108,6 +108,11 @@ export class Desk {
     return isMac ? act("click", x, y) : act("mousemove", x, y, "click", 1)
   }
 
+  /** What the pointer looks like, on a Mac. */
+  async pointer(): Promise<string> {
+    return (await Bun.$`${INPUT} pointer`.text()).trim()
+  }
+
   async drag(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
     if (isMac) return act("drag", from.x, from.y, to.x, to.y)
     await act("mousemove", from.x, from.y, "mousedown", 1)

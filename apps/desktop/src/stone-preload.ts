@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("sooth", {
   audioEnded: send("audioEnded"),
   silenced: send("silenced"),
   touchable: send("touchable"),
+  rehearsed: send("rehearsed"),
   hover: send("hover"),
   keepNotice: send("keepNotice"),
 } satisfies StoneBridge)

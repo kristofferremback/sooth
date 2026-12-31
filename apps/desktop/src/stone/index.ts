@@ -1,6 +1,7 @@
-import type { Point, Rect, StoneBridge } from "../shared"
+import type { Point, Rect, StoneBridge, StoneState } from "../shared"
 import { Recording } from "./microphone"
 import { Panel } from "./panel"
+import { rehearse } from "./rehearsal"
 
 const sooth = (window as unknown as { sooth: StoneBridge }).sooth
 
@@ -27,12 +28,26 @@ document.addEventListener("mouseleave", () => {
   hover()
 })
 
+let latestState: StoneState | null = null
 const panel = new Panel((latest) => {
+  if (document.body.inert) return
   shapes = latest
   sooth.touchable(latest)
   hover()
 })
-sooth.onState((state) => panel.show(state))
+sooth.onState((state) => {
+  const isFirst = !latestState
+  latestState = state
+  if (!document.body.inert) panel.show(state)
+  if (!isFirst || !state.rehearsing) return
+  document.body.inert = true
+  const isNeeded = () => latestState?.view.kind === "rest"
+  void rehearse((scene) => panel.show(scene), state, isNeeded).then(() => {
+    document.body.inert = false
+    panel.show(latestState!)
+    sooth.rehearsed()
+  })
+})
 
 let take: number | null = null
 let recording: Recording | null = null

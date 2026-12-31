@@ -237,6 +237,21 @@ test("should transcribe a take again in the window", async () => {
   await window.see("Zebra2.")
 })
 
+test("should change its size under a pointer that stays where it is", async () => {
+  const computer = await Computer.ready()
+  const { x, y } = await computer.middleOf("#pebble")
+  await desk.click(x, y)
+  await computer.hears()
+  for (const size of ["full", "minimal", "small"]) {
+    await desk.click(x, y)
+    await until(async () => (await computer.state()).prefs.size === size, size)
+    expect(await computer.middleOf("#size")).toEqual({ x, y })
+    if (isMac) expect(await desk.pointer()).toBe("hand")
+    await shoot(`size-${size}`)
+  }
+  await computer.click(desk, "#cancel")
+})
+
 test("should stay where someone drags it, also after a restart", async () => {
   const computer = await Computer.ready()
   const from = await computer.middleOf("#pebble")

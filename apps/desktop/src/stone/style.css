@@ -1,6 +1,8 @@
 :root {
   /* The bubble has a brighter ground than the pages, to be seen on any window. */
   --lifted: #121722;
+  --lifted-more: #1a2130;
+  --stone-lit: #26457f;
 }
 
 * {
@@ -39,7 +41,7 @@ button {
   background: none;
   color: var(--on-stone);
   font: inherit;
-  cursor: inherit;
+  cursor: pointer;
 }
 
 #stone {
@@ -62,6 +64,12 @@ button {
   display: grid;
   flex: 1;
   place-items: center;
+  border-radius: 20px;
+}
+
+/* Not over his face. */
+#buttons button:hover:has(svg) {
+  background: rgb(255 255 255 / 0.12);
 }
 
 #buttons svg {
@@ -77,10 +85,16 @@ button {
   opacity: 0.6;
 }
 
+/* A click on it changes how much it shows. */
 #card {
   overflow: hidden;
+  cursor: pointer;
   background: var(--lifted);
   box-shadow: 0 0 0 1.5px var(--edge);
+}
+
+#card:hover {
+  background: var(--lifted-more);
 }
 
 #card > * {

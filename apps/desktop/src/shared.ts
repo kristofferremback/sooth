@@ -44,6 +44,8 @@ export interface StoneState {
   size: StoneSize
   /** Where the page may draw, from the middle of the window, which is where the stone rests. */
   free: Rect
+  /** Nobody sees the stone yet: time to draw everything once. */
+  rehearsing: boolean
 }
 
 export interface StoneBridge {
@@ -62,6 +64,8 @@ export interface StoneBridge {
   silenced(take: number, silenced: boolean): void
   /** What can be clicked, from the top left corner of the window. */
   touchable(shapes: Rect[]): void
+  /** Nobody sees the stone until then. */
+  rehearsed(): void
   /** Whether the pointer is on any of it, for systems that ask. */
   hover(over: boolean): void
   /** Whether someone is reading the notice. */
