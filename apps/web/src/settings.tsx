@@ -9,7 +9,6 @@ import { when } from "@sooth/client/time"
 import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
-  INSTRUCTIONS_MAX_LENGTH,
   TRANSCRIPTION_MODELS,
   type Me,
   type SettingsPatch,
@@ -17,6 +16,7 @@ import {
 import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
 import { BesideList, Held, useWide } from "./one-stone"
+import { Instructions } from "./instructions"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
 import { ButtonRow, Group, LinkRow, OpenableRow, OpenableRows, Row } from "./row"
@@ -45,7 +45,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
     <SettingsList>
       {!live && <Locked />}
       <Group title="How Sooth writes">
-        {live && <Choices live={live.settings} />}
+        {live && <Choices live={live} />}
         <UsageRow free={me.free} />
       </Group>
       <Group title="Recovery key and passkeys">
@@ -117,9 +117,9 @@ function useChange(live: LiveSettings) {
       .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
 }
 
-export function Choices({ live }: { live: LiveSettings }) {
-  const settings = useSyncExternalStore(live.subscribe, live.get)
-  const change = useChange(live)
+export function Choices({ live }: { live: LiveAccount }) {
+  const settings = useSyncExternalStore(live.settings.subscribe, live.settings.get)
+  const change = useChange(live.settings)
   return (
     <>
       <Choice
@@ -151,7 +151,7 @@ export function Choices({ live }: { live: LiveSettings }) {
           </p>
         </figure>
       </Choice>
-      {settings.cleanupLevel !== "off" && <Instructions saved={settings.cleanupInstructions} change={change} />}
+      {settings.cleanupLevel !== "off" && <Instructions live={live} saved={settings.cleanupInstructions} change={change} />}
     </>
   )
 }
@@ -174,43 +174,6 @@ export function Choice<T extends string>(props: {
         ))}
       </div>
       {children}
-    </OpenableRow>
-  )
-}
-
-function Instructions({ saved, change }: { saved: string; change: (patch: SettingsPatch) => Promise<void> }) {
-  const [typed, setTyped] = useState(saved)
-  const [busy, run] = useBusy()
-  const cleanupInstructions = typed.trim()
-  return (
-    <OpenableRow
-      icon="note"
-      name="Your instructions"
-      value={cleanupInstructions === saved ? saved || "None" : "Not saved yet"}
-    >
-      <form
-        className="instructions"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void run(() => change({ cleanupInstructions }))
-        }}
-      >
-        <Field label="How should your text turn out?" problem={null}>
-          {(field) => (
-            <textarea
-              {...field}
-              rows={3}
-              maxLength={INSTRUCTIONS_MAX_LENGTH}
-              placeholder="In WhatsApp, write in lowercase."
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-            />
-          )}
-        </Field>
-        <button className="primary" disabled={busy || cleanupInstructions === saved}>
-          Save instructions
-        </button>
-      </form>
     </OpenableRow>
   )
 }

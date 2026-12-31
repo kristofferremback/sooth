@@ -1,4 +1,4 @@
-import type { LiveSettings } from "@sooth/client/live-settings"
+import type { LiveAccount } from "@sooth/client/live-account"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
 import { useSession } from "@sooth/web/account"
 import { ButtonRow, Group, ToggleRow } from "@sooth/web/row"
@@ -74,7 +74,7 @@ export function SettingsOffline({ children }: { children: ReactNode }) {
   )
 }
 
-export function SettingsScreen({ live }: { live: LiveSettings }) {
+export function SettingsScreen({ live }: { live: LiveAccount }) {
   const { me } = useSession()
   const { version } = useDesktop()
   return (

@@ -33,6 +33,10 @@ export function Transparency() {
           On your phone and computer you can switch off reading the screen under Settings. Then your device sends
           nothing along with new recordings. Pasting what you’ve copied is off until you switch it on.
         </p>
+        <p>
+          When you try your instructions on earlier recordings, your device opens those and sends the same along again,
+          but not the sound. Nothing new is saved.
+        </p>
         <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording locked.</p>
       </Section>
       <Section title="The companies that do the work">
@@ -56,7 +60,7 @@ export function Transparency() {
         <ul className="points">
           <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
           <li>The name and picture you have at Google, if you sign in with it.</li>
-          <li>How many words and snippets you have, and when they changed.</li>
+          <li>How many words, snippets and pinned recordings you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
           <li>
             How much you’ve used and what it cost, also for recordings that you’ve deleted. That stays when you delete

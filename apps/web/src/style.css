@@ -237,6 +237,13 @@ button.mouth-place::after {
   line-height: 18px;
 }
 
+/* Beside the time, as the mouth leaves no room for it at the other end. */
+.pinned {
+  display: flex;
+  align-items: center;
+  margin-left: -10px;
+}
+
 .when .length {
   margin-left: 4px;
 }
@@ -998,8 +1005,53 @@ mark {
   gap: 12px;
 }
 
-.instructions > .primary {
-  justify-self: start;
+.instructions > .tools {
+  margin-top: 0;
+}
+
+.tries {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+  transition: opacity 0.16s;
+}
+
+/* What was tried isn't what is in the field any more. */
+.tries.stale {
+  opacity: 0.45;
+}
+
+.try > figcaption {
+  display: flex;
+  align-items: center;
+}
+
+.try .only-icon {
+  margin: -13px -6px -13px auto;
+}
+
+.try .text {
+  font-size: 17px;
+  line-height: 23px;
+}
+
+.try > .before + .written {
+  margin-top: 6px;
+}
+
+.before {
+  color: var(--quiet);
+  font-weight: 280;
+  font-variation-settings: var(--axes-written);
+}
+
+.foot .only-icon[aria-pressed="true"],
+.try .only-icon[aria-pressed="true"] {
+  color: var(--voice);
+
+  path {
+    fill: currentColor;
+  }
 }
 
 .rows li {

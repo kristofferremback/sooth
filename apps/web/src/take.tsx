@@ -3,7 +3,7 @@ import { describeNew, SHORT_STATE, type Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
-import { useEffect, useRef, useState, type MouseEvent, type Ref } from "react"
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react"
 import { SaidText } from "./said-text"
 import { useChewing } from "./one-stone"
 import { CloseUnseen } from "./row"
@@ -84,13 +84,14 @@ export function HeldTake(props: {
   close: (() => void) | undefined
   run: Run | undefined
   fill: Fill
+  pin: ReactNode
   start: (take: OpenedRecording) => void
   stop: () => void
   keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
   drop: () => void
   remove: () => Promise<void>
 }) {
-  const { take, close, run, fill, start, stop, keep, drop, remove } = props
+  const { take, close, run, fill, pin, start, stop, keep, drop, remove } = props
   const { opened, createdAt } = take
   const say = useNotice()
   const [version, setVersion] = useState<Version>("new")
@@ -194,7 +195,10 @@ export function HeldTake(props: {
               </>
             }
           >
-            {when}
+            <div className="pinned">
+              {pin}
+              <span>{when}</span>
+            </div>
           </StoneFoot>
         )}
       </div>

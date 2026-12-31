@@ -32,6 +32,10 @@ export function Privacy() {
           same place, both are part of the text around your cursor.
         </p>
         <p>
+          When you try your instructions on earlier recordings, your device opens those and sends us all of this again,
+          except the sound.
+        </p>
+        <p>
           The server needs the rest to write your text. It keeps it in memory until the recording is saved, and never
           writes it to a disk or a log unlocked.
         </p>
@@ -41,7 +45,7 @@ export function Privacy() {
           <li>
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
           </li>
-          <li>Your words, snippets, instructions and choice of models.</li>
+          <li>Your words, snippets, instructions, pinned recordings and choice of models.</li>
         </ul>
         <p>
           Only your recovery key opens these. We don’t have it, so we can’t read them, or get them back if you lose the
@@ -57,8 +61,8 @@ export function Privacy() {
           </li>
           <li>Your devices and passkeys: their names, and when a device was last used.</li>
           <li>
-            When you recorded something, for how long and with which models, what it cost, and how many words and
-            snippets you’ve added.
+            When you recorded something, for how long and with which models, what it cost, and how many words,
+            snippets and pinned recordings you have.
           </li>
           <li>If the app fails: the kind of error, and your phone’s model and Android version. Never what you said.</li>
           <li>Web requests, which our hosting company logs and which can include your IP address.</li>

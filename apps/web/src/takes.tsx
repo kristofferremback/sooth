@@ -14,6 +14,7 @@ import {
 } from "react"
 import { SEARCH } from "./frame"
 import { Icon } from "./icon"
+import { Pin } from "./instructions"
 import { Link } from "./router"
 import { useRuns } from "./run-again"
 import { HeldRow, Held, useWide } from "./one-stone"
@@ -129,6 +130,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
       close={wide ? undefined : close}
       run={runs.get(held.id)}
       fill={fill}
+      pin={<Pin id={held.id} settings={live.settings} />}
       start={(take) => {
         setChosenId(held.id)
         void start(take)
@@ -137,7 +139,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
       keep={keep}
       drop={() => drop(held.id)}
       remove={async () => {
-        await pages.remove(held.id)
+        await live.deleteTake(held.id)
         setChosenId((id) => (id === held.id ? null : id))
         say({ text: "Deleted", unseen: true })
         focusHeading()

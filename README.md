@@ -23,9 +23,10 @@ settings. If you lose it, nobody can open them again, including whoever runs the
 When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
 Reading and searching recordings happens on your own device.
 
-Your custom words, your snippets, your instructions for the cleanup and your choice of models are locked by your devices
-before the server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the
-rest. A device without the recovery key can dictate, but without your words, snippets and settings.
+Your custom words, your snippets, your instructions for the cleanup, which recordings you pinned and your choice of
+models are locked by your devices before the server gets them, each as a piece of its own. When one changes, your other
+devices get that piece and not the rest. A device without the recovery key can dictate, but without your words, snippets
+and settings.
 
 A snippet is a phrase you say and a text that takes its place, such as "my email address". The server and the models only
 get the phrases. They leave a mark where you said one, and your device puts the text there. "Paste here" works the same
@@ -47,9 +48,11 @@ What the server can see:
 
 - While you dictate, and until the recording is saved: the audio, the text, your words, phrases and settings, and any
   screen text the app sends along, which you can switch off on each device. It has to, to transcribe. They are kept in
-  memory only, never written to disk or logs.
+  memory only, never written to disk or logs. The same goes for earlier recordings when you try your
+  instructions on them: their text and the screen text saved with them, but not their audio.
 - Always: your email address, your devices and when each was last used, your passkeys (never their secrets), how many
-  custom words and snippets you have and when they changed, and each recording's date, duration, size and models.
+  custom words, snippets and pinned recordings you have and when they changed, and each recording's date, duration, size
+  and models.
 - For every request to a provider: whose it was, when, the model, how much audio or how many tokens, and the cost. This is
   kept when a recording is deleted, and without your email address when you delete your account. You see your own under
   Settings, and an owner sees everyone's.
