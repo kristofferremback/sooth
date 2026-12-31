@@ -1,6 +1,7 @@
 import { lineUp } from "@sooth/client/said"
 import { useMemo } from "react"
-import { StyleSheet } from "react-native"
+import { StyleSheet, Text } from "react-native"
+import { useColors } from "./look"
 import { Words } from "./ui"
 
 /** Lining up takes memory for every pair of words, and a phone runs out before a long take is done. */
@@ -8,21 +9,35 @@ const LINED_UP_LENGTH = 9_000
 
 /** What was said, with the words crossed out that were left out of the text. */
 export function SaidText({ raw, text }: { raw: string; text: string }) {
-  const segments = useMemo(() => (raw.length > LINED_UP_LENGTH ? null : lineUp(raw, text)), [raw, text])
   return (
     <Words size="said" voice="said" color="voice" selectable style={styles.text}>
-      {segments
-        ?.filter(({ said }) => said)
-        .map(({ said, written }, i) =>
-          written ? (
-            said
-          ) : (
-            <Words key={i} size="said" voice="said" color="struck" style={styles.left}>
-              {said}
-            </Words>
-          ),
-        ) ?? raw}
+      <LeftOut from={raw} to={text} />
     </Words>
+  )
+}
+
+/** How a text was, with the words crossed out that aren't in the one that takes its place. */
+export function BeforeText({ before, after }: { before: string; after: string | null }) {
+  return (
+    <Words size="said" voice="written" color="quiet" selectable style={styles.text}>
+      {after === null ? before : <LeftOut from={before} to={after} />}
+    </Words>
+  )
+}
+
+/** Goes in the words around it, in their voice. */
+function LeftOut({ from, to }: { from: string; to: string }) {
+  const segments = useMemo(() => (from.length > LINED_UP_LENGTH ? null : lineUp(from, to)), [from, to])
+  const { struck } = useColors()
+  if (!segments) return from
+  return segments.map(({ said, written }, i) =>
+    !said || written ? (
+      said
+    ) : (
+      <Text key={i} style={[styles.left, { color: struck }]}>
+        {said}
+      </Text>
+    ),
   )
 }
 

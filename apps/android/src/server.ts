@@ -1,5 +1,6 @@
 import { Api, ApiRequestError } from "@sooth/client/api"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
+import { EXAMPLES_MAX } from "@sooth/protocol/models"
 import { Linking } from "react-native"
 import NativeSooth from "./NativeSooth"
 
@@ -23,6 +24,8 @@ export function explain(error: unknown): string {
       return "This recording can’t be opened. It may be damaged."
     case "not_found":
       return "This recording is no longer there. It was deleted somewhere else."
+    case "too_many_examples":
+      return `There’s room for ${EXAMPLES_MAX} pins. Unpin one first.`
     default:
       return WHY_NOT_AGAIN[codeOf(error) ?? ""] ?? "Something went wrong. Try again in a moment."
   }

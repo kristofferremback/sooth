@@ -3,7 +3,7 @@ import { describeNew, SHORT_STATE, type Run } from "@sooth/client/runs"
 import type { Take } from "@sooth/client/take-pages"
 import { clock, day, duration, shortDuration } from "@sooth/client/time"
 import type { OpenedRecording } from "@sooth/protocol"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { StyleSheet, useWindowDimensions, View } from "react-native"
 import { colors, ColorsProvider, onStone, useWide } from "./look"
 import { SaidText } from "./said-text"
@@ -116,6 +116,8 @@ interface HeldProps {
   copy: (text: string) => void
   run: Run | undefined
   fill: Fill
+  /** Keeps it for trying instructions on. */
+  pin: ReactNode
   start: (take: OpenedRecording) => void
   stop: () => void
   keep: (take: OpenedRecording, run: Run & { state: "done" }) => Promise<void>
@@ -124,7 +126,8 @@ interface HeldProps {
 }
 
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
-export function HeldTake({ item, order, close, copied, copy, run, fill, start, stop, keep, drop, remove }: HeldProps) {
+export function HeldTake(props: HeldProps) {
+  const { item, order, close, copied, copy, run, fill, pin, start, stop, keep, drop, remove } = props
   const { createdAt, text, take } = item
   const opened = take?.opened ?? null
   const [version, setVersion] = useState<Version>("new")
@@ -235,7 +238,10 @@ export function HeldTake({ item, order, close, copied, copy, run, fill, start, s
             </>
           }
         >
-          {when}
+          <View style={styles.pinned}>
+            {opened && pin}
+            {when}
+          </View>
         </StoneFoot>
       )}
     </Held>
@@ -255,7 +261,9 @@ const styles = StyleSheet.create({
   time: { lineHeight: 22, fontVariant: ["tabular-nums"] },
   text: { flex: 1 },
   match: { backgroundColor: colors.edge },
-  when: { fontVariant: ["tabular-nums"] },
+  // Beside the time, as the mouth leaves no room for it at the other end.
+  pinned: { flexDirection: "row", alignItems: "center", marginLeft: -12 },
+  when: { flexShrink: 1, fontVariant: ["tabular-nums"] },
   untidied: { marginTop: 8 },
   choice: { gap: 10, marginTop: 14 },
   choices: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginHorizontal: -12 },

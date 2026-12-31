@@ -29,8 +29,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from "react-native"
-import type { IconName } from "@sooth/client/icons"
-import { Icon } from "./icon"
+import { Icon, type AndroidIcon } from "./icon"
 import { colors, sizes, useColors, useWide, voices, type Color } from "./look"
 import { Mark, type Expression } from "./mark"
 import { Spot } from "./one-stone"
@@ -255,7 +254,7 @@ export function IconButton({
   style,
   ...props
 }: Omit<PressableProps, "style" | "children"> & {
-  icon: IconName
+  icon: AndroidIcon
   label: string
   color?: Color
   size?: number
@@ -301,7 +300,7 @@ export function ConfirmButton({
   name,
   action,
 }: {
-  icon: IconName
+  icon: AndroidIcon
   color?: Color
   label: string
   question: string
