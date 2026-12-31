@@ -32,6 +32,7 @@ export class Computer {
   private current: { id: string; page: Page } | null = null
   server!: TestServer
   stone!: Page
+  user!: TestUser
 
   static async start(latestVersion: string | null = null, zip: string | null = null): Promise<Computer> {
     const computer = new Computer()
@@ -56,7 +57,7 @@ export class Computer {
   /** With someone signed in who can dictate. */
   static async ready(mayType = true): Promise<Computer> {
     const computer = await Computer.start()
-    const user = await computer.server.createUser()
+    const user = (computer.user = await computer.server.createUser())
     await computer.server.useFakeProvider(user.cookie, user.identity)
     await computer.signIn(user)
     expect((await computer.state()).allowed).toEqual({ microphone: true, typing: mayType })

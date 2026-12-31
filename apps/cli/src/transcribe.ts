@@ -1,13 +1,5 @@
-import {
-  diffWords,
-  fillIn,
-  hasPasteMark,
-  phrasesOf,
-  TakeClient,
-  TakeError,
-  type Api,
-  type DiffPart,
-} from "@sooth/client"
+import { diffWords, fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError, type Api, type DiffPart } from "@sooth/client"
+import { explainOwn, type Models } from "@sooth/client/gateway"
 import {
   BYTES_PER_MS,
   CLEANUP_MODELS,
@@ -22,7 +14,7 @@ import { parseSetting } from "./account"
 import { decodeFile, decodeRecording } from "./audio"
 import { CliError, command, UsageError } from "./command"
 import { findRecording, openAudio, openSealed, withSnippets } from "./recordings"
-import { loadSettings, requireKey, requireSession, unlock } from "./session"
+import { loadSettings, modelsOf, refuseSoothsModels, requireKey, requireSession, unlock } from "./session"
 import { bold, clearLive, formatDuration, green, progress, red, showLive } from "./terminal"
 
 /** About a minute, enough for a server to restart. */
@@ -52,18 +44,25 @@ export const transcribe = command({
     const session = requireSession()
     const { api } = session
     if (!(await api.me()).publicKey && save) {
-      throw new CliError(`Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`, "no_public_key")
+      throw new CliError(
+        `Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`,
+        "no_public_key",
+      )
     }
     const pcm = await decodeFile(file!)
     const durationMs = Math.round(pcm.length / BYTES_PER_MS)
     const unlocked = await unlock(session)
-    if (!unlocked) progress("Without your recovery key this doesn't use your words, snippets and settings.")
+    if (!unlocked) {
+      progress("Without your recovery key this uses Sooth's models, without your words, snippets and settings.")
+    }
     const saved = unlocked && (await loadSettings(unlocked))
+    if (saved && ("transcriptionModel" in chosen || "cleanupModel" in chosen)) refuseSoothsModels(saved)
+    const models = unlocked && saved ? modelsOf(unlocked, saved) : api
     const settings = { ...saved?.get(), ...chosen }
     const snippets = saved?.getSnippets() ?? []
     progress(`Transcribing ${formatDuration(durationMs)} of audio...`)
 
-    const take = await runTake(api, pcm, { settings, phrases: phrasesOf(snippets, false), save }, showLive)
+    const take = await runTake(models, pcm, { settings, phrases: phrasesOf(snippets, false), save }, showLive)
     const { raw, cleanup } = take.result
     const text = fillIn(take.result.text, snippets)
     if (raw) print(text)
@@ -97,6 +96,7 @@ export const compare = command({
     const session = await requireKey()
     const { api } = session
     const settings = await loadSettings(session)
+    refuseSoothsModels(settings)
     const snippets = settings.getSnippets()
     const opened = await openSealed(session, await findRecording(session, id!))
     const phrases = phrasesOf(snippets, hasPasteMark(opened.text))
@@ -180,14 +180,7 @@ function formatDiff(parts: DiffPart[]): string {
 
 function splitModels(list: string | undefined): string[] | undefined {
   if (list === undefined) return undefined
-  const models = [
-    ...new Set(
-      list
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
-  ]
+  const models = [...new Set(list.split(",").map((id) => id.trim()).filter(Boolean))]
   if (!models.length) throw new UsageError("Give one or more model IDs, separated by commas.")
   return models
 }
@@ -201,15 +194,15 @@ interface FinishedTake {
 
 /** Sends recorded audio as a take. Ctrl-C cancels it on the server too. */
 async function runTake(
-  api: Api,
+  models: Api | Models,
   pcm: Uint8Array,
   options: Omit<StartMessageInput, "type" | "takeId">,
   live?: (text: string) => void,
 ): Promise<FinishedTake> {
-  const take = new TakeClient(api, options, {
+  const take = new TakeClient(models, options, {
     live: (settled, partial) => live?.(`${settled} ${partial}`.trim()),
     interrupted: (attempt, error) => {
-      if (attempt > MAX_ATTEMPTS) return take.giveUp()
+      if (attempt > MAX_ATTEMPTS || error.code === "not_linked") return take.giveUp()
       if (attempt === 1) progress(`${error.message}. Trying again...`)
     },
   })
@@ -221,7 +214,9 @@ async function runTake(
     setTimeout(() => take.giveUp(), CANCEL_WAIT_MS).unref()
   }
   process.once("SIGINT", cancel).once("SIGTERM", cancel)
-  void take.done.catch(() => {}).then(() => process.off("SIGINT", cancel).off("SIGTERM", cancel))
+  void take.done
+    .catch(() => {})
+    .then(() => process.off("SIGINT", cancel).off("SIGTERM", cancel))
   take.push(pcm)
   take.finish()
   try {
@@ -240,6 +235,8 @@ async function runTake(
 
 function explain(error: unknown): Error {
   if (!(error instanceof TakeError)) return error as Error
+  const own = explainOwn(error)
+  if (own) return new CliError(own, error.code)
   const next: Partial<Record<TakeError["code"], string>> = {
     cancelled: "Nothing was saved.",
     unauthorized: "Run `sooth login`.",

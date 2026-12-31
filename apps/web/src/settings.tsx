@@ -19,6 +19,8 @@ import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from
 import { useAccount, useSession } from "./account"
 import { BesideList, Held, useWide } from "./one-stone"
 import { Instructions } from "./instructions"
+import { OwnModels } from "./own-models"
+import { Prompts } from "./prompts"
 import { useAddPasskey } from "./recovery-key"
 import { Link } from "./router"
 import { ButtonRow, Group, LinkRow, OpenableRow, OpenableRows, Row, ToggleRow } from "./row"
@@ -123,30 +125,38 @@ export function Choices({ live }: { live: LiveAccount }) {
   const settings = useSyncExternalStore(live.settings.subscribe, live.settings.get)
   const change = useChange(live.settings)
   const canTellVoices = tellsVoicesApart(settings.transcriptionModel)
+  const gateway = useSyncExternalStore(live.settings.subscribe, live.settings.getGateway)
+  // Theirs were chosen where they run.
+  const choosesModels = !gateway?.on
   return (
     <>
-      <Choice
-        icon="ear"
-        name="Listens"
-        options={TRANSCRIPTION_MODELS}
-        value={settings.transcriptionModel}
-        onChange={(transcriptionModel) => change({ transcriptionModel })}
-      />
-      <ToggleRow
-        icon="voice"
-        name="Only my voice"
-        about={describeOnlyMyVoice(settings.transcriptionModel)}
-        on={settings.onlyMyVoice && canTellVoices}
-        disabled={!canTellVoices}
-        change={(onlyMyVoice) => change({ onlyMyVoice })}
-      />
-      <Choice
-        icon="pen"
-        name="Writes"
-        options={CLEANUP_MODELS}
-        value={settings.cleanupModel}
-        onChange={(cleanupModel) => change({ cleanupModel })}
-      />
+      {gateway && <OwnModels live={live} gateway={gateway} />}
+      {choosesModels && (
+        <>
+          <Choice
+            icon="ear"
+            name="Listens"
+            options={TRANSCRIPTION_MODELS}
+            value={settings.transcriptionModel}
+            onChange={(transcriptionModel) => change({ transcriptionModel })}
+          />
+          <ToggleRow
+            icon="voice"
+            name="Only my voice"
+            about={describeOnlyMyVoice(settings.transcriptionModel)}
+            on={settings.onlyMyVoice && canTellVoices}
+            disabled={!canTellVoices}
+            change={(onlyMyVoice) => change({ onlyMyVoice })}
+          />
+          <Choice
+            icon="pen"
+            name="Writes"
+            options={CLEANUP_MODELS}
+            value={settings.cleanupModel}
+            onChange={(cleanupModel) => change({ cleanupModel })}
+          />
+        </>
+      )}
       <Choice
         icon="tidy"
         name="Tidies up"
@@ -162,7 +172,12 @@ export function Choices({ live }: { live: LiveAccount }) {
           </p>
         </figure>
       </Choice>
-      {settings.cleanupLevel !== "off" && <Instructions live={live} saved={settings.cleanupInstructions} change={change} />}
+      {settings.cleanupLevel !== "off" && (
+        <>
+          <Instructions live={live} saved={settings.cleanupInstructions} change={change} />
+          <Prompts live={live} settings={settings} change={change} />
+        </>
+      )}
     </>
   )
 }

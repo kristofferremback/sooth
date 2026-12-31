@@ -4,11 +4,11 @@ import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
 import { accountKeys, LinkError, linkDevice, unlockAccount } from "@sooth/client/link-device"
 import { LiveAccount } from "@sooth/client/live-account"
-import type { LiveSettings } from "@sooth/client/live-settings"
 import { safeStorage } from "electron"
 import * as z from "zod"
 import type { DesktopState, SignedIn } from "../shared"
 import { readFile, writeFile } from "./files"
+import { reach } from "./gateway"
 import { log } from "./log"
 
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 15_000]
@@ -29,7 +29,8 @@ type Credentials = z.infer<typeof credentialsSchema>
 export class Account {
   private credentials: Credentials | null
   private link: AbortController | null = null
-  private live: Promise<LiveAccount> | null = null
+  /** Null without the key. It waits for the server when that has never answered yet. */
+  live: Promise<LiveAccount> | null = null
   private stopListening: (() => void) | null = null
   linking: DesktopState["linking"] = null
   linkProblem: string | null = null
@@ -54,15 +55,9 @@ export class Account {
     return this.credentials?.token ?? null
   }
 
-  /** For the takes of whoever is signed in now. */
-  api(): Api {
+  private api(): Api {
     const { token } = this
     return new Api(this.server, token, { lost: () => token === this.token && this.lost() })
-  }
-
-  /** Waits for the server when it has never answered yet. */
-  async settings(): Promise<LiveSettings | null> {
-    return this.live && (await this.live).settings
   }
 
   /** The computer was asleep. */
@@ -169,7 +164,7 @@ export class Account {
     const api = this.api()
     const identity = await unlockAccount((await this.persist(credentials, () => api.me())).publicKey, recoveryKey)
     if (!identity) throw new Error("The recovery key is another account's")
-    return this.persist(credentials, () => LiveAccount.load(api, accountKeys(credentials.userId, identity)))
+    return this.persist(credentials, () => LiveAccount.load(api, accountKeys(credentials.userId, identity), reach))
   }
 
   /** Until it works, or someone else signs in. */

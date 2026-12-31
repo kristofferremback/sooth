@@ -1,5 +1,5 @@
 import { Api } from "@sooth/client/api"
-import { LiveAccount } from "@sooth/client/live-account"
+import { LiveAccount, type AccountKeys } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import type { Me, OpenedRecording, RecordingPayload, RecordingSummary, Settings, Snippet } from "@sooth/protocol"
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
@@ -36,12 +36,13 @@ export const useSnippets = (live: LiveSettings | undefined): Snippet[] =>
   useSyncExternalStore(live?.subscribe ?? never, live?.getSnippets ?? noSnippets)
 
 /** The key stays in Kotlin. */
-const KEYS = {
+const keysOf = ({ id, publicKey }: Me): AccountKeys => ({
   pieces: { idOf: NativeSooth.pieceId, seal: NativeSooth.sealPiece, open: NativeSooth.openPiece },
   openTake: async ({ payload, ...summary }: RecordingSummary) =>
     ({ ...summary, ...JSON.parse(await NativeSooth.openPayload(summary.id, payload)) }) as OpenedRecording,
+  sealTo: { userId: id, publicKey: publicKey! },
   sealTake: (id: string, payload: RecordingPayload) => NativeSooth.sealPayload(id, JSON.stringify(payload)),
-}
+})
 
 /** The account as the server has it. Someone who looks at the app sees it change. */
 export function ConnectionProvider(props: { state: SoothState; children: ReactNode }) {
@@ -58,7 +59,7 @@ export function ConnectionProvider(props: { state: SoothState; children: ReactNo
       const known = latest.current?.api.token === token ? latest.current : null
       const api = known?.api ?? new Api(server, token, { lost: () => NativeSooth.refuseToken(token) })
       const me = await api.me()
-      const live = unlocked ? (known?.live ?? (await LiveAccount.load(api, KEYS))) : null
+      const live = unlocked ? (known?.live ?? (await LiveAccount.load(api, keysOf(me), null))) : null
       latest.current = { api, me, live }
       setAccount(latest.current)
     } catch (error) {

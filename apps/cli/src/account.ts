@@ -223,7 +223,9 @@ export const settings = command({
       instructions: current.cleanupInstructions,
     }
     for (const [name, value] of Object.entries(shown)) print(`${name.padEnd(14)}${value || "none"}`)
-    if (current.onlyMyVoice && !tellsVoicesApart(current.transcriptionModel)) {
+    const gateway = settings.getGateway()
+    if (gateway?.on) progress(`Your own models on ${gateway.name} do the work, so this uses no model of Sooth's.`)
+    else if (current.onlyMyVoice && !tellsVoicesApart(current.transcriptionModel)) {
       progress(`only-my-voice does nothing with this model. ${describeOnlyMyVoice(current.transcriptionModel)}`)
     }
     return { json: shown }

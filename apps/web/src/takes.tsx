@@ -14,7 +14,7 @@ import {
 } from "react"
 import { SEARCH } from "./frame"
 import { Icon } from "./icon"
-import { Pin } from "./instructions"
+import { Pin } from "./tries"
 import { Link } from "./router"
 import { useRuns } from "./run-again"
 import { HeldRow, Held, useWide } from "./one-stone"
@@ -41,7 +41,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   const { loadMore } = pages
   const snippets = useSyncExternalStore(live.settings.subscribe, live.settings.getSnippets)
   const fill = (text: string) => fillIn(text, snippets)
-  const { runs, start, stop, keep, drop } = useRuns(live.runs, privateKey)
+  const { runs, start, stop, keep, drop } = useRuns(live, privateKey)
   const [typed, setTyped] = useState("")
   const query = useDeferredValue(typed.trim())
   const say = useNotice()

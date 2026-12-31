@@ -21,7 +21,7 @@ async function setUp() {
     return take.id
   }
   const { identity } = user
-  const load = (through: Api) => LiveAccount.load(through, accountKeys(user.id, identity))
+  const load = (through: Api) => LiveAccount.load(through, accountKeys(user.id, identity), null)
   const loadFrom = (url: string) => load(new Api(url, user.token))
   const settings = () => settingsOn(server.baseUrl, user.token, identity.pieces)
   return { server, api, record, load, loadFrom, settings }
@@ -227,7 +227,7 @@ test("should put the new text in the place of the old one for every device only 
   const take = takes.getState().takes[0]!.opened!
   const writes =
     (text: string, raw = text): WriteAgain =>
-    async () => ({ text, raw, cleanup: "cleaned" })
+    async () => ({ text, raw, cleanup: "cleaned", own: false })
 
   expect(await runs.start(take, writes(take.text))).toBe("same")
   expect(await runs.start(take, writes(""))).toBe("nothing")
@@ -268,7 +268,7 @@ test("should try instructions on the recordings that are pinned, and on the late
   for (let i = 0; i < 4; i++) recorded.push(await record())
   const live = await loadFrom(server.baseUrl)
   const tried = async () => {
-    await live.tries.start("Write like a pirate.")
+    await live.tries.start({ cleanupInstructions: "Write like a pirate." })
     return live.tries.getState().tries.map(({ id }) => id)
   }
   const latest = recorded.toReversed().slice(0, 3)

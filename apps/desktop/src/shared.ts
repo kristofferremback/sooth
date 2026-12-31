@@ -1,3 +1,6 @@
+import type { TakeError } from "@sooth/client"
+import type { HearOptions } from "@sooth/client/hear"
+import type { Heard } from "@sooth/client/runs"
 import type { TidiedText } from "@sooth/protocol"
 
 // What the app's own process and its two pages tell each other.
@@ -128,6 +131,12 @@ export interface DesktopState {
   capturing: boolean
 }
 
+/** Where the window finds the API of someone's own models, which the app passes on. */
+export const GATEWAY_PATH = "/gateway"
+
+/** An error doesn't get from one process to the other in one piece. */
+export type HearAnswer = { result: Heard } | { error: Pick<TakeError, "code" | "message" | "gateway"> }
+
 export interface WindowBridge {
   state(): Promise<DesktopState>
   onState(listener: (state: DesktopState) => void): void
@@ -145,6 +154,9 @@ export interface WindowBridge {
   setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied" | "learns">>): void
   setOpenAtLogin(on: boolean): void
   openWeb(path: string): void
+  /** Writes a recording out without saving it, one at a time. */
+  hear(pcm: Uint8Array, options: HearOptions): Promise<HearAnswer>
+  stopHearing(): void
   /** Into the new version. */
   restart(): void
 }

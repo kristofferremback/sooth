@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { createLinkKey, createRecoveryKey, identityFromRecoveryKey } from "@sooth/crypto"
-import { withLinkKey, type DevicePoll, type DeviceStart, type Me } from "@sooth/protocol"
+import { gatewayLink, withLinkKey, type DevicePoll, type DeviceStart, type Me } from "@sooth/protocol"
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core"
 import { completion, FAKE_PROVIDER, newTakeId, OWNER, range, speak, TestServer } from "../../server/test/harness"
 import { settingsOn } from "../../../packages/client/test/settings"
@@ -602,6 +602,85 @@ test("should try instructions on someone's own recordings before they are saved"
   await visitor.button("Delete for good").click()
   while ((await visitor.settings(key)).getExamples().length) await Bun.sleep(20)
   await visitor.finish(/status of 502/)
+}, 20_000)
+
+test("should connect someone's own models once, through sign-in, for all of their devices", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const secret = "s".repeat(43)
+  const desk = { name: "Desk", url: "http://desk.test:7717", secret, certificate: null }
+  await visitor.signIn(gatewayLink(server.baseUrl, desk).replace(server.baseUrl, ""))
+  const key = await visitor.saveKey()
+  await visitor.notNow()
+  await visitor.heading("Use your own models?")
+  await visitor.see("“Desk” at desk.test:7717")
+  await visitor.see("The way there isn’t encrypted.")
+  const gateway = async () => (await visitor.settings(key)).getGateway()
+  expect(await gateway()).toBeNull()
+  await visitor.button("Connect").click()
+  await visitor.heading("Desk is connected")
+  expect(await gateway()).toEqual(expect.objectContaining({ ...desk, on: true, meanwhile: false }))
+  expect(page.url()).not.toContain(secret)
+  expect(visitor.sent.join()).not.toContain(secret)
+
+  await page.getByRole("link", { name: "Go to settings" }).click()
+  const own = page.getByRole("button", { name: /^Your own models/ })
+  await own.waitFor()
+  expect(await page.getByText("Listens", { exact: true }).count()).toBe(0)
+  await own.click()
+  await visitor.see("Your own models work in the apps for Mac, Linux and Android, not in a browser.")
+  await page.getByText("Use Sooth’s models meanwhile").click()
+  while (!(await gateway())!.meanwhile) await Bun.sleep(20)
+  await page.getByText("On all your devices.").click()
+  await page.getByText("Listens", { exact: true }).waitFor()
+  while ((await gateway())!.on) await Bun.sleep(20)
+  await visitor.button("Disconnect Desk").click()
+  await visitor.button("Disconnect all devices Desk").click()
+  await own.waitFor({ state: "detached" })
+  while (await gateway()) await Bun.sleep(20)
+
+  await page.goto("/connect")
+  await visitor.heading("That link isn’t complete")
+  await visitor.finish()
+}, 20_000)
+
+test("should let someone write a whole prompt, try it, and go back to Sooth's own", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const key = await visitor.setUp()
+  await (await visitor.dictation())(1)
+  const saved = async () => (await visitor.settings(key)).get()
+  const prompt = page.getByLabel("What the model is told")
+  await page.getByRole("link", { name: "Settings" }).click()
+  await page.getByRole("button", { name: /^Whole prompts/ }).click()
+  const sooths = await prompt.inputValue()
+  expect(sooths).toContain("Hard rules")
+  expect(await visitor.button("Save prompt").isDisabled()).toBe(true)
+
+  server.openRouter.answer = ({ system }) => completion(system.startsWith("Shout.") ? "LOUD" : "quiet")
+  await prompt.fill("Shout.")
+  await visitor.button("Try").click()
+  await page.locator(".try").getByText("LOUD", { exact: true }).waitFor()
+  await visitor.button("Save prompt").click()
+  while ((await saved()).tidyUpPrompt !== "Shout.") await Bun.sleep(20)
+
+  await page.locator(".option", { hasText: "Change" }).click()
+  expect(await prompt.inputValue()).toContain("<changed>")
+  await prompt.fill("Do it, and answer with <changed>.")
+  await visitor.see("Sooth finds the answer by <new_text/>, so ask for it.")
+  await visitor.button("Save prompt").click()
+  while (!(await saved()).changePrompt) await Bun.sleep(20)
+
+  await page.reload()
+  await page.getByText("Yours: Tidy up, Change").click()
+  expect(await prompt.inputValue()).toBe("Shout.")
+  await visitor.button("Back to Sooth’s").click()
+  await visitor.button("Lose yours").click()
+  while ((await saved()).tidyUpPrompt) await Bun.sleep(20)
+  expect(await prompt.inputValue()).toBe(sooths)
+  await visitor.finish()
 }, 20_000)
 
 test("should let a device in through sign-in, and remove it again", async () => {

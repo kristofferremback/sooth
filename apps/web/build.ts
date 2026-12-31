@@ -18,6 +18,7 @@ const PATHS = [
   "/download",
   "/delete-account",
   "/recovery-key",
+  "/connect",
 ]
 
 /** Every file of the built app by its URL path. */

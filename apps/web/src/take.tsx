@@ -153,7 +153,7 @@ export function HeldTake(props: {
         {done ? (
           <div className="choice">
             <p className="small" role="status">
-              {describeNew(done.settings)}
+              {describeNew(done)}
             </p>
             <Switch label="Which text" options={VERSIONS} value={version} onChange={setVersion} />
             <div className="tools">

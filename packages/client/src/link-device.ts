@@ -57,6 +57,7 @@ export async function unlockAccount(publicKey: string | null, recoveryKey: strin
 
 export const accountKeys = (userId: string, { pieces, privateKey, publicKey }: Identity): AccountKeys => ({
   pieces,
+  sealTo: { userId, publicKey: toBase64(publicKey) },
   openTake: (sealed) => openRecording(privateKey, userId, sealed),
   sealTake: (id, payload) => sealPayload(publicKey, userId, id, payload),
 })

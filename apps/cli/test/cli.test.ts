@@ -2,9 +2,13 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Api } from "@sooth/client"
+import { accountKeys } from "@sooth/client/link-device"
+import { LiveSettings } from "@sooth/client/live-settings"
 import { createRecoveryKey, identityFromRecoveryKey, sealForLink, toBase64 } from "@sooth/crypto"
 import { DEFAULT_SETTINGS, readLinkKey } from "@sooth/protocol"
 import { Proxy } from "../../../packages/client/test/proxy"
+import { talk, TestGateway } from "../../gateway/test/test-gateway"
 import { completion, joinAudio, OWNER, PAUSE, range, said, speak, TestServer } from "../../server/test/harness"
 
 const CLI = join(import.meta.dir, "../src/index.ts")
@@ -307,7 +311,7 @@ test("should only transcribe, and say what is missing, when signed in without a 
   const file = machine.writeWav(speak(1, 2))
   const { code, stdout, stderr } = await machine.run("transcribe", file, "--model", "deepgram/nova-3")
   expect({ code, stdout }).toEqual({ code: 0, stdout: `${said(1, 2).toUpperCase()}\n` })
-  expect(stderr).toContain("Without your recovery key this doesn't use your words, snippets and settings.")
+  expect(stderr).toContain("Without your recovery key this uses Sooth's models, without your words, snippets and settings.")
   for (const command of [["list"], ["words"], ["words", "add", "Anna"], ["settings"]]) {
     const refused = { code: 1, stdout: "", stderr: "This needs your recovery key. Add it with `sooth key`.\n" }
     expect(await machine.run(...command)).toEqual(refused)
@@ -427,6 +431,35 @@ test("should show what other models make of a recording when comparing", async (
   ])
   expect((await machine.json<{ recordings: object[] }>("list")).recordings).toHaveLength(1)
 }, 30_000)
+
+test("should have someone's own models transcribe, and never Sooth's while they do", async () => {
+  const machine = await signedIn()
+  const { server, recoveryKey } = machine
+  const gateway = new TestGateway()
+  cleanups.push(() => void gateway.close())
+  const { token, userId } = JSON.parse(readFileSync(machine.credentials, "utf8"))
+  const { pieces } = accountKeys(userId, await identityFromRecoveryKey(recoveryKey))
+  const { settings } = await LiveSettings.load(new Api(server.baseUrl, token), pieces)
+  await settings.connectGateway(gateway.link())
+
+  const wav = machine.writeWav(talk(1, 2))
+  const { id, text } = await machine.json<{ id: string; text: string }>("transcribe", wav)
+  expect(text).toBe(said(1, 2).toUpperCase())
+  expect(await machine.json("show", id)).toMatchObject({ text, transcriptionModel: "own" })
+  for (const command of [["transcribe", wav, "--model", "deepgram/nova-3"], ["compare", id]]) {
+    const { code, stderr } = await machine.run(...command)
+    expect({ code, stderr }).toEqual({
+      code: 1,
+      stderr:
+        "Your own models on Desk do the work, so you can't choose Sooth's. Turn yours off in the settings first.\n",
+    })
+  }
+  gateway.home.removeLink("me")
+  const failed = await machine.run("transcribe", wav)
+  expect(failed.stderr).toContain("Desk doesn’t know this link any more.")
+  expect(server.provider.urls).toEqual([])
+  expect(server.openRouter.requests).toEqual([])
+}, 20_000)
 
 test("should list devices and refuse a device after it is revoked", async () => {
   const machine = await signedIn()

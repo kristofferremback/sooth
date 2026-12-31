@@ -1,4 +1,5 @@
 import { ApiRequestError, TakeError } from "@sooth/client"
+import { explainOwn } from "@sooth/client/gateway"
 import type { IconName } from "@sooth/client/icons"
 import { WHY_NOT_AGAIN } from "@sooth/client/runs"
 import { EXAMPLES_MAX, SNIPPETS_MAX, WORDS_MAX } from "@sooth/protocol"
@@ -22,10 +23,13 @@ const UNREACHABLE = "Can’t reach Sooth. Check your connection and try again."
 
 /** What went wrong and what to do, for anything a request or the browser can throw. */
 export function explain(error: unknown): string {
+  const own = explainOwn(error)
+  if (own) return own
   if (error instanceof ApiRequestError) {
     if (error.code === "too_many_words") return `There’s no room for more than ${WORDS_MAX} words. Remove one first.`
     if (error.code === "too_many_snippets") return `There’s room for ${SNIPPETS_MAX} snippets. Remove one first.`
     if (error.code === "too_many_examples") return `There’s room for ${EXAMPLES_MAX} pins. Unpin one first.`
+    if (error.code === "prompt_too_long") return "That prompt is too long to save. Make it shorter."
     if (error.code === "account_changed") return "This browser is signed in to another account now."
     if (error.code === "not_deleted") return "Your account isn’t deleted yet. Try again in a moment."
     if (error.status === null) return UNREACHABLE

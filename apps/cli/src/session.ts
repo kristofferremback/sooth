@@ -2,10 +2,13 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Api } from "@sooth/client"
+import { Models } from "@sooth/client/gateway"
+import { accountKeys } from "@sooth/client/link-device"
 import { LiveSettings } from "@sooth/client/live-settings"
 import { identityFromRecoveryKey, type Identity } from "@sooth/crypto"
 import { z } from "zod"
 import { CliError } from "./command"
+import { reach } from "./gateway"
 
 const credentialsSchema = z.object({
   server: z.url(),
@@ -77,4 +80,17 @@ export async function unlock(session: Session): Promise<UnlockedSession | null> 
 
 export async function loadSettings({ api, identity }: UnlockedSession): Promise<LiveSettings> {
   return (await LiveSettings.load(api, identity.pieces)).settings
+}
+
+export const modelsOf = ({ api, userId, identity }: UnlockedSession, settings: LiveSettings): Models =>
+  new Models(api, settings, accountKeys(userId, identity).sealTo, reach)
+
+/** Those that someone chooses by name are Sooth's, which hear nothing while someone's own do the work. */
+export function refuseSoothsModels(settings: LiveSettings): void {
+  const gateway = settings.getGateway()
+  if (!gateway?.on) return
+  throw new CliError(
+    `Your own models on ${gateway.name} do the work, so you can't choose Sooth's. Turn yours off in the settings first.`,
+    "own_models",
+  )
 }

@@ -1,4 +1,6 @@
-import { NOTHING_NEW, type Run, type Runs } from "@sooth/client/runs"
+import { hearWith } from "@sooth/client/hear"
+import type { LiveAccount } from "@sooth/client/live-account"
+import { NOTHING_NEW, type Run } from "@sooth/client/runs"
 import type { OpenedRecording } from "@sooth/protocol"
 import { useSyncExternalStore } from "react"
 import { useSession } from "./account"
@@ -12,14 +14,14 @@ const WHY_NOT_READ: Record<string, string | undefined> = {
 }
 
 /** The takes that are being transcribed again, and what someone can do about it. */
-export function useRuns(live: Runs, privateKey: CryptoKey) {
-  const { api, me } = useSession()
+export function useRuns({ runs: live, models }: LiveAccount, privateKey: CryptoKey) {
+  const { api, me, hear = hearWith(models) } = useSession()
   const say = useNotice()
   return {
     runs: useSyncExternalStore(live.subscribe, live.getState),
     async start(take: OpenedRecording) {
       try {
-        const outcome = await live.start(take, writeAgainWith(api, privateKey, me.id))
+        const outcome = await live.start(take, writeAgainWith(hear, api, privateKey, me.id))
         if (outcome === "same" || outcome === "nothing") say({ text: NOTHING_NEW[outcome] })
       } catch (error) {
         const name = error instanceof Error ? error.name : ""

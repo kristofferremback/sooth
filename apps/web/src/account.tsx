@@ -1,4 +1,5 @@
 import type { Api } from "@sooth/client"
+import type { Hear } from "@sooth/client/hear"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { Identity } from "@sooth/crypto"
 import type { Me } from "@sooth/protocol"
@@ -8,6 +9,8 @@ import { createContext, useContext } from "react"
 export interface Session {
   api: Api
   me: Me
+  /** What hears a recording again, where that isn't the page. */
+  hear?: Hear
 }
 export const SessionContext = createContext<Session | null>(null)
 export const useSession = () => useContext(SessionContext)!

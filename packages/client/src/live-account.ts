@@ -7,6 +7,7 @@ import type {
   RecordingSummary,
 } from "@sooth/protocol"
 import type { Api } from "./api"
+import { Models, type OwnModels, type Reach } from "./gateway"
 import { LiveSettings, type PieceKeys } from "./live-settings"
 import { Runs } from "./runs"
 import { TakePages } from "./take-pages"
@@ -21,6 +22,7 @@ const STALE_MS = 30_000
 /** What only a device with the recovery key can do. */
 export interface AccountKeys {
   pieces: PieceKeys
+  sealTo: OwnModels["sealTo"]
   openTake(sealed: RecordingSummary): Promise<OpenedRecording>
   sealTake(id: string, payload: RecordingPayload): Promise<string>
 }
@@ -33,6 +35,7 @@ export class LiveAccount {
   readonly takes: TakePages
   readonly runs: Runs
   readonly tries: Tries
+  readonly models: Models
   private socket: WebSocket | null = null
   private listening = false
   private attempt = 0
@@ -45,15 +48,18 @@ export class LiveAccount {
     readonly settings: LiveSettings,
     /** Everything up to this change is here. */
     private number: number,
+    reach: Reach | null,
   ) {
     this.takes = new TakePages(api, keys.openTake)
     this.runs = new Runs(api, this.takes, settings, keys.sealTake)
-    this.tries = new Tries(api, settings, keys.openTake)
+    this.models = new Models(api, settings, keys.sealTo, reach)
+    this.tries = new Tries(api, settings, this.models, keys.openTake)
   }
 
-  static async load(api: Api, keys: AccountKeys): Promise<LiveAccount> {
+  /** `reach` is null where someone's own models can't be used. */
+  static async load(api: Api, keys: AccountKeys, reach: Reach | null): Promise<LiveAccount> {
     const { settings, number } = await LiveSettings.load(api, keys.pieces)
-    return new LiveAccount(api, keys, settings, number)
+    return new LiveAccount(api, keys, settings, number, reach)
   }
 
   async deleteTake(id: string): Promise<void> {
