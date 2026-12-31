@@ -43,6 +43,8 @@ case "tap":
 case "click":
   let point = CGPoint(x: numbers[0], y: numbers[1])
   mouse(.mouseMoved, point)
+  // Nobody clicks the moment they get there, and the stone's window takes clicks only once it knows that they are.
+  usleep(150_000)
   mouse(.leftMouseDown, point)
   mouse(.leftMouseUp, point)
 case "drag":

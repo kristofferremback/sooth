@@ -399,7 +399,7 @@ test("should write a snippet and what was copied where someone says so, if they 
     await phone.tap("stone")
     await phone.until(({ settled }) => settled === heard, "the words in the panel")
     await phone.tap("tick")
-    await phone.until(({ unsent }) => unsent === 0, "the take to be saved")
+    await phone.until(({ state, unsent }) => state === "Rest" && unsent === 0, "the take to be pasted and saved")
   }
   server.provider.writes = () => heard
   server.openRouter.answer = () => completion("I am ⟦my address⟧ and ⟦paste here⟧ then ⟦Paste here⟧ too")
@@ -416,7 +416,6 @@ test("should write a snippet and what was copied where someone says so, if they 
       await phone.press(name)
     }
     await dictate()
-    await phone.until(({ state }) => state === "Rest", "rest")
     expect(await phone.typed()).toBe("Hello I am ada@example.com and what was copied then what was copied too")
     await phone.openApp()
     await phone.press("History")
