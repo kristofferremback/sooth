@@ -10,6 +10,7 @@ import type { Api } from "./api"
 import { LiveSettings, type PieceKeys } from "./live-settings"
 import { Runs } from "./runs"
 import { TakePages } from "./take-pages"
+import { Tries } from "./tries"
 
 const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 5_000, 15_000, 60_000]
 /** The server says something every 25 seconds. */
@@ -31,6 +32,7 @@ export interface AccountKeys {
 export class LiveAccount {
   readonly takes: TakePages
   readonly runs: Runs
+  readonly tries: Tries
   private socket: WebSocket | null = null
   private listening = false
   private attempt = 0
@@ -46,11 +48,22 @@ export class LiveAccount {
   ) {
     this.takes = new TakePages(api, keys.openTake)
     this.runs = new Runs(api, this.takes, settings, keys.sealTake)
+    this.tries = new Tries(api, settings, keys.openTake)
   }
 
   static async load(api: Api, keys: AccountKeys): Promise<LiveAccount> {
     const { settings, number } = await LiveSettings.load(api, keys.pieces)
     return new LiveAccount(api, keys, settings, number)
+  }
+
+  async deleteTake(id: string): Promise<void> {
+    await this.takes.remove(id)
+    this.unpin(id)
+  }
+
+  /** When that fails, whoever tries their instructions later leaves out what is gone. */
+  private unpin(id: string): void {
+    if (this.settings.getExamples().includes(id)) void this.settings.removeExample(id).catch(() => {})
   }
 
   /** Until the function that this returns is called. */
@@ -115,7 +128,10 @@ export class LiveAccount {
       this.number = Math.max(this.number, change.number)
       if (change.kind === "piece") void this.settings.receive(change.piece)
       else if (change.kind === "take") takes.push(change.take)
-      else this.takes.forget(change.id)
+      else {
+        this.takes.forget(change.id)
+        this.unpin(change.id)
+      }
     }
     if (takes.length) void this.takes.receive(takes)
   }

@@ -232,3 +232,30 @@ test("should put the new text in the place of the old one for every device only 
   })
   stop()
 })
+
+test("should try instructions on the recordings that are pinned, and on the latest once those are gone", async () => {
+  const { server, record, loadFrom, settings } = await setUp()
+  const recorded: string[] = []
+  for (let i = 0; i < 4; i++) recorded.push(await record())
+  const live = await loadFrom(server.baseUrl)
+  const tried = async () => {
+    await live.tries.start("Write like a pirate.")
+    return live.tries.getState().tries.map(({ id }) => id)
+  }
+  const latest = recorded.toReversed().slice(0, 3)
+  expect(await tried()).toEqual(latest)
+  await live.settings.addExample(recorded[0]!)
+  expect((await settings()).getExamples()).toEqual([recorded[0]!])
+  expect(await tried()).toEqual([recorded[0]!])
+  expect(server.openRouter.requests.at(-1)!.system).toContain("Write like a pirate.")
+
+  // By a device that doesn't know about pins.
+  await live.takes.remove(recorded[0]!)
+  expect(await tried()).toEqual(latest)
+  await until(() => live.settings.getExamples().length === 0)
+
+  for (let i = 0; i < 5; i++) await live.settings.addExample(`take_${i}`)
+  const refused = live.settings.addExample("take_5")
+  expect(await refused.catch(({ code }) => code)).toBe("too_many_examples")
+  expect(live.settings.getExamples()).toHaveLength(5)
+})

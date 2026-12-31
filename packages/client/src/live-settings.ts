@@ -1,5 +1,5 @@
 import type { Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
-import { changeWords, DEFAULT_SETTINGS, WORDS_MAX } from "@sooth/protocol/models"
+import { changeWords, DEFAULT_SETTINGS, EXAMPLES_MAX, WORDS_MAX } from "@sooth/protocol/models"
 import { isSamePhrase, SNIPPETS_MAX, type Snippet } from "@sooth/protocol/snippets"
 import { ApiRequestError, type Api } from "./api"
 
@@ -18,6 +18,7 @@ type Content =
   | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "cleanupInstructions">>)
   | { kind: "instructions"; text: string }
   | ({ kind: "snippet"; addedAt: number } & Snippet)
+  | { kind: "example"; recordingId: string; addedAt: number }
 
 interface Known {
   version: number
@@ -31,10 +32,11 @@ interface Edit {
   next(now: Content | null): Content | null
 }
 
-/** The snippets are apart from the settings, because those go to the server with every take. */
+/** What is apart from the settings doesn't go to the server with every take. */
 interface State {
   settings: Settings
   snippets: Snippet[]
+  examples: string[]
 }
 
 interface PendingChange {
@@ -51,7 +53,7 @@ export class LiveSettings {
   /** Everything up to this one is known. */
   private number = 0
   private pending: PendingChange[] = []
-  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [] }
+  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [], examples: [] }
   private queue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<() => void>()
 
@@ -73,6 +75,8 @@ export class LiveSettings {
   }
   get = () => this.shown.settings
   getSnippets = () => this.shown.snippets
+  /** The recordings that someone tries their instructions on. */
+  getExamples = () => this.shown.examples
 
   change = ({ cleanupInstructions: text, ...choices }: SettingsPatch): Promise<void> => {
     const edits: Edit[] = []
@@ -157,6 +161,26 @@ export class LiveSettings {
       send: () => this.write({ name: snippetName(phrase), next: () => null }),
     })
 
+  addExample = (recordingId: string): Promise<void> => {
+    const addedAt = Date.now()
+    return this.save({
+      apply: (state) => ({ ...state, examples: [...new Set([...state.examples, recordingId])] }),
+      send: async () => {
+        const { examples } = this.saved()
+        if (examples.length >= EXAMPLES_MAX && !examples.includes(recordingId)) {
+          throw new ApiRequestError(400, "too_many_examples", `There is room for ${EXAMPLES_MAX}. Unpin one first.`)
+        }
+        await this.write({ name: exampleName(recordingId), next: (known) => known ?? { kind: "example", recordingId, addedAt } })
+      },
+    })
+  }
+
+  removeExample = (recordingId: string): Promise<void> =>
+    this.save({
+      apply: (state) => ({ ...state, examples: state.examples.filter((id) => id !== recordingId) }),
+      send: () => this.write({ name: exampleName(recordingId), next: () => null }),
+    })
+
   /** What another device changed, or this one. */
   async receive({ id, version, content }: Piece): Promise<void> {
     // An older one that comes later is either late or the server making things up.
@@ -222,10 +246,12 @@ export class LiveSettings {
     const settings = { ...DEFAULT_SETTINGS }
     const words: (Content & { kind: "word" })[] = []
     const snippets: (Content & { kind: "snippet" })[] = []
+    const examples: (Content & { kind: "example" })[] = []
     for (const { content } of this.known.values()) {
       // A newer app may have added kinds that this one doesn't know.
       if (content?.kind === "word") words.push(content)
       else if (content?.kind === "snippet") snippets.push(content)
+      else if (content?.kind === "example") examples.push(content)
       else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
       else if (content?.kind === "choices") {
         const { kind, ...choices } = content
@@ -234,7 +260,11 @@ export class LiveSettings {
     }
     // Two devices that each had room for one more may have added both.
     settings.words = words.sort(byAge).slice(0, WORDS_MAX).map(({ word }) => word)
-    return { settings, snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX) }
+    return {
+      settings,
+      snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX),
+      examples: examples.sort(byAge).map(({ recordingId }) => recordingId),
+    }
   }
 
   private show(): void {
@@ -244,4 +274,5 @@ export class LiveSettings {
 }
 
 const byAge = (a: { addedAt: number }, b: { addedAt: number }) => a.addedAt - b.addedAt
+const exampleName = (recordingId: string) => `example|${recordingId}`
 const snippetName = (phrase: string) => `snippet|${phrase.toLowerCase()}`

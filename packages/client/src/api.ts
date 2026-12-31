@@ -17,6 +17,8 @@ import type {
   RecordingPage,
   RecordingSummary,
   RequestKind,
+  TidyUpInput,
+  TidyUpResult,
 } from "@sooth/protocol"
 // By itself, so that the Android app doesn't have to load the schemas.
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
@@ -24,6 +26,8 @@ import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
 const TIMEOUT_MS = 15_000
 /** An hour of audio is 14 MB. */
 const AUDIO_TIMEOUT_MS = 5 * 60_000
+/** A long text is tidied up piece by piece. */
+const TIDY_UP_TIMEOUT_MS = 120_000
 
 const isReactNative = (globalThis as { navigator?: { product?: string } }).navigator?.product === "ReactNative"
 
@@ -98,6 +102,9 @@ export class Api {
   usage = (from: number, to: number) =>
     this.json<PersonUsage[]>("GET", `/api/usage?${new URLSearchParams({ from: `${from}`, to: `${to}` })}`)
 
+  tidyUp = (asked: TidyUpInput) =>
+    this.json<TidyUpResult>("POST", "/api/tidy-up", asked, TIDY_UP_TIMEOUT_MS)
+
   recording = (id: string) => this.json<RecordingSummary>("GET", `/api/recordings/${encodeURIComponent(id)}`)
   deleteRecording = (id: string) => this.remove(`/api/recordings/${encodeURIComponent(id)}`)
   replacePayload = (id: string, next: NewPayload) =>
@@ -130,8 +137,8 @@ export class Api {
     return isReactNative ? new Socket(url, undefined, options) : new Socket(url, options)
   }
 
-  private async json<T>(method: string, path: string, body?: object): Promise<T> {
-    return JSON.parse(new TextDecoder().decode(await this.fetch(method, path, body))) as T
+  private async json<T>(method: string, path: string, body?: object, timeoutMs?: number): Promise<T> {
+    return JSON.parse(new TextDecoder().decode(await this.fetch(method, path, body, timeoutMs))) as T
   }
 
   private async request(method: string, path: string, body?: object): Promise<void> {
