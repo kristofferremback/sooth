@@ -22,6 +22,7 @@ const actions: Record<string, () => unknown> = {
   break: () => backend.breakProvider(),
   "no-model": () => backend.useModel(false),
   model: () => backend.useModel(true),
+  "only-my-voice": () => backend.onlyMyVoice(),
   revoke: () => backend.revoke(),
   pair: async () => ({ token: await server.pairDevice(user.cookie) }),
   record: async () => {

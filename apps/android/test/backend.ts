@@ -5,6 +5,7 @@ import { Proxy } from "../../../packages/client/test/proxy"
 import { settingsOn } from "../../../packages/client/test/settings"
 import { sealForLink } from "@sooth/crypto"
 import { completion, FAKE_PROVIDER, OWNER, TestServer, type TestUser } from "../../server/test/test-server"
+import { ONLY_MY_VOICE, TwoVoices } from "../../server/test/two-voices"
 
 /** The app is built for this address: `-PsoothServer=http://10.0.2.2:47810`, which is this machine for an emulator. */
 export const DEVICE_PORT = 47810
@@ -16,14 +17,17 @@ export class Backend {
     readonly server: TestServer,
     readonly proxy: Proxy,
     readonly user: TestUser,
+    private readonly twoVoices: TwoVoices,
   ) {}
 
   static async start(port = 0): Promise<Backend> {
     // A held text must not time out while a slow emulator opens another app.
-    const server = new TestServer({ timing: { aliveMs: 50, cleanupLiveMs: 60_000, cleanupFinalMs: 60_000 } })
+    const timing = { aliveMs: 50, cleanupLiveMs: 60_000, cleanupFinalMs: 60_000 }
+    const twoVoices = new TwoVoices()
+    const server = new TestServer({ timing, ...twoVoices.deps }, twoVoices.env)
     // Also a phone without the key has to be able to dictate.
     Object.assign(DEFAULT_SETTINGS, FAKE_PROVIDER)
-    const backend = new Backend(server, new Proxy(server.baseUrl, port), await server.createUser())
+    const backend = new Backend(server, new Proxy(server.baseUrl, port), await server.createUser(), twoVoices)
     const settings = await backend.settings()
     await settings.change(FAKE_PROVIDER)
     await settings.changeWords({ add: ["Threa"] })
@@ -62,6 +66,11 @@ export class Backend {
     await (await this.settings()).change({ transcriptionModel })
   }
 
+  /** Whoever says 8000 is the user, and everyone else is the TV. */
+  async onlyMyVoice(): Promise<void> {
+    await (await this.settings()).change(ONLY_MY_VOICE)
+  }
+
   async revoke(token = this.user.token): Promise<void> {
     const own = (await new Api(this.server.baseUrl, token).devices()).find(({ current }) => current)
     await this.server.request("DELETE", `/api/devices/${own!.id}`, this.user.cookie)
@@ -90,5 +99,6 @@ export class Backend {
   async stop(): Promise<void> {
     this.proxy.stop()
     await this.server.close()
+    this.twoVoices.stop()
   }
 }

@@ -54,11 +54,18 @@ export function ToggleRow(props: {
   about?: string
   on: boolean
   change: (on: boolean) => void
+  disabled?: boolean
 }) {
-  const { on, change, ...row } = props
+  const { on, change, disabled, ...row } = props
   const place = useAnimated(on ? 1 : 0, MOVE)
   return (
-    <Row {...row} onPress={() => change(!on)} accessibilityRole="switch" accessibilityState={{ checked: on }}>
+    <Row
+      {...row}
+      disabled={disabled}
+      onPress={() => change(!on)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on, disabled }}
+    >
       <View style={styles.switch}>
         <Animated.View
           style={{ transform: [{ translateX: place.interpolate({ inputRange: [0, 1], outputRange: [0, 25] }) }] }}

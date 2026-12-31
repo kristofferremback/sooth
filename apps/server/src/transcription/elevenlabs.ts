@@ -1,5 +1,5 @@
 import { BYTES_PER_MS, SAMPLE_RATE } from "@sooth/protocol"
-import { selectTerms, type Provider } from "./session"
+import { selectTerms, type Provider, type SpokenWord } from "./session"
 
 const COMMITTABLE_SILENCE_MS = 400
 /**
@@ -27,9 +27,11 @@ const FAILURES = new Set([
 
 interface Word {
   text: string
-  /** In seconds, like `end`. */
-  start: number
-  end: number
+  type?: string
+  /** In seconds, like `end`. Drafts don't have them at first. */
+  start?: number | null
+  end?: number | null
+  speaker_id?: string | null
 }
 
 export const elevenlabs: Provider = {
@@ -37,13 +39,16 @@ export const elevenlabs: Provider = {
   url: "wss://api.elevenlabs.io/v1/speech-to-text/realtime",
   // Undocumented; 4 is our assumption.
   maxSpeed: 4,
-  protocol({ url, apiKey, model, terms }) {
+  protocol({ url, apiKey, model, terms, tellVoicesApart }) {
     const params = new URLSearchParams({
       model_id: model,
       commit_strategy: "vad",
       vad_silence_threshold_secs: String(PAUSE_SECS),
-      include_timestamps: "true",
+      // With voices come times as well.
+      ...(tellVoicesApart ? { diarize: "true" } : { include_timestamps: "true" }),
     })
+    const detailed = tellVoicesApart ? "diarized_transcript" : "committed_transcript_with_timestamps"
+    const wordsOf = (words?: Word[] | null) => (tellVoicesApart && words ? spokenWords(words) : undefined)
     const keyterms = selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: 1000 })
     for (const term of keyterms) params.append("keyterms", term)
     const audioChunk = (audio: Uint8Array, commit: boolean) =>
@@ -73,7 +78,15 @@ export const elevenlabs: Provider = {
           message_type: type = "",
           text,
           words,
-        } = raw as { message_type?: string; text?: string; words?: Word[] | null }
+          from_speaker_id: from,
+          to_speaker_id: to,
+        } = raw as {
+          message_type?: string
+          text?: string
+          words?: Word[] | null
+          from_speaker_id?: string
+          to_speaker_id?: string
+        }
         if (FAILURES.has(type)) return events.failed(type)
         const countEmptyCommit = () => {
           if (++emptyCommits < EMPTY_COMMITS_AT_STREAM_END) return
@@ -83,27 +96,32 @@ export const elevenlabs: Provider = {
         }
         switch (type) {
           case "partial_transcript":
-            if (text) events.partial(text)
+            if (text) events.partial(text, wordsOf(words))
             return
           case "committed_transcript":
-            // Text comes again with timestamps, and becomes final then.
+            // It comes again with timestamps or voices, and becomes final then. Voices take a while, so that an empty one can
+            // be here before the words of an earlier one.
+            if (tellVoicesApart) return
             if (text) events.partial(text)
             else countEmptyCommit()
             return
-          case "committed_transcript_with_timestamps": {
-            if (!text) return
+          case "speakers_merged":
+            if (from && to) events.sameVoice(from, to)
+            return
+          case detailed: {
+            if (!text) return tellVoicesApart ? countEmptyCommit() : undefined
             if (!words) return events.final(text)
             // The model sometimes makes up a word in silence, like "Ja." or "Där.", mostly in what flushes it. It is
             // mostly after the audio, too short to have been said, or has no timing at all. A real word that is cut off at
             // the end of the audio ends at most 60 ms after it.
-            const heard = words.filter(({ start, end }) => ((start + end) / 2) * 1000 < heardMs)
+            const heard = words.filter(({ start, end }) => (((start ?? 0) + (end ?? 0)) / 2) * 1000 < heardMs)
             const startMs = (heard[0]?.start ?? 0) * 1000
             const endMs = (heard.at(-1)?.end ?? 0) * 1000
             if (endMs - startMs < SHORTEST_SPOKEN_COMMIT_MS) {
               events.partial("")
               return countEmptyCommit()
             }
-            events.final(heard.map((word) => word.text).join("").trim(), endMs)
+            events.final(heard.map((word) => word.text).join("").trim(), endMs, wordsOf(heard))
             emptyCommits = 0
             return
           }
@@ -115,3 +133,19 @@ export const elevenlabs: Provider = {
     }
   },
 }
+
+function spokenWords(words: Word[]): SpokenWord[] {
+  const spoken: SpokenWord[] = []
+  let space = ""
+  for (const { type, text, start, end, speaker_id: voice } of words) {
+    if (type === "spacing") {
+      space += text
+      continue
+    }
+    spoken.push({ text: space + text, startMs: inMs(start), endMs: inMs(end), voice: voice ?? undefined })
+    space = ""
+  }
+  return spoken
+}
+
+const inMs = (seconds?: number | null) => (typeof seconds === "number" ? seconds * 1000 : undefined)

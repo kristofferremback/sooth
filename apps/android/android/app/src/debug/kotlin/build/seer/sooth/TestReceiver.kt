@@ -1,11 +1,14 @@
 package build.seer.sooth
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.view.accessibility.AccessibilityNodeInfo
 import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.RecentText
@@ -17,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val SECRET = "swordfish"
+private const val NO_CARD = "com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY"
 
 /** In the place of Google Play, once a test has asked for it. */
 private var play: FakeAppUpdateManager? = null
@@ -37,7 +41,12 @@ class TestReceiver : BroadcastReceiver() {
                 val createdAt = System.currentTimeMillis() - intent.getStringExtra("ago").orEmpty().toLong()
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
             }
-            "copy" -> copyText(context, intent.getStringExtra("text").orEmpty())
+            "copy" -> {
+                val clip = ClipData.newPlainText("", intent.getStringExtra("text").orEmpty())
+                // Android's card about it can lie on top of what is tapped next.
+                clip.description.extras = PersistableBundle().apply { putBoolean(NO_CARD, true) }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            }
             "release" -> {
                 play = FakeAppUpdateManager(context).apply { setUpdateAvailable(Int.MAX_VALUE) }
                 sooth.updates.manager = play!!

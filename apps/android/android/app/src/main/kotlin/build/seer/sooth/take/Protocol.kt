@@ -44,6 +44,7 @@ data class Mishearing(val word: String, val heard: String)
 data class TakeSettings(
     val words: List<String>? = null,
     val transcriptionModel: String? = null,
+    val onlyMyVoice: Boolean? = null,
     val cleanupModel: String? = null,
     val cleanupLevel: String? = null,
     val cleanupInstructions: String? = null,
@@ -95,6 +96,10 @@ sealed interface ServerMessage {
     @Serializable
     @SerialName("tidied")
     data class Tidied(val text: String, val covers: Int) : ServerMessage
+
+    @Serializable
+    @SerialName("changed")
+    data class Changed(val settled: String) : ServerMessage
 
     @Serializable
     @SerialName("limit")

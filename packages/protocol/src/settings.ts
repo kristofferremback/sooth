@@ -25,6 +25,8 @@ export const settingsSchema = z.object({
   /** What some of the words were heard as before. */
   mishearings: z.array(z.object({ word: wordSchema, heard: wordSchema })).max(MISHEARINGS_MAX),
   transcriptionModel: transcriptionModelSchema,
+  /** Leaves out what quieter people say, and the TV. Only for models that tell voices apart. */
+  onlyMyVoice: z.boolean(),
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,
   /** What the user wants from the tidy-up, in their own words. It wins over the level's rules. */

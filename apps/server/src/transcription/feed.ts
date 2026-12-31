@@ -2,7 +2,7 @@ import { BYTES_PER_MS, FRAME_MS } from "@sooth/protocol"
 import type { PcmBuffer } from "../pcm"
 import type { Timing } from "../timing"
 import type { Upstream } from "./index"
-import type { RealtimeSession } from "./session"
+import type { RealtimeSession, SpokenWord } from "./session"
 
 const CHUNK_BYTES = FRAME_MS * BYTES_PER_MS
 const BYTES_PER_SAMPLE = 2
@@ -11,9 +11,14 @@ const FEED_AHEAD_MS = 200
 /** How much real time a provider's answer may take, for finals that don't say what they cover. */
 const UNKNOWN_LAG_MS = 1_000
 
+const nameVoice = (session: number, voice: string) => `${session}:${voice}`
+export const sessionOf = (voice: string) => voice.split(":")[0]!
+
+/** What is said about words counts for the whole take: their times, and the names of voices. */
 export interface FeedEvents {
-  partial(text: string): void
-  final(text: string): void
+  partial(text: string, words?: SpokenWord[]): void
+  final(text: string, words?: SpokenWord[]): void
+  sameVoice(from: string, to: string): void
   /** Everything up to `finishAt` has been transcribed. */
   done(): void
   unavailable(): void
@@ -29,8 +34,9 @@ export class Feed {
   /** Where the audio covered by finals ends. */
   private covered = 0
   private end: number | null = null
-  private partial = ""
+  private partial: { text: string; words?: SpokenWord[] } = { text: "" }
   private session: RealtimeSession | null = null
+  private sessions = 0
   private open = false
   private flushing = false
   private closed = false
@@ -106,24 +112,36 @@ export class Feed {
     this.paidUntil = 0
     this.open = false
     this.flushing = false
+    const session = ++this.sessions
+    const startMs = start / BYTES_PER_MS
+    const nameOf = (voice: string) => nameVoice(session, voice)
+    const inTake = (words?: SpokenWord[]) =>
+      words?.map((word) => ({
+        text: word.text,
+        startMs: word.startMs === undefined ? undefined : startMs + word.startMs,
+        endMs: word.endMs === undefined ? undefined : startMs + word.endMs,
+        voice: word.voice === undefined ? undefined : nameOf(word.voice),
+      }))
     this.session = this.upstream.connect({
       opened: () => {
         this.open = true
         this.pump()
       },
-      partial: (text) => this.show(text),
-      final: (text, endMs) => this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs)),
+      partial: (text, words) => this.show(text, inTake(words)),
+      final: (text, endMs, words) =>
+        this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs), inTake(words)),
+      sameVoice: (from, to) => this.events.sameVoice(nameOf(from), nameOf(to)),
       failed: () => this.retry(),
       ended: () => this.complete(),
     })
   }
 
-  private show(text: string): void {
-    this.partial = text
-    this.events.partial(text)
+  private show(text: string, words?: SpokenWord[]): void {
+    this.partial = { text, words }
+    this.events.partial(text, words)
   }
 
-  private settle(text: string, end?: number): void {
+  private settle(text: string, end?: number, words?: SpokenWord[]): void {
     // Repeating a word is better than losing one.
     const covered = end ?? this.sent - toBytes(UNKNOWN_LAG_MS * this.upstream.maxSpeed)
     if (covered > this.covered) {
@@ -132,8 +150,8 @@ export class Feed {
       this.failures = 0
     }
     if (text) {
-      this.partial = ""
-      this.events.final(text)
+      this.partial = { text: "" }
+      this.events.final(text, words)
     } else {
       this.show("")
     }
@@ -156,7 +174,8 @@ export class Feed {
 
   private complete(): void {
     // Words the provider heard but never settled are still the user's words.
-    if (this.partial) this.events.final(this.partial)
+    const { text, words } = this.partial
+    if (text) this.events.final(text, words)
     this.close()
     this.events.done()
   }

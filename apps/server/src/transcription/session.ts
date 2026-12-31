@@ -5,16 +5,29 @@ import type { Timing } from "../timing"
 /** Adapted from Threa's realtime-session.ts (MIT). */
 const SLOWEST_PROVIDER_SPEED = 1.25
 
-/**
- * `endMs` is where the audio that the text covers ends, counted from the start of the session. It is left out when the
- * provider didn't say.
- */
-type OnFinal = (text: string, endMs?: number) => void
+/** With the space before it. The times are counted from the start of the session. */
+export interface SpokenWord {
+  text: string
+  startMs?: number
+  endMs?: number
+  /** Whose it is. The name means something within one session only, and is left out when the provider can't tell. */
+  voice?: string
+}
+
+/** What was said. `words` are there when the provider was asked to tell voices apart. */
+interface Heard {
+  partial(text: string, words?: SpokenWord[]): void
+  /**
+   * `endMs` is where the audio that the text covers ends, counted from the start of the session. It is left out when the
+   * provider didn't say.
+   */
+  final(text: string, endMs?: number, words?: SpokenWord[]): void
+  /** All words by `from`, also earlier ones, are by `to`. */
+  sameVoice(from: string, to: string): void
+}
 
 /** What an adapter reports while it reads the provider's messages. */
-export interface ProtocolEvents {
-  partial(text: string): void
-  final: OnFinal
+export interface ProtocolEvents extends Heard {
   /** `code` is logged, so it must be the provider's error type and never its message. */
   failed(code: string | number): void
   streamEnded(): void
@@ -39,6 +52,8 @@ export interface ProtocolOptions {
   model: string
   /** Names and words to listen for, most important first. */
   terms: readonly string[]
+  /** Only for models that can, see `tellsVoicesApart` in the list of them. */
+  tellVoicesApart: boolean
 }
 
 export interface Provider {
@@ -52,10 +67,8 @@ export interface Provider {
 }
 
 /** After `failed` or `ended` nothing more is reported. */
-export interface SessionEvents {
+export interface SessionEvents extends Heard {
   opened(): void
-  partial(text: string): void
-  final: OnFinal
   failed(): void
   ended(): void
 }
@@ -152,11 +165,14 @@ export class RealtimeSession {
       return
     }
     this.protocol.handleMessage(message, {
-      partial: (text) => {
-        if (!this.over) this.events.partial(text)
+      partial: (...heard) => {
+        if (!this.over) this.events.partial(...heard)
       },
-      final: (text, endMs) => {
-        if (!this.over) this.events.final(text, endMs)
+      final: (...heard) => {
+        if (!this.over) this.events.final(...heard)
+      },
+      sameVoice: (from, to) => {
+        if (!this.over) this.events.sameVoice(from, to)
       },
       failed: (code) => this.fail(code),
       streamEnded: () => {

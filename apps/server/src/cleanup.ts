@@ -260,14 +260,14 @@ interface Window {
   attempt: Promise<string | null> | null
   /** What came of the attempt. */
   cleaned: string | null
+  /** For the attempt, when it's no longer wanted. */
+  abort: AbortController
 }
 
 /** Cleans a take while it is being spoken, so that little is left to do when it finishes. */
 export class TakeCleanup {
   private readonly windows: Window[] = []
-  private readonly abort = new AbortController()
-  /** Cancels the open window's speculative request when more is said. */
-  private speculation: AbortController | null = null
+  /** Runs until the open window is cleaned in the hope that nothing more is said. */
   private timer: Timer | undefined
   /** Everything up to the last window that was cleaned. */
   tidied: TidiedText | null = null
@@ -282,25 +282,36 @@ export class TakeCleanup {
   ) {}
 
   add(final: string): void {
-    this.stopSpeculating()
-    let window = this.windows.at(-1)
-    if (!window || isFull(window)) {
-      window = { raw: final, attempt: null, cleaned: null }
-      this.windows.push(window)
-    } else {
-      window.raw += ` ${final}`
-      window.attempt = null
-      window.cleaned = null
-    }
+    clearTimeout(this.timer)
+    const last = this.windows.at(-1)
+    const open = last && !isFull(last) ? this.windows.pop()! : null
+    open?.abort.abort()
+    const raw = open ? `${open.raw} ${final}` : final
+    const window: Window = { raw, attempt: null, cleaned: null, abort: new AbortController() }
+    this.windows.push(window)
     if (!this.options) return
-    if (isFull(window)) {
-      window.attempt = this.cleanLive(window, this.abort.signal)
-    } else {
-      this.timer = setTimeout(() => {
-        this.speculation = new AbortController()
-        window.attempt = this.cleanLive(window, this.speculation.signal)
-      }, this.timing.speculateMs)
+    const clean = () => (window.attempt = this.cleanLive(window))
+    if (isFull(window)) void clean()
+    else this.timer = setTimeout(clean, this.timing.speculateMs)
+  }
+
+  /** Takes these in place of those that were added before, and keeps what was cleaned up to where they differ. */
+  replace(finals: string[]): void {
+    clearTimeout(this.timer)
+    let rest = finals
+    let kept = 0
+    for (const window of this.windows) {
+      let count = 1
+      while (count < rest.length && rest.slice(0, count).join(" ").length < window.raw.length) count++
+      if (!isFull(window) || rest.slice(0, count).join(" ") !== window.raw) break
+      rest = rest.slice(count)
+      kept++
     }
+    for (const { abort } of this.windows.splice(kept)) abort.abort()
+    this.tidied = null
+    const cleaned = this.windows.findLast((window) => window.cleaned)
+    if (cleaned) this.showTidied(cleaned)
+    for (const final of rest) this.add(final)
   }
 
   /** Reuses what is already cleaned and gives the rest, and what failed, one last attempt within one deadline. */
@@ -312,7 +323,7 @@ export class TakeCleanup {
       this.windows.map(async (window) => {
         const text = await window.attempt
         if (text) return text
-        return this.clean(window, deadline, this.abort.signal)
+        return this.clean(window, deadline)
       }),
     )
     return {
@@ -322,35 +333,33 @@ export class TakeCleanup {
   }
 
   cancel(): void {
-    this.stopSpeculating()
-    this.abort.abort()
+    clearTimeout(this.timer)
+    for (const { abort } of this.windows) abort.abort()
   }
 
   private asHeard(raw: string): string {
     return markPhrases(raw, this.input.phrases)
   }
 
-  private stopSpeculating(): void {
-    clearTimeout(this.timer)
-    this.speculation?.abort()
-    this.speculation = null
+  private async cleanLive(window: Window): Promise<string | null> {
+    const text = await this.clean(window, performance.now() + this.timing.cleanupLiveMs)
+    if (!text || window.abort.signal.aborted) return text
+    window.cleaned = text
+    this.showTidied(window)
+    return text
   }
 
-  /** The signal is aborted as soon as the window has more in it than was cleaned. */
-  private async cleanLive(window: Window, signal: AbortSignal): Promise<string | null> {
-    const text = await this.clean(window, performance.now() + this.timing.cleanupLiveMs, signal)
-    if (!text || signal.aborted) return text
-    window.cleaned = text
+  /** Everything up to this window, some of which may still be as heard. */
+  private showTidied(window: Window): void {
     const windows = this.windows.slice(0, this.windows.indexOf(window) + 1)
     this.tidied = {
       text: windows.map(({ cleaned, raw }) => cleaned ?? this.asHeard(raw)).reduce(joinTexts),
       covers: windows.map(({ raw }) => raw).join(" ").length,
     }
     this.onTidied(this.tidied)
-    return text
   }
 
-  private async clean(window: Window, deadline: number, signal: AbortSignal): Promise<string | null> {
+  private async clean(window: Window, deadline: number): Promise<string | null> {
     const index = this.windows.indexOf(window)
     const before = this.windows[index - 1]
     // As cleaned, so that a list that goes on in this window keeps its format.
@@ -369,7 +378,7 @@ export class TakeCleanup {
         selected: index ? "" : context.selected,
       },
     }
-    return cleanTranscript(this.service, input, this.options!, timeoutMs, signal)
+    return cleanTranscript(this.service, input, this.options!, timeoutMs, window.abort.signal)
   }
 }
 

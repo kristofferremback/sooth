@@ -51,6 +51,7 @@ async function connect(
   model: TranscriptionModel,
   terms: string[] = [],
   timing: Partial<Timing> = {},
+  tellVoicesApart = false,
 ) {
   const provider = new ScriptedProvider()
   providers.push(provider)
@@ -59,10 +60,11 @@ async function connect(
   const used: Use[] = []
   const overrides = { [name]: { url: provider.endpoint } }
   const find = createTranscription({ [name]: "key" }, overrides, { ...DEFAULT_TIMING, ...timing }, (...entry) => logs.push(entry))
-  const session = find(model, terms, (use) => used.push(use))!.connect({
+  const session = find(model, { terms, tellVoicesApart, meter: (use) => used.push(use) })!.connect({
     opened: () => events.push("opened"),
-    partial: (text) => events.push(["partial", text]),
-    final: (text, endMs) => events.push(["final", text, endMs]),
+    partial: (...heard) => events.push(["partial", ...heard.filter((part) => part !== undefined)]),
+    final: (text, endMs, words) => events.push(["final", text, endMs, ...(words ? [words] : [])]),
+    sameVoice: (...voices) => events.push(["sameVoice", ...voices]),
     failed: () => events.push("failed"),
     ended: () => events.push("ended"),
   })
@@ -111,6 +113,46 @@ test("should speak ElevenLabs' protocol", async () => {
     ["final", "hello you", 120],
     ["partial", "ok"],
     ["final", "ok", undefined],
+    ["partial", ""],
+    "ended",
+  ])
+})
+
+test("should ask ElevenLabs who says what", async () => {
+  const { provider, session, events } = await connect("elevenlabs", "elevenlabs/scribe-v3-live", [], {}, true)
+  expect(provider.url.searchParams.get("diarize")).toBe("true")
+  expect(provider.url.searchParams.has("include_timestamps")).toBe(false)
+  session.push(new Uint8Array(32_000))
+  session.flush()
+  provider.say({ message_type: "partial_transcript", text: "Hi.", words: [{ text: "Hi.", start: null, end: null, type: "word" }] })
+  provider.say({ message_type: "committed_transcript", text: "Hi. Yes?", segment_index: 0 })
+  // Voices take a while.
+  provider.say({ message_type: "committed_transcript", text: "", segment_index: 1 })
+  const words = [
+    { text: "Hi.", start: 0.1, end: 0.3, type: "word", speaker_id: "speaker_0" },
+    { text: " ", start: 0.3, end: 0.5, type: "spacing", speaker_id: "speaker_0" },
+    { text: "Yes?", start: 0.5, end: 0.7, type: "word", speaker_id: null },
+  ]
+  provider.say({ message_type: "diarized_transcript", text: "Hi. Yes?", segment_index: 0, words })
+  provider.say({ message_type: "speakers_merged", from_speaker_id: "speaker_1", to_speaker_id: "speaker_0" })
+  for (let i = 1; i <= 3; i++) {
+    if (i > 1) provider.say({ message_type: "committed_transcript", text: "", segment_index: i })
+    provider.say({ message_type: "diarized_transcript", text: "", segment_index: i, words: [] })
+  }
+  await until(() => events.includes("ended"))
+  expect(events).toEqual([
+    "opened",
+    ["partial", "Hi.", [{ text: "Hi." }]],
+    [
+      "final",
+      "Hi. Yes?",
+      700,
+      [
+        { text: "Hi.", startMs: 100, endMs: 300, voice: "speaker_0" },
+        { text: " Yes?", startMs: 500, endMs: 700 },
+      ],
+    ],
+    ["sameVoice", "speaker_1", "speaker_0"],
     ["partial", ""],
     "ended",
   ])
@@ -260,6 +302,28 @@ test("should speak Soniox's protocol", async () => {
     ["final", "you", 780],
     "ended",
   ])
+})
+
+test("should ask Soniox who says what, in words", async () => {
+  const { provider, session, events } = await connect("soniox", "soniox/stt-rt-v6", [], {}, true)
+  session.flush()
+  await until(() => provider.received.length === 2)
+  expect(JSON.parse(provider.received[0] as string)).toMatchObject({ enable_speaker_diarization: true })
+  const token = (text: string, start_ms: number, speaker: string) => ({
+    text,
+    is_final: true,
+    start_ms,
+    end_ms: start_ms + 60,
+    speaker,
+  })
+  provider.say({ tokens: [token("Hel", 0, "1"), token("lo", 60, "1"), token(" you", 200, "1"), token("Yes", 400, "2")], finished: true })
+  await until(() => events.includes("ended"))
+  const words = [
+    { text: "Hello", startMs: 0, endMs: 120, voice: "1" },
+    { text: " you", startMs: 200, endMs: 260, voice: "1" },
+    { text: "Yes", startMs: 400, endMs: 460, voice: "2" },
+  ]
+  expect(events).toEqual(["opened", ["final", "Hello youYes", 460, words], "ended"])
 })
 
 test.each([

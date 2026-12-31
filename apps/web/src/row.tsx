@@ -126,11 +126,18 @@ export function ButtonRow({
 export function ToggleRow({
   on,
   change,
+  disabled = false,
   ...props
-}: Omit<RowProps, "value"> & { on: boolean; change: (on: boolean) => void }) {
+}: Omit<RowProps, "value"> & { on: boolean; change: (on: boolean) => void; disabled?: boolean }) {
   return (
     <label className="row">
-      <input className="unseen" type="checkbox" checked={on} onChange={(event) => change(event.target.checked)} />
+      <input
+        className="unseen"
+        type="checkbox"
+        checked={on}
+        disabled={disabled}
+        onChange={(event) => change(event.target.checked)}
+      />
       <Content {...props} />
       <span className="toggle" />
     </label>

@@ -73,6 +73,12 @@ recording or an account destroys its key, every copy in a backup becomes unreada
 The transcription provider you choose hears the audio and gets your words list. OpenRouter and the cleanup model get the
 text, your words list and the screen text, unless cleanup is off. What they keep is up to them.
 
+With "Only my voice" on, the transcription provider also says which words come from the same voice. The server puts that
+together with how loud each word is, keeps the loudest speaker's words and drops the others. Until you say something,
+someone else is the loudest, so their words can reach the cleanup, but they are gone from the result. It has no voice
+print: it doesn't know who you are, only who is loudest, and it keeps nothing about a voice. It works with ElevenLabs and
+Soniox. The audio is saved whole.
+
 So this protects what is stored. It does not protect you from a server that has been changed to record what passes
 through it.
 
@@ -114,6 +120,7 @@ sooth compare 3f9a2c10             # the same recording through other models
 sooth words add Threa getUserById
 sooth snippets add "my email address" you@example.com
 sooth settings level light
+sooth settings only-my-voice on
 sooth settings instructions "Never end with a period."
 ```
 

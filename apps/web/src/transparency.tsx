@@ -48,7 +48,9 @@ export function Transparency() {
       <Section title="The companies that do the work">
         <ul className="points">
           <li>
-            Speech to text: the company whose model you chose gets the sound, your words and the names on the screen.
+            Speech to text: the company whose model you chose gets the sound, your words and the names on the screen. With
+            “Only my voice” on, it also tells the voices in the recording apart. The server drops the quieter ones and
+            keeps nothing about anyone’s voice. What they say before you do can still get to the tidy-up.
           </li>
           <li>
             Tidy-up: the text, your words, instructions and phrases, and what your device sent along go through OpenRouter to a

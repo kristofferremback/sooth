@@ -276,8 +276,8 @@ export class Dictation implements Talks {
       { context, settings: settings?.get() ?? {}, phrases: phrasesOf(snippets, pasteCopied) },
       {
         live: (settled, partial) => this.change(take, { words: { ...take.words, settled, partial }, trouble: null }),
-        tidied: ({ text, covers }) => {
-          const tidied = { text: fillIn(text, snippets), covers }
+        tidied: (latest) => {
+          const tidied = latest && { ...latest, text: fillIn(latest.text, snippets) }
           this.change(take, { words: { ...take.words, tidied } })
         },
         interrupted: (_, { code }) => this.change(take, { trouble: code }),

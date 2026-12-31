@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   decodeFrame,
   DEFAULT_SETTINGS,
+  tellsVoicesApart,
   type ClientMessage,
   type ServerMessage,
   type StartMessage,
@@ -141,13 +142,22 @@ export class TakeSockets {
     }
     const { context, phrases } = message
     const meter = usage.meter(user.id, message.takeId)
-    const upstream = findUpstream(settings.transcriptionModel, [...settings.words, ...context.terms], meter)
+    const onlyMyVoice = settings.onlyMyVoice && tellsVoicesApart(settings.transcriptionModel)
+    const terms = [...settings.words, ...context.terms]
+    const upstream = findUpstream(settings.transcriptionModel, { terms, tellVoicesApart: onlyMyVoice, meter })
     if (!upstream) {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
     }
     return new Take(
-      { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
+      {
+        id: message.takeId,
+        userId: user.id,
+        settings,
+        context,
+        onlyMyVoice,
+        publicKey: message.save ? user.publicKey : null,
+      },
       {
         upstream,
         cleanup: new TakeCleanup(

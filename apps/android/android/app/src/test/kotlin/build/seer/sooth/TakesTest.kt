@@ -204,6 +204,21 @@ class TakesTest {
     }
 
     @Test
+    fun `should take back what the TV said once the user is heard`() {
+        backend.tell("only-my-voice")
+        runBlocking { phone.settings.latest(Server(http, backend.origin, backend.token)) }
+        val take = phone.start()
+        take.say(speak(1_000, 1_000, 1_000) + PAUSE)
+        until("the TV's words") { phone.tidied.lastOrNull()?.text == "TV1 TV2 TV3" }
+        take.say(speak(8_000, 8_000, 8_000) + PAUSE)
+        until("only the user's words") { phone.tidied.last().text == "MINE4 MINE5 MINE6" }
+        assertEquals("mine4 mine5 mine6" to "", phone.lives.last())
+        take.finish()
+        until("text") { phone.typed == listOf("MINE4 MINE5 MINE6") }
+        expectAllSaved("mine4 mine5 mine6")
+    }
+
+    @Test
     fun `should write a snippet's text for its phrase, and keep the text itself out of what it stores`() {
         backend.tell("snippet")
         val take = phone.start()
