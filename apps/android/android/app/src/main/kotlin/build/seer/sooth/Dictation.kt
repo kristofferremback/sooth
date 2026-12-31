@@ -261,7 +261,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             return notice(R.string.notice_signed_out, Notice.Action(text(R.string.sign_in), ::openApp))
         }
         val refusal = Refusal.of(problem)
-        notice(refusal.text, refusal.action?.let { Notice.Action(text(it.label)) { openWeb(it.path) } })
+        notice(refusal.text, refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } })
     }
 
     override fun changed() = refresh()
@@ -333,6 +333,11 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     private fun openApp() {
         service.startActivity(Intent(service, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun openPage(path: String) {
+        if (path != Refusal.SETTINGS) return openWeb(path)
+        service.startActivity(MainActivity.settings(service).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun openWeb(path: String) {
