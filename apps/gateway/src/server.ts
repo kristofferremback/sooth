@@ -31,6 +31,9 @@ const SWEEP_EVERY_MS = 60 * 60_000
 /** A small computer needs longer than a provider, and there is nothing else to try. */
 const TIMING: Timing = { ...DEFAULT_TIMING, cleanupLiveMs: 20_000, cleanupFinalMs: 20_000, lessonMs: 14_000 }
 
+/** As long as an app waits for it. */
+const LEARN_WITHIN_S = 120
+
 export interface GatewayDeps {
   certificate: Certificate | null
   log?: Log
@@ -52,6 +55,7 @@ export function textService({ text }: Pick<GatewayConfig, "text">, log: Log): Cl
     prompts: isBrief ? BRIEF_PROMPTS : FULL_PROMPTS,
     seesOnlyWhatWasSaid: isBrief,
     canStop: true,
+    readsAhead: true,
     meter: () => {},
     allowed: () => true,
     log,
@@ -63,6 +67,7 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
   const timing = { ...TIMING, ...deps.timing }
   const recordings = new Waiting(home.recordings)
   const service = textService(config, log)
+  const learning = new Aside()
   const takes = new TakeSockets({
     ownerOf: (_, { sealTo }) => ({
       id: sealTo?.userId ?? "",
@@ -76,6 +81,7 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
     findUpstream: createSpeech(config.speech, log),
     cleanupService: service,
     timing,
+    onTake: (over) => learning.stepAside(over),
     // A take knows only which of Sooth's models it would have had.
     log: (event, fields) =>
       log(event, event === "take_result" ? { ...fields, transcriptionModel: config.speech.model } : fields),
@@ -132,8 +138,9 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
       "/api/learn": {
         POST: linked(async (req) => {
           const correction = await readBody(req, correctionSchema)
-          server.timeout(req, Math.ceil(timing.lessonMs / 1_000) + 5)
-          return Response.json(await findLesson(service, correction, timing.lessonMs))
+          server.timeout(req, LEARN_WITHIN_S)
+          const find = (cancel: AbortSignal) => findLesson(service, correction, timing.lessonMs, cancel)
+          return Response.json(await learning.run(find, req.signal))
         }),
       },
       "/api/recordings/:id/sealed": {
@@ -170,6 +177,29 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
       await takes.shutdown()
       void server.stop(true)
     },
+  }
+}
+
+/** Work that nobody waits for. A small computer does one thing at a time, so it stops while someone dictates. */
+class Aside {
+  private readonly takes = new Set<Promise<void>>()
+  private stopping = new AbortController()
+
+  stepAside(over: Promise<void>): void {
+    this.takes.add(over)
+    this.stopping.abort()
+    void over.then(() => this.takes.delete(over))
+  }
+
+  /** Starts again from the beginning after each time it had to stop. */
+  async run<T>(work: (cancel: AbortSignal) => Promise<T>, unwanted: AbortSignal): Promise<T> {
+    for (;;) {
+      while (this.takes.size) await Promise.all(this.takes)
+      if (this.stopping.signal.aborted) this.stopping = new AbortController()
+      const { signal } = this.stopping
+      const result = await work(AbortSignal.any([signal, unwanted]))
+      if (!signal.aborted || unwanted.aborted) return result
+    }
   }
 }
 

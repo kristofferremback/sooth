@@ -35,7 +35,11 @@ const MAX_WINDOW_CHARS = 2_400
 const PREVIOUS_TAIL_CHARS = 300
 const MAX_TOKENS = 4_096
 const TEMPERATURE = 0.2
+/** Stands for what will be said, so that everything before it is read already. */
+const NOT_YET_SAID = "."
 const REQUEST_MAX_MS = 60_000
+/** Longer than anything that a prompt and a text would share by chance. */
+const RECITED_CHARS = 40
 
 export interface CleanupService {
   /** Of the chat completions, as OpenAI has them. */
@@ -51,6 +55,8 @@ export interface CleanupService {
   seesOnlyWhatWasSaid?: boolean
   /** It stops, and counts nothing, when nobody waits any more. */
   canStop?: boolean
+  /** It goes on from what it has read before, so it can read what it is told while someone still talks. */
+  readsAhead?: boolean
   meter: Meter
   /** Asked before each request. */
   allowed(): boolean
@@ -96,10 +102,11 @@ export async function findLesson(
   service: CleanupService,
   { heard, written, sentence, cleanupModel = DEFAULT_SETTINGS.cleanupModel, learnPrompt }: Correction,
   timeoutMs: number,
+  cancel?: AbortSignal,
 ): Promise<Lesson> {
   const user = inTags(said({ heard, written, sentence }), /</g)
   const request = { task: "learn", system: learnPrompt || service.prompts.learn, user, inputLength: user.length }
-  const answer = await complete(service, request, { model: cleanupModel, temperature: 0 }, timeoutMs)
+  const answer = await complete(service, request, { model: cleanupModel, temperature: 0 }, timeoutMs, cancel)
   const word = answer ? readLesson(answer, written) : null
   const misheard = word === written && word.toLowerCase() !== heard.toLowerCase()
   return { word, heard: misheard ? heard : null }
@@ -131,27 +138,21 @@ export async function cleanTranscript(
   timeoutMs: number,
   cancel?: AbortSignal,
 ): Promise<string | null> {
-  const { level, instructions } = options
+  const { instructions } = options
   const { prompts } = service
   const input = service.seesOnlyWhatWasSaid ? withoutSurroundings(given) : given
-  const { context, previous } = input
+  const { context } = input
   const alone = markAlone(input.transcript, input.phrases)
   if (alone) return alone
   const phrases = findPossible(input.transcript, input.phrases)
   const misheard = findMisheard(input.transcript, input.mishearings)
+  // Without anything of the speaker's own, which may well belong in the text.
+  const told = cleanupPrompt(prompts.tidyUp[options.level], "-", { before: "", after: "", previous: "" }, [], [])
+  const inputLength = input.transcript.length
   const ask = (task: string, system: string, user: string) =>
-    complete(service, { task, system, user, inputLength: input.transcript.length }, options, timeoutMs, cancel)
-  const cleaning = ask(
-    "clean",
-    cleanupPrompt(
-      options.tidyUpPrompt || prompts.tidyUp[level],
-      instructions,
-      { ...context, previous },
-      phrases,
-      misheard,
-    ),
-    cleanMessage(input) + (phrases.length ? PHRASES_REMINDER : "") + (instructions && INSTRUCTIONS_REMINDER),
-  ).then((text) => text && tidyMarks(text, phrases))
+    complete(service, { task, system, user, told, inputLength }, options, timeoutMs, cancel)
+  const { system, user } = cleaningOf(service, input, options, phrases, misheard)
+  const cleaning = ask("clean", system, user).then((text) => text && tidyMarks(text, phrases))
   if (!context.selected.trim()) return cleaning
   // Two questions at the same time. In one, models explained what they chose, in the text itself.
   const answer = await ask(
@@ -164,16 +165,63 @@ export async function cleanTranscript(
   return change.isOrder ? tidyMarks(change.text, phrases) : cleaning
 }
 
+function cleaningOf(
+  { prompts }: CleanupService,
+  input: CleanupInput,
+  { level, instructions, tidyUpPrompt }: CleanupOptions,
+  phrases: readonly string[],
+  misheard: readonly Mishearing[],
+): { system: string; user: string } {
+  const surroundings = { ...input.context, previous: input.previous }
+  return {
+    system: cleanupPrompt(tidyUpPrompt || prompts.tidyUp[level], instructions, surroundings, phrases, misheard),
+    user: cleanMessage(input) + (phrases.length ? PHRASES_REMINDER : "") + (instructions && INSTRUCTIONS_REMINDER),
+  }
+}
+
+/** Has the model read all that it will be told before what is said. Whatever goes wrong shows when something is. */
+async function readAhead(
+  service: CleanupService,
+  given: Omit<CleanupInput, "transcript" | "previous">,
+  options: CleanupOptions,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!service.allowed()) return
+  const startedAt = performance.now()
+  const all = { ...given, transcript: NOT_YET_SAID, previous: "" }
+  const input = service.seesOnlyWhatWasSaid ? withoutSurroundings(all) : all
+  const { system, user } = cleaningOf(service, input, options, [], [])
+  const { model, temperature = TEMPERATURE } = options
+  const answer = await requestCompletion(service, model, asMessages(system, user), temperature, signal, 1).catch(
+    () => null,
+  )
+  const isRead = answer !== null && !("status" in answer)
+  service.log("read_ahead", { isRead, ms: Math.round(performance.now() - startedAt) })
+}
+
+const asMessages = (system: string, user: string) => [
+  { role: "system", content: system },
+  { role: "user", content: user },
+]
+
 /** An order is about the selected text, so that stays. */
 function withoutSurroundings(input: CleanupInput): CleanupInput {
   const context = { terms: [], before: "", after: "", app: "", selected: input.context.selected }
   return { ...input, previous: "", words: [], context }
 }
 
-/** One request. */
+interface Question {
+  task: string
+  system: string
+  user: string
+  /** What the answer can't begin with, unless `user` says it too. */
+  told?: string
+  inputLength: number
+}
+
 async function complete(
   service: CleanupService,
-  { task, system, user, inputLength }: { task: string; system: string; user: string; inputLength: number },
+  { task, system, user, told = "", inputLength }: Question,
   { model, level, temperature = TEMPERATURE }: Pick<CleanupOptions, "model" | "temperature"> & { level?: CleanupLevel },
   timeoutMs: number,
   cancel?: AbortSignal,
@@ -191,10 +239,7 @@ async function complete(
   try {
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout
     signal.throwIfAborted()
-    const messages = [
-      { role: "system", content: system },
-      { role: "user", content: user },
-    ]
+    const messages = asMessages(system, user)
     const stopped = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
     const answer = await Promise.race([
@@ -208,19 +253,28 @@ async function complete(
     const choice = answer.choices?.[0]
     // Some models think out loud first, whatever they are told.
     const text = choice?.message?.content?.replace(/^\s*<think>[\s\S]*?<\/think>/, "").trim() ?? ""
-    const complete = choice?.finish_reason === "stop"
-    report(!complete ? "incomplete" : text ? "cleaned" : "empty", {
+    const outcome = judge(text, choice?.finish_reason, told, user)
+    report(outcome, {
       outputLength: text.length,
       promptTokens: answer.usage?.prompt_tokens,
       completionTokens: answer.usage?.completion_tokens,
     })
-    return complete && text ? text : null
+    return outcome === "cleaned" ? text : null
   } catch (error) {
     if (cancel?.aborted) report("canceled")
     else if (timeout.aborted) report("timeout")
     else report("request_failed", describeError(error))
     return null
   }
+}
+
+function judge(text: string, finishReason: string | undefined, told: string, user: string): string {
+  if (finishReason !== "stop") return "incomplete"
+  if (!text) return "empty"
+  // Small models sometimes write down what they were told instead of what was said.
+  const start = text.slice(0, RECITED_CHARS)
+  const isRecited = start.length === RECITED_CHARS && told.includes(start) && !user.includes(start)
+  return isRecited ? "recited" : "cleaned"
 }
 
 interface Completion {
@@ -236,6 +290,7 @@ async function requestCompletion(
   messages: { role: string; content: string }[],
   temperature: number,
   unwanted: AbortSignal,
+  maxTokens = MAX_TOKENS,
 ): Promise<Completion | { status: number }> {
   const { url, apiKey, meter } = service
   const res = await fetch(url, {
@@ -244,7 +299,7 @@ async function requestCompletion(
     body: JSON.stringify({
       model: service.model ?? model,
       messages,
-      max_tokens: MAX_TOKENS,
+      max_tokens: maxTokens,
       temperature,
       ...service.extra,
     }),
@@ -308,6 +363,8 @@ export class TakeCleanup {
   private readonly windows: Window[] = []
   /** Runs until the open window is cleaned in the hope that nothing more is said. */
   private timer: Timer | undefined
+  private readonly over = new AbortController()
+  private hasReadAhead: Promise<void> | null = null
   /** Everything up to the last window that was cleaned. */
   tidied: TidiedText | null = null
   onTidied: (tidied: TidiedText) => void = () => {}
@@ -319,6 +376,13 @@ export class TakeCleanup {
     private readonly input: Omit<CleanupInput, "transcript" | "previous">,
     private readonly timing: Timing,
   ) {}
+
+  /** For when someone begins to talk. */
+  readAhead(): void {
+    if (!this.options || !this.service.readsAhead) return
+    const signal = AbortSignal.any([this.over.signal, AbortSignal.timeout(this.timing.cleanupLiveMs)])
+    this.hasReadAhead = readAhead(this.service, this.input, this.options, signal)
+  }
 
   add(final: string): void {
     clearTimeout(this.timer)
@@ -373,6 +437,7 @@ export class TakeCleanup {
 
   cancel(): void {
     clearTimeout(this.timer)
+    this.over.abort()
     for (const { abort } of this.windows) abort.abort()
   }
 
@@ -401,6 +466,7 @@ export class TakeCleanup {
   private async clean(window: Window, deadline: number): Promise<string | null> {
     const index = this.windows.indexOf(window)
     const before = this.windows[index - 1]
+    if (!markAlone(window.raw, this.input.phrases)) await this.hasReadAhead
     // As cleaned, so that a list that goes on in this window keeps its format.
     const previous = ((await before?.attempt) ?? before?.raw ?? "").slice(-PREVIOUS_TAIL_CHARS)
     const timeoutMs = Math.max(0, Math.round(deadline - performance.now()))

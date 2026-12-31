@@ -29,7 +29,7 @@ import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
 const TIMEOUT_MS = 15_000
 /** An hour of audio is 14 MB. */
 export const AUDIO_TIMEOUT_MS = 5 * 60_000
-/** A long text is tidied up piece by piece. */
+/** A long text is tidied up piece by piece. Learning lets whatever is dictated go first. */
 const TIDY_UP_TIMEOUT_MS = 120_000
 
 const isReactNative = (globalThis as { navigator?: { product?: string } }).navigator?.product === "ReactNative"
@@ -126,7 +126,7 @@ export class Api {
   tidyUp = (asked: TidyUpInput) =>
     this.json<TidyUpResult>("POST", "/api/tidy-up", asked, TIDY_UP_TIMEOUT_MS)
 
-  learn = (from: Correction) => this.json<Lesson>("POST", "/api/learn", from)
+  learn = (from: Correction) => this.json<Lesson>("POST", "/api/learn", from, TIDY_UP_TIMEOUT_MS)
 
   prompts = () => this.json<Prompts>("GET", "/api/prompts")
 

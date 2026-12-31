@@ -63,6 +63,9 @@ export class Take {
   private gone = false
   private work: Promise<void> = Promise.resolve()
   private idleTimer: Timer | undefined
+  private readonly ended = Promise.withResolvers<void>()
+  /** Resolves once the models have nothing left to do for it. */
+  readonly over = this.ended.promise
 
   constructor(
     private readonly options: TakeOptions,
@@ -211,6 +214,7 @@ export class Take {
     if (this.gone) return
     this.result = { text, raw, cleanup: outcome }
     this.phase = "done"
+    this.ended.resolve()
     this.send({ type: "result", ...this.result })
     this.deps.log("take_result", {
       takeId: this.options.id,
@@ -278,6 +282,7 @@ export class Take {
   private drop(): void {
     if (this.gone) return
     this.gone = true
+    this.ended.resolve()
     this.client = null
     clearTimeout(this.idleTimer)
     this.feed.close()
