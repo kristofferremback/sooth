@@ -83,7 +83,7 @@ export function Privacy() {
             <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>,{" "}
             <a href="https://deepgram.com/privacy">Deepgram</a>,{" "}
             <a href="https://www.assemblyai.com/legal/privacy-policy">AssemblyAI</a> and{" "}
-            <a href="https://soniox.com/policies/privacy-policy">Soniox</a>. Today only ElevenLabs is switched on.
+            <a href="https://soniox.com/policies/privacy-policy">Soniox</a>.
           </li>
           <li>
             The company that runs the tidy-up model you chose gets the text, your words, instructions and phrases, and

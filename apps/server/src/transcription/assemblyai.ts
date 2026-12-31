@@ -4,7 +4,8 @@ import { selectTerms, type Provider } from "./session"
 /** Frames must be 20 to 1000 ms, which the feed's fixed 100 ms chunks satisfy. */
 export const assemblyai: Provider = {
   label: "AssemblyAI",
-  url: "wss://streaming.assemblyai.com/v3/ws",
+  // It may train on what it hears elsewhere, but not in Europe.
+  url: "wss://streaming.eu.assemblyai.com/v3/ws",
   maxSpeed: 1.25,
   protocol({ url, apiKey, model, terms }) {
     const params = new URLSearchParams({

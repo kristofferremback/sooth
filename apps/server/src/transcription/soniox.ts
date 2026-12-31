@@ -7,8 +7,9 @@ const ENDPOINT_TOKEN = "<end>"
 export const soniox: Provider = {
   label: "Soniox",
   url: "wss://stt-rt.soniox.com/transcribe-websocket",
-  // Undocumented; 4 is our assumption.
-  maxSpeed: 4,
+  // Undocumented, so measured: it takes 3.6 seconds at once, and after that 1.1 times real time.
+  maxSpeed: 1.1,
+  aheadMs: 2_000,
   protocol({ url, apiKey, model, terms: allTerms }) {
     // The whole context may be about 10000 characters.
     const terms = selectTerms(allTerms, { maxTerms: 300, maxLength: 80, maxTotal: 8000 })
