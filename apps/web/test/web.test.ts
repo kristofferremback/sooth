@@ -1405,7 +1405,8 @@ test("should tell whoever runs no scripts the same, as a page and as Markdown", 
   const get = (path: string, accept = "*/*") => server.request("GET", path, null, undefined, { accept })
   const text = async (path: string, type: string, accept?: string) => {
     const res = await get(path, accept)
-    expect([path, res.status, res.headers.get("content-type")?.split(";")[0]]).toEqual([path, 200, type])
+    const charset = type.startsWith("text/") ? ";charset=utf-8" : ""
+    expect([path, res.status, res.headers.get("content-type")]).toEqual([path, 200, type + charset])
     return res.text()
   }
   const sitemap = await text("/sitemap.xml", "application/xml")

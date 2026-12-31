@@ -74,8 +74,12 @@ export async function readWeb(): Promise<WebFiles> {
 }
 
 async function readFiles(directory: string): Promise<WebFiles> {
-  // A browser shows a script that is text, and downloads any other.
-  const typeOf = (name: string) => (name.endsWith(".sh") ? { type: "text/plain;charset=utf-8" } : undefined)
+  const typeOf = (name: string) => {
+    // A browser shows a script that is text, and downloads any other.
+    if (name.endsWith(".sh")) return { type: "text/plain;charset=utf-8" }
+    // Bun leaves the charset out, and then a browser gets the apostrophes wrong.
+    if (name.endsWith(".md")) return { type: "text/markdown;charset=utf-8" }
+  }
   const entries = await readdir(directory, { recursive: true, withFileTypes: true })
   const names = entries.filter((entry) => entry.isFile()).map((entry) => relative(directory, join(entry.parentPath, entry.name)))
   return new Map(names.map((name) => [`/${name}`, Bun.file(join(directory, name), typeOf(name))]))
