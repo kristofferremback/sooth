@@ -4,6 +4,7 @@ import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Change
 import build.seer.sooth.take.Credentials
 import build.seer.sooth.take.Mishearing
+import build.seer.sooth.take.Problem
 import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.Sealer
@@ -54,7 +55,13 @@ class TakesTest {
     @get:Rule
     val folder = TemporaryFolder()
     private val key = FlakyKey(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
-    private val http = OkHttpClient()
+    /** While the server answers everything but this. */
+    @Volatile
+    private var withoutSettings = false
+    private val http = OkHttpClient.Builder().addInterceptor { chain ->
+        if (withoutSettings && chain.request().url.encodedPath == "/api/pieces") throw IOException("timeout")
+        chain.proceed(chain.request())
+    }.build()
     private val backends = mutableListOf<Backend>()
     private lateinit var backend: Backend
     private lateinit var phone: Phone
@@ -119,8 +126,8 @@ class TakesTest {
             words.tidied?.let { tidied += it }
         }
 
-        override fun trouble(id: String, problem: String?) {
-            troubles += problem
+        override fun trouble(id: String, problem: Problem?) {
+            troubles += problem?.describe()
         }
 
         override suspend fun deliver(text: RecentText, replaces: String?, filledIn: Boolean) {
@@ -132,16 +139,18 @@ class TakesTest {
             happened += "empty"
         }
 
-        override fun late(problem: String?) {
-            happened += "late: $problem"
+        override fun late(problem: Problem?) {
+            happened += "late: ${problem?.describe()}"
         }
 
-        override fun refused(id: String, problem: String) {
-            happened += problem
+        override fun refused(id: String, problem: Problem) {
+            happened += problem.describe()
         }
 
         override fun changed() = Unit
     }
+
+    private fun Problem.describe() = listOfNotNull(gateway, code).joinToString(" ")
 
     /** Like the Keystore on a bad moment. */
     private class FlakyKey(private val real: SecretKey) : SecretKey {
@@ -510,14 +519,14 @@ class TakesTest {
         until("refusal") { "transcription_unavailable" in phone.happened }
         take.say(speak(1))
         take.finish()
-        assertEquals("transcription_unavailable", phone.on { refusal })
+        assertEquals("transcription_unavailable", phone.on { refusal }?.code)
         phone.on { retryHeld() }
         Thread.sleep(300)
-        assertEquals("transcription_unavailable", phone.on { refusal })
+        assertEquals("transcription_unavailable", phone.on { refusal }?.code)
         backend.tell("model")
         phone.on { retryHeld() }
         until("notification") { phone.notified == listOf(written(1)) }
-        assertEquals(null, phone.on { refusal })
+        assertEquals(null, phone.on { refusal }?.code)
     }
 
     @Test
@@ -560,6 +569,159 @@ class TakesTest {
         phone.on { retryHeld() }
         until("notification") { phone.notified == listOf(written(1)) }
         expectAllSaved(said(1))
+    }
+
+    /** What the gateway's models hear as these words. Sooth's would hear others. */
+    private fun talk(vararg words: Int) = speak(0, *words.map { it + 1_000 }.toIntArray())
+
+    @Test
+    fun `should have someone's own models do it all, from when another device has connected them`() {
+        backend.tell("connect")
+        val take = phone.start()
+        take.say(talk(1, 2) + PAUSE)
+        until("live words") { said(1, 2) to "" in phone.lives }
+        take.finish()
+        until("text") { phone.typed == listOf(written(1, 2)) }
+        expectAllSaved(said(1, 2))
+        assertEquals("nothing went to Sooth's models", Backend.Status(0, 0), backend.status())
+
+        backend.tell("lesson")
+        val server = Server(http, backend.origin, backend.token)
+        val learned = runBlocking { phone.settings.learn(server, Change("Osa", "Åsa", "Call Åsa.")) }
+        assertEquals("Åsa", learned?.first)
+        assertEquals(Backend.Status(0, 0), backend.status())
+    }
+
+    @Test
+    fun `should keep a take until someone's own models are back`() {
+        backend.tell("connect")
+        backend.tell("gateway-away")
+        val take = phone.start()
+        take.say(talk(1, 2))
+        until("trouble") { "Desk unreachable" in phone.troubles }
+        take.finish()
+        until("giving up") { "late: Desk unreachable" in phone.happened }
+        assertEquals(1, phone.on { unsent })
+        assertEquals(Backend.Status(0, 0), backend.status())
+        backend.tell("gateway-back")
+        phone.on { networkIsBack() }
+        until("notification") { phone.notified == listOf(written(1, 2)) }
+        expectAllSaved(said(1, 2))
+    }
+
+    @Test
+    fun `should use Sooth's models meanwhile when someone chose that`() {
+        backend.tell("connect")
+        backend.tell("meanwhile")
+        val take = phone.start()
+        take.say(talk(1) + PAUSE)
+        until("live words") { said(1) to "" in phone.lives }
+        backend.tell("gateway-away")
+        take.say(talk(2))
+        take.finish()
+        until("text") { (phone.typed + phone.notified) == listOf(written(1_001, 1_002)) }
+        expectAllSaved(said(1_001, 1_002))
+    }
+
+    @Test
+    fun `should go back to someone's own models when Sooth's may not go on`() {
+        backend.tell("connect")
+        backend.tell("meanwhile")
+        backend.tell("gateway-away")
+        val take = phone.start()
+        take.say(speak(1) + PAUSE)
+        until("live words") { said(1) to "" in phone.lives }
+        backend.tell("not-meanwhile")
+        backend.tell("cut")
+        until("trouble") { "Desk unreachable" in phone.troubles }
+        val before = backend.status()
+        take.say(talk(2))
+        take.finish()
+        until("giving up") { "late: Desk unreachable" in phone.happened }
+        assertEquals(before, backend.status())
+        backend.tell("gateway-back")
+        phone.on { networkIsBack() }
+        until("notification") { phone.notified.size == 1 }
+        until("saved") { phone.files().isEmpty() }
+        assertEquals(1, backend.recordings().size)
+        assertEquals(before, backend.status())
+    }
+
+    @Test
+    fun `should let Sooth's models hear nothing before it knows that they may`() {
+        backend.tell("connect")
+        withoutSettings = true
+        val take = phone.start()
+        take.say(talk(1, 2))
+        until("trouble") { phone.troubles.count { it == "unreachable" } > 1 }
+        assertEquals(Backend.Status(0, 0), backend.status())
+        withoutSettings = false
+        phone.on { networkIsBack() }
+        take.finish()
+        until("text") { (phone.typed + phone.notified) == listOf(written(1, 2)) }
+        expectAllSaved(said(1, 2))
+        assertEquals(Backend.Status(0, 0), backend.status())
+    }
+
+    @Test
+    fun `should keep a take for someone's own models until their settings can be read again`() {
+        backend.tell("connect")
+        backend.tell("gateway-away")
+        val take = phone.start()
+        take.say(talk(1, 2))
+        take.finish()
+        until("giving up") { "late: Desk unreachable" in phone.happened }
+        for (email in listOf("other@example.com", backend.email)) {
+            phone.vault.clear()
+            phone.settings.clear()
+            phone.credentials.signIn(email, backend.token)
+            phone.on { signedIn() }
+            Thread.sleep(SILENCE_MS)
+        }
+        assertEquals(1, phone.on { unsent })
+        assertEquals(Backend.Status(0, 0), backend.status())
+        backend.tell("gateway-back")
+        phone.vault.unlock(backend.userId, backend.publicKey, backend.recoveryKey)
+        phone.on { retryHeld() }
+        until("notification") { phone.notified == listOf(written(1, 2)) }
+        expectAllSaved(said(1, 2))
+        assertEquals(Backend.Status(0, 0), backend.status())
+    }
+
+    @Test
+    fun `should bring a recording home once the server is back, without hearing it again`() {
+        backend.tell("connect")
+        val take = phone.start()
+        take.say(talk(1))
+        until("live words") { phone.lives.isNotEmpty() }
+        backend.tell("refuse")
+        backend.tell("cut")
+        take.finish()
+        until("text") { phone.typed == listOf(written(1)) }
+        assertEquals(1, phone.on { unsent })
+        val heard = backend.tell("heard")
+        backend.tell("accept")
+        phone.on { networkIsBack() }
+        expectAllSaved(said(1))
+        assertEquals(heard, backend.tell("heard"))
+    }
+
+    @Test
+    fun `should say so when the gateway doesn't know the link any more, and stay signed in`() {
+        backend.tell("connect")
+        // That is for one that can't be reached.
+        backend.tell("meanwhile")
+        backend.tell("unlink")
+        val take = phone.start()
+        until("refusal") { "Desk not_linked" in phone.happened }
+        take.say(talk(1))
+        take.finish()
+        assertEquals(Problem("not_linked", "Desk"), phone.on { refusal })
+        assertEquals(backend.email, phone.credentials.signedIn?.email)
+        backend.tell("disconnect")
+        runBlocking { phone.settings.latest(Server(http, backend.origin, backend.token)) }
+        phone.on { retryHeld() }
+        until("notification") { phone.notified == listOf(written(1_001)) }
     }
 
     @Test

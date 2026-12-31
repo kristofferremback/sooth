@@ -31,6 +31,8 @@ export interface Inside {
   said: string[]
   unsent: number
   recent: string[]
+  /** Google Play asks whether to get the new version. */
+  playAsks: boolean
   /** Google Play is putting the new version in its place. */
   updating: boolean
 }
@@ -83,6 +85,11 @@ export class Phone {
     ])
     if (code !== 0) throw new Error(`adb ${args[0]} failed: ${errors || output}`)
     return output
+  }
+
+  /** Makes a port of this machine one of the phone's own. */
+  async reach(port: number): Promise<void> {
+    await this.adb("reverse", `tcp:${port}`, `tcp:${port}`)
   }
 
   shell(command: string): Promise<string> {

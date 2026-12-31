@@ -5,6 +5,7 @@ import type { Me, OpenedRecording, RecordingPayload, RecordingSummary, Settings,
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { AppState } from "react-native"
 import NativeSooth, { type SoothState } from "./NativeSooth"
+import { reach } from "./reach"
 import { server } from "./server"
 
 export interface Account {
@@ -59,7 +60,7 @@ export function ConnectionProvider(props: { state: SoothState; children: ReactNo
       const known = latest.current?.api.token === token ? latest.current : null
       const api = known?.api ?? new Api(server, token, { lost: () => NativeSooth.refuseToken(token) })
       const me = await api.me()
-      const live = unlocked ? (known?.live ?? (await LiveAccount.load(api, keysOf(me), null))) : null
+      const live = unlocked ? (known?.live ?? (await LiveAccount.load(api, keysOf(me), reach))) : null
       latest.current = { api, me, live }
       setAccount(latest.current)
     } catch (error) {

@@ -42,7 +42,13 @@ data class Words(val settled: String = "", val partial: String = "", val tidied:
 data class Tidied(val text: String, val covers: Int)
 
 /** Where to dictate to, and as whom. */
-class Server(val http: OkHttpClient, val origin: String, val token: String)
+class Server(val http: OkHttpClient, val origin: String, val token: String) {
+    fun request(path: String): Request.Builder =
+        Request.Builder().url(origin + path).header("authorization", "Bearer $token")
+}
+
+/** What keeps a take from getting further. With [gateway], what someone calls it, it is at that and not at Sooth. */
+data class Problem(val code: String, val gateway: String? = null)
 
 sealed interface TakeEvent {
     /** The server is there and has the take. */
@@ -51,17 +57,19 @@ sealed interface TakeEvent {
     data class Live(val words: Words) : TakeEvent
 
     /** It will be tried again. `attempt` starts over when the take gets further than before. */
-    data class Interrupted(val attempt: Int, val problem: String) : TakeEvent
+    data class Interrupted(val attempt: Int, val problem: Problem) : TakeEvent
 
-    data class Result(val text: String, val raw: String, val cleanup: String) : TakeEvent
+    /** [own] when someone's own models made it. */
+    data class Result(val text: String, val raw: String, val cleanup: String, val own: Boolean) : TakeEvent
 
     /** Saved, cancelled, or nothing to save when `problem` is null. Otherwise trying again can't help. */
-    data class Ended(val problem: String?) : TakeEvent
+    data class Ended(val problem: Problem?) : TakeEvent
 }
 
 /**
- * Sends one take to the server, from the file it is recorded into, and again from where the server needs it whenever
- * the connection drops. The Kotlin side of `TakeClient` in packages/client.
+ * Sends one take to the server, or to someone's own models and then what they made of it to the server, from the file
+ * it is recorded into, and again from where the server needs it whenever the connection drops. The Kotlin side of
+ * `TakeClient` in packages/client.
  *
  * [scope] must run one thing at a time: everything here happens on it, and so does [emit].
  */
@@ -70,8 +78,13 @@ class TakeClient(
     private val file: TakeFile,
     private val context: TakeContext,
     private val scope: CoroutineScope,
-    /** Asked again for every connection, as they may be why the server refused the one before. */
-    private val wishes: suspend () -> Wishes,
+    /** What the phone knows already of the [Wishes.own] that [wishes] may still change. */
+    private val ownModels: () -> OwnModels?,
+    /**
+     * Asked again for every connection, as they may be why the server refused the one before. Throws an [IOException]
+     * when they have to be certain, because Sooth's models are to hear it, and can't be.
+     */
+    private val wishes: suspend (certain: Boolean) -> Wishes,
     /** An earlier process may have told the server about this take. */
     private val resumed: Boolean = false,
     private val silenceMs: Long = SILENCE_MS,
@@ -81,7 +94,12 @@ class TakeClient(
 ) {
     private var socket: WebSocket? = null
     private var retry: Job? = null
+
+    /** What a retry does. */
+    private var next: () -> Unit = ::connect
+    private var relay: Job? = null
     private var silence: Job? = null
+    private var asking: Job? = null
     private var queueCheck: Job? = null
     private var opened = false
     private var ready = false
@@ -100,7 +118,14 @@ class TakeClient(
     private var attempt = 0
     private var furthestReceived = 0L
     private var furthestSettled = 0
-    private var problem = UNREACHABLE
+    private var own: OwnModels? = null
+
+    /** Of [own]. */
+    private var gateway: Server? = null
+
+    /** Their own models didn't do it the last time, so this time it may be Sooth's. */
+    private var ownFailed = false
+    private var problem = Problem(UNREACHABLE)
 
     fun start() = act { connect() }
 
@@ -122,7 +147,10 @@ class TakeClient(
     /** The network is back, so there is no reason to wait any longer. */
     fun retryNow() = act {
         val connecting = socket != null && !opened
-        if (retry != null || connecting) connect()
+        if (retry == null && !connecting) return@act
+        retry?.cancel()
+        retry = null
+        next()
     }
 
     /** Stops without telling anyone. Another client can go on with the take. */
@@ -135,27 +163,52 @@ class TakeClient(
     private fun connect() {
         retry?.cancel()
         retry = null
+        next = ::connect
         socket?.cancel()
+        asking?.cancel()
         opened = false
         ready = false
-        problem = UNREACHABLE
-        val request = Request.Builder()
-            .url(server.origin.replaceFirst("http", "ws") + "/api/take")
-            .header("authorization", "Bearer ${server.token}")
-            .build()
-        expectWord()
+        own = choose(ownModels())
+        gateway = own?.gateway?.reach(server.http)
+        problem = problem(UNREACHABLE)
+        val to = gateway ?: server
+        expectWord(if (own == null) silenceMs else minOf(GATEWAY_OPENS_WITHIN_MS, silenceMs))
         // While it connects, so that nobody waits for both.
-        socket = server.http.newWebSocket(request, Listener(scope.async { wishes() }))
+        val certain = own == null
+        val asked = scope.async {
+            try {
+                wishes(certain)
+            } catch (error: IOException) {
+                logFailure("Finding out who may hear a take", error)
+                null
+            }
+        }
+        asking = asked
+        socket = to.http.newWebSocket(to.request("/api/take").build(), Listener(asked))
     }
 
-    private inner class Listener(private val wishes: Deferred<Wishes>) : WebSocketListener() {
+    /** Anew for each attempt: whoever changes their settings doesn't have to say it all again. */
+    private fun choose(models: OwnModels?): OwnModels? = when {
+        hasResult && own == null -> null
+        ownFailed && models?.gateway?.meanwhile == true && !hasResult -> null
+        else -> models
+    }
+
+    private fun problem(code: String) = Problem(code, own?.gateway?.name)
+
+    private inner class Listener(private val wishes: Deferred<Wishes?>) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = on(webSocket) {
             opened = true
-            val (settings, phrases) = wishes.await().run { settings to phrases }
+            expectWord()
+            val wishes = wishes.await()
             // It may have ended while that was asked for.
             if (webSocket !== socket) return@on
+            // Nothing of the take has gone anywhere yet.
+            if (wishes == null) return@on interrupted()
+            if (choose(wishes.own) != own) return@on connect()
             started = true
-            send(ClientMessage.Start(file.id, context, settings, phrases, save))
+            val sealTo = own?.sealTo?.takeIf { save }
+            send(ClientMessage.Start(file.id, context, wishes.settings, wishes.phrases, save, sealTo))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = on(webSocket) {
@@ -165,15 +218,16 @@ class TakeClient(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = on(webSocket) {
             webSocket.close(1000, null)
-            if (problem == UNREACHABLE) problem = FAILED
+            if (problem.code == UNREACHABLE) problem = problem(FAILED)
             disconnected(closedNormally = code == 1000 || code == 1005)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val status = response?.code
             on(webSocket) {
-                if (status == 401) return@on end(UNAUTHORIZED)
-                if (status != null) problem = FAILED
+                // Held until something changes. A gateway that doesn't know the link can be reached, so it isn't for Sooth.
+                if (status == 401) return@on end(problem(if (own == null) UNAUTHORIZED else NOT_LINKED))
+                if (status != null) problem = problem(FAILED)
                 disconnected(closedNormally = false)
             }
         }
@@ -183,10 +237,10 @@ class TakeClient(
         }
     }
 
-    private fun expectWord() {
+    private fun expectWord(withinMs: Long = silenceMs) {
         silence?.cancel()
         silence = scope.launch {
-            delay(silenceMs)
+            delay(withinMs)
             socket?.cancel()
             disconnected(closedNormally = false)
         }
@@ -232,35 +286,57 @@ class TakeClient(
                 if (!hasResult) {
                     attempt = 0
                     hasResult = true
-                    emit(TakeEvent.Result(message.text, message.raw, message.cleanup))
+                    emit(TakeEvent.Result(message.text, message.raw, message.cleanup, own != null))
                 }
                 if (message.raw.isEmpty() || !save) end(null)
             }
             // The server closes after this, and a cancelled take then deletes its recording.
-            ServerMessage.Saved -> if (!cancelled) end(null)
+            ServerMessage.Saved -> when {
+                cancelled -> Unit
+                own == null -> end(null)
+                else -> {
+                    hangUp()
+                    bringHome()
+                }
+            }
             is ServerMessage.Error -> {
-                problem = message.code
+                problem = problem(message.code)
                 // Refused before `ready`, it means the server has no key for the model rather than an outage.
                 val noModel = message.code == "transcription_unavailable" && !ready
-                if (message.code in FATAL || noModel) end(message.code)
+                if (message.code in FATAL || noModel) end(problem)
             }
         }
     }
 
     private suspend fun disconnected(closedNormally: Boolean) {
         val wasReady = ready
-        silence?.cancel()
-        queueCheck?.cancel()
-        queueCheck = null
-        socket = null
-        opened = false
-        ready = false
+        val wasOpened = opened
+        hangUp()
+        // Nothing gets to the server from there without this phone.
+        if (cancelled && own != null) return end(null)
         // The server closes normally once it has read the cancel, or when it had already saved the take.
         if (cancelled && wasReady && closedNormally) {
             val deleted = (!finished && !resumed) || deleteRecording()
             if (over) return
             if (deleted) return end(null)
         }
+        if (own != null) {
+            ownFailed = !wasOpened || problem.code == "transcription_unavailable"
+            // Sooth's models hear all of it, from the start.
+            if (choose(ownModels()) == null) return connect()
+        } else if (!wasOpened) {
+            ownFailed = false
+        }
+        tryAgain(problem, ::connect)
+    }
+
+    private fun interrupted() {
+        hangUp()
+        tryAgain(problem, ::connect)
+    }
+
+    private fun tryAgain(problem: Problem, again: () -> Unit) {
+        next = again
         attempt++
         val delayMs = if (attempt > PATIENT_AFTER_ATTEMPTS) {
             PATIENT_DELAY_MS
@@ -270,17 +346,34 @@ class TakeClient(
         retry = scope.launch {
             delay(delayMs)
             retry = null
-            connect()
+            again()
         }
         emit(TakeEvent.Interrupted(attempt, problem))
     }
 
+    private fun bringHome() {
+        val from = checkNotNull(gateway)
+        val name = checkNotNull(own).gateway.name
+        relay = scope.launch {
+            try {
+                bringHome(file.id, from, name, server)
+                end(null)
+            } catch (error: RefusedException) {
+                when (error.problem.code) {
+                    NOT_LINKED, UNAUTHORIZED, SAVE_FAILED -> end(error.problem)
+                    // The audio is still here.
+                    GONE -> tryAgain(Problem(FAILED, name), ::connect)
+                    // Someone who doesn't use it any more doesn't get it from there either.
+                    else -> tryAgain(error.problem) {
+                        if (error.problem.gateway != null && ownModels() == null) connect() else bringHome()
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun deleteRecording(): Boolean = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("${server.origin}/api/recordings/${file.id}")
-            .header("authorization", "Bearer ${server.token}")
-            .delete()
-            .build()
+        val request = server.request("/api/recordings/${file.id}").delete().build()
         try {
             server.http.newCall(request).execute().use { it.isSuccessful || it.code == 404 }
         } catch (_: IOException) {
@@ -329,16 +422,27 @@ class TakeClient(
         socket?.send(encode(message))
     }
 
-    private fun end(problem: String?) {
+    private fun hangUp() {
+        silence?.cancel()
+        asking?.cancel()
+        queueCheck?.cancel()
+        queueCheck = null
+        // A close that nobody answers would keep the connection for another minute.
+        if (opened) socket?.close(1000, null) else socket?.cancel()
+        socket = null
+        opened = false
+        ready = false
+    }
+
+    private fun end(problem: Problem?) {
         stop()
         emit(TakeEvent.Ended(problem))
     }
 
     private fun stop() {
         over = true
-        listOf(retry, silence, queueCheck).forEach { it?.cancel() }
-        // A close that nobody answers would keep the connection for another minute.
-        if (opened) socket?.close(1000, null) else socket?.cancel()
-        socket = null
+        retry?.cancel()
+        relay?.cancel()
+        hangUp()
     }
 }

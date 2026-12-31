@@ -3,6 +3,7 @@ package build.seer.sooth.take
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val WORDS_MAX = 100
@@ -30,11 +31,20 @@ private const val WRITE_ATTEMPTS = 3
 
 /** Longer than this a take doesn't wait for what changed on other devices. Nothing said meanwhile is lost. */
 private const val REFRESH_WITHIN_MS = 2_000L
+
+/** For a try at what a take can't do without. */
+private const val CERTAIN_WITHIN_MS = 3_000L
 private val json = Json { ignoreUnknownKeys = true }
 private val JSON_TYPE = "application/json".toMediaType()
 
 /** The server gets the settings, and of the snippets only what someone says for them. */
-class Known(val settings: TakeSettings = TakeSettings(), val snippets: List<Snippet> = emptyList())
+class Known(
+    val settings: TakeSettings = TakeSettings(),
+    val snippets: List<Snippet> = emptyList(),
+    /** Null when Sooth's models hear and tidy up. */
+    val own: OwnModels? = null,
+    val learnPrompt: String? = null,
+)
 
 /**
  * The account's words and settings for the bubble, which has no connection of its own between takes. They stay sealed in
@@ -64,6 +74,13 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val onlyMyVoice: Boolean? = null,
         val cleanupModel: String? = null,
         val cleanupLevel: String? = null,
+        val setting: String = "",
+        val name: String = "",
+        val url: String = "",
+        val secret: String = "",
+        val certificate: String? = null,
+        val on: Boolean = false,
+        val meanwhile: Boolean = false,
     )
 
     @Serializable
@@ -76,6 +93,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val written: String,
         val sentence: String,
         val cleanupModel: String? = null,
+        val learnPrompt: String? = null,
     )
 
     @Serializable
@@ -85,16 +103,58 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     private var stored: Stored? = null
     private var isRead = false
 
-    /** The latest there are if [server] says so soon, or else those from before. None without the recovery key. */
-    suspend fun latest(server: Server): Known = withContext(Dispatchers.IO) {
-        read { userId ->
-            withTimeoutOrNull(REFRESH_WITHIN_MS) { refresh(server, userId) }
-            open(read(userId))
+    /**
+     * The latest there are if [server] says so soon, or else those from before. None without the recovery key. Throws
+     * instead of guessing when they have to be [certain], as they do before Sooth's models may hear anything.
+     */
+    suspend fun latest(server: Server, certain: Boolean = false): Known = withContext(Dispatchers.IO) {
+        if (certain) {
+            val userId = vault.userId ?: return@withContext Known()
+            val quick = Server(quick(server.http), server.origin, server.token)
+            try {
+                refresh(quick, userId)
+            } catch (error: RefusedException) {
+                throw error
+            } catch (error: IOException) {
+                // As after the network has changed. The next one finds another connection.
+                logFailure("Refreshing the settings", error)
+                refresh(quick, userId)
+            }
+            if (vault.userId != userId) throw IOException("Someone else has signed in")
+            return@withContext open()
         }
+        try {
+            vault.userId?.let { withTimeoutOrNull(REFRESH_WITHIN_MS) { refresh(server, it) } }
+        } catch (error: IOException) {
+            // Those from before still count.
+            logFailure("Refreshing the settings", error)
+        }
+        known()
     }
 
     /** Those that are on the phone already. */
-    fun known(): Known = read { open(read(it)) }
+    fun known(): Known = try {
+        open()
+    } catch (error: IOException) {
+        logFailure("Reading the settings", error)
+        Known()
+    }
+
+    private fun quick(http: OkHttpClient) = http.newBuilder()
+        .connectTimeout(CERTAIN_WITHIN_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(CERTAIN_WITHIN_MS, TimeUnit.MILLISECONDS)
+        .build()
+
+    private fun open(): Known = vault.userId?.let { open(read(it)) } ?: Known()
+
+    /** Without the recovery key nobody can tell what they say. */
+    val areOpen: Boolean
+        get() = try {
+            vault.isOpen
+        } catch (error: IOException) {
+            logFailure("Reading the recovery key", error)
+            false
+        }
 
     /** Not without the recovery key, nor for someone who doesn't want their text to go to a model. */
     val canLearn: Boolean
@@ -108,10 +168,15 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     /** The word that was learned from it, if there was one to learn, and what takes it back. */
     suspend fun learn(server: Server, change: Change): Pair<String, suspend (Server) -> Unit>? =
         withContext(Dispatchers.IO) {
-            val settings = known().settings
-            val correction = Correction(change.heard, change.written, change.sentence, settings.cleanupModel)
-            val request = server.request("/api/learn").post(correction.toBody()).build()
-            val lesson = json.decodeFromString<Lesson>(server.ask(request))
+            val known = latest(server, certain = true)
+            val settings = known.settings
+            val lesson = findLesson(
+                server,
+                known.own?.gateway,
+                Correction(
+                    change.heard, change.written, change.sentence, settings.cleanupModel, known.learnPrompt,
+                ),
+            )
             val word = lesson.word ?: return@withContext null
             val isNew = settings.words.orEmpty().none { it.equals(word, ignoreCase = true) }
             if (isNew && settings.words.orEmpty().size >= WORDS_MAX) return@withContext null
@@ -133,6 +198,25 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             word to { later -> withContext(Dispatchers.IO) { write(later, name) { before } } }
         }
 
+    /** By whatever may have heard the text. */
+    private suspend fun findLesson(server: Server, gateway: Gateway?, correction: Correction): Lesson {
+        if (gateway != null) {
+            try {
+                return gateway.reach(server.http).learn(correction, RefusedException(NOT_LINKED, gateway.name))
+            } catch (error: IOException) {
+                if (error is RefusedException || !gateway.meanwhile) throw error
+            }
+        }
+        return server.learn(correction, RefusedException(UNAUTHORIZED))
+    }
+
+    private suspend fun Server.learn(correction: Correction, unknown: RefusedException): Lesson {
+        val (code, body) = http.newCall(request("/api/learn").post(correction.toBody()).build()).answer()
+        if (code == 401) throw unknown
+        checkAnswer(code)
+        return json.decodeFromString(body.decodeToString())
+    }
+
     /** What this device gets to know of it is what it asks for when the next take starts. */
     private suspend fun write(server: Server, name: String, next: (JsonObject?) -> JsonObject?) {
         repeat(WRITE_ATTEMPTS) {
@@ -153,26 +237,9 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
 
     private inline fun <reified Body> Body.toBody() = json.encodeToString(this).toRequestBody(JSON_TYPE)
 
-    private suspend fun Server.ask(request: Request): String {
-        val (code, body) = http.newCall(request).answer()
-        checkAnswer(code)
-        return body.decodeToString()
-    }
-
     private fun checkAnswer(code: Int) {
         if (code == 401) throw RefusedException(UNAUTHORIZED)
         if (code !in 200..299) throw RefusedException(BROKEN)
-    }
-
-    private fun Server.request(path: String) =
-        Request.Builder().url(origin + path).header("authorization", "Bearer $token")
-
-    private inline fun read(known: (userId: String) -> Known): Known = try {
-        vault.userId?.let(known) ?: Known()
-    } catch (error: IOException) {
-        // The Keystore, as a server that can't be reached is no reason to go without.
-        logFailure("Reading the settings", error)
-        Known()
     }
 
     @Synchronized
@@ -185,12 +252,8 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     private suspend fun refresh(server: Server, userId: String) = refreshing.withLock {
         val known = read(userId)
         val request = server.request("/api/pieces?after=${known.number}").build()
-        val (code, body) = try {
-            server.http.newCall(request).answer()
-        } catch (_: IOException) {
-            return@withLock
-        }
-        if (code != 200) return@withLock
+        val (code, body) = server.http.newCall(request).answer()
+        checkAnswer(code)
         val changes = json.decodeFromString<Changes>(body.decodeToString())
         if (changes.number == known.number) return@withLock
         val pieces = known.pieces.associateByTo(mutableMapOf()) { it.id }
@@ -233,9 +296,16 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             cleanupModel = choices?.cleanupModel,
             cleanupLevel = choices?.cleanupLevel,
             cleanupInstructions = contents.find { it.kind == "instructions" }?.text,
+            tidyUpPrompt = contents.prompt("tidyUpPrompt"),
+            changePrompt = contents.prompt("changePrompt"),
             mishearings = words.flatMap { known -> known.heardAs.map { Mishearing(known.word, it) } },
         )
         val snippets = contents.filter { it.kind == "snippet" }.take(SNIPPETS_MAX).map { Snippet(it.phrase, it.text) }
-        return Known(settings, snippets)
+        val own = contents.find { it.kind == "gateway" && it.on }?.run {
+            OwnModels(Gateway(name, url, secret, certificate, meanwhile), checkNotNull(vault.sealTo))
+        }
+        return Known(settings, snippets, own, contents.prompt("learnPrompt"))
     }
+
+    private fun List<Content>.prompt(setting: String) = find { it.kind == "prompt" && it.setting == setting }?.text
 }

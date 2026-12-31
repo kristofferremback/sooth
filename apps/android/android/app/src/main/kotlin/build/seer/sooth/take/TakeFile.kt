@@ -13,6 +13,8 @@ data class TakeStart(
     val account: String,
     val createdAt: Long,
     val context: TakeContext = TakeContext(),
+    /** Someone's own models were to hear it, which stays so while nobody can read the settings. */
+    val own: Boolean = false,
 )
 
 /**

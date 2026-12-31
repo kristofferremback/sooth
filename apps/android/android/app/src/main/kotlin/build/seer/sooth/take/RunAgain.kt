@@ -16,8 +16,8 @@ import kotlinx.coroutines.withContext
 private const val ATTEMPTS = 6
 
 /**
- * Has the server write a recording out once more, without saving anything there. [decode] puts the audio into [file],
- * calling what it is given for each piece, and the file is gone afterwards.
+ * Has the server, or someone's own models, write a recording out once more, without saving anything there. [decode]
+ * puts the audio into [file], calling what it is given for each piece, and the file is gone afterwards.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 suspend fun runAgain(
@@ -33,12 +33,12 @@ suspend fun runAgain(
         Dispatchers.Default.limitedParallelism(1) + Job() +
             CoroutineExceptionHandler { _, error -> result.completeExceptionally(error) },
     )
-    val client = TakeClient(server, file, context, clientScope, { wishes }, save = false) { event ->
+    val client = TakeClient(server, file, context, clientScope, { wishes.own }, { _ -> wishes }, save = false) { event ->
         when (event) {
             is TakeEvent.Result -> result.complete(event)
             is TakeEvent.Interrupted ->
                 if (event.attempt >= ATTEMPTS) result.completeExceptionally(RefusedException(event.problem))
-            is TakeEvent.Ended -> result.completeExceptionally(RefusedException(event.problem ?: BROKEN))
+            is TakeEvent.Ended -> result.completeExceptionally(RefusedException(event.problem ?: Problem(BROKEN)))
             TakeEvent.Connected, is TakeEvent.Live -> Unit
         }
     }

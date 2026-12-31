@@ -22,14 +22,15 @@
 
     <string name="problem_silenced">The microphone is off or in use by another app.</string>
     <string name="problem_offline">No connection. Still recording.</string>
-    <string name="problem_trouble">Sooth is having trouble. Still recording.</string>
+    <string name="problem_away">Can’t reach %s. Still recording.</string>
+    <string name="problem_trouble">%s is having trouble. Still recording.</string>
     <string name="problem_unprotected">Android may stop this recording early.</string>
 
     <string name="notice_copied">Couldn’t type it here, so it’s copied. It’s also in Sooth.</string>
     <string name="notice_empty">No words in that recording.</string>
     <string name="notice_not_typed">Your text couldn’t be typed. It’s in Sooth.</string>
-    <string name="late_unreachable">Can’t reach the server.</string>
-    <string name="late_trouble">Sooth is having trouble.</string>
+    <string name="late_unreachable">Can’t reach %s.</string>
+    <string name="late_trouble">%s is having trouble.</string>
     <string name="late_slow">This is taking a while.</string>
     <string name="late_notified">Your recording is safe, and you’ll be told when the text is ready.</string>
     <string name="late_in_app">Your recording is safe, and the text will be in Sooth.</string>
@@ -47,6 +48,7 @@
     <string name="refused_no_model">The server can’t use the model you chose under Listens. Choose another. Your recording is sent when you come back to Sooth.</string>
     <string name="refused_free_hour">You’ve used this month’s free hour. Your recording is kept, and sent when you open Sooth next month.</string>
     <string name="refused_free_budget">Sooth has given away all the free time it can this month. Your recording is kept, and sent when you open Sooth next month.</string>
+    <string name="refused_not_linked">%s doesn’t know this link any more. Connect it again with a new one. Your recording is sent when you come back to Sooth.</string>
     <string name="refused_broken">Something went wrong with a recording. It’s kept, and Sooth tries again whenever you open the app.</string>
     <string name="undo">Undo</string>
     <string name="open_app">Open Sooth</string>

@@ -57,6 +57,11 @@ export interface LinkedAccount {
   sealedKey: string
 }
 
+export interface GatewayAnswer {
+  status: number
+  body: string
+}
+
 /** The part of the app that also works when the app is closed. */
 export interface Spec extends TurboModule {
   /** `server` is the origin this build talks to, `commit` what it was made from. */
@@ -82,11 +87,22 @@ export interface Spec extends TurboModule {
   openPiece(id: string, version: number, sealed: string): Promise<string>
 
   /**
-   * The server writes the recording out once more, with this context and these settings as JSON, and listens for these
-   * phrases. Saves nothing.
+   * The recording is written out once more by the models that the account uses, with this context and these settings as
+   * JSON, listening for these phrases. Saves nothing. The error has `userInfo.gateway` when those are someone's own.
    */
   runAgain(id: string, context: string, settings: string, phrases: string[]): Promise<WrittenAgain>
   stopRunningAgain(): void
+  /**
+   * JavaScript can't choose which certificate to trust, so this asks a gateway, which only has JSON for it. Null when it
+   * can't be reached.
+   */
+  askGateway(
+    certificate: string | null,
+    method: string,
+    url: string,
+    authorization: string,
+    body: string | null,
+  ): Promise<GatewayAnswer | null>
   /** Sends the recordings that the server refused once more. */
   retryHeld(): void
 

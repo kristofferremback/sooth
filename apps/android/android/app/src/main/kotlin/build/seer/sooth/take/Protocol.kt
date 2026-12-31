@@ -48,11 +48,16 @@ data class TakeSettings(
     val cleanupModel: String? = null,
     val cleanupLevel: String? = null,
     val cleanupInstructions: String? = null,
+    val tidyUpPrompt: String? = null,
+    val changePrompt: String? = null,
     val mishearings: List<Mishearing>? = null,
 )
 
-/** What someone has set up for every take: also what they may say for a text that the server doesn't get to see. */
-class Wishes(val settings: TakeSettings, val phrases: List<String>)
+/**
+ * What someone has set up for every take: also what they may say for a text that the server doesn't get to see. Without
+ * [own], Sooth's models hear it.
+ */
+class Wishes(val settings: TakeSettings, val phrases: List<String>, val own: OwnModels? = null)
 
 @Serializable
 sealed interface ClientMessage {
@@ -64,6 +69,8 @@ sealed interface ClientMessage {
         val settings: TakeSettings,
         val phrases: List<String> = emptyList(),
         val save: Boolean = true,
+        /** Only for a gateway, which doesn't know whose phone this is. */
+        val sealTo: SealTo? = null,
     ) : ClientMessage
 
     @Serializable

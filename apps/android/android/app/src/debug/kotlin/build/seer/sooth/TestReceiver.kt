@@ -122,6 +122,7 @@ class TestReceiver : BroadcastReceiver() {
             .put("signedIn", sooth.credentials.signedIn != null)
             .put("unlocked", sooth.vault.isOpen)
             .put("pendingSignIn", sooth.pendingSignIn?.let(::JSONObject))
+            .put("playAsks", play?.isConfirmationDialogVisible ?: false)
             .put("updating", play?.isInstallSplashScreenVisible ?: false)
             .put("said", JSONArray(TestListener.said))
             .put("unsent", sooth.takes.unsent)

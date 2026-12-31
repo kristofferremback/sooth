@@ -4,6 +4,7 @@ import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
+import { describePrompts, type PromptDrafts } from "@sooth/client/prompts"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
@@ -15,13 +16,15 @@ import { Instructions } from "./instructions"
 import { useColors } from "./look"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
-import { Columns, Held, Loading, Spot, StoneList } from "./one-stone"
+import { Columns, Held, Loading, Spot, StoneList, Tall } from "./one-stone"
+import { OwnModels } from "./own-models"
+import { WholePrompts } from "./prompts"
 import { Row, ToggleRow } from "./row"
 import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { ConfirmButton, Failure, pebble, Press, useBack, useConfirm, Words } from "./ui"
+import { ConfirmButton, Failure, FOOT, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
 /** Something in the list, and what the stone holds when it is open. */
@@ -43,12 +46,14 @@ export function SettingsScreen(props: {
   /** The instructions that someone hasn't saved. Null when they are as they were. */
   note: string | null
   setNote: Dispatch<SetStateAction<string | null>>
+  prompts: PromptDrafts
+  setPrompts: Dispatch<SetStateAction<PromptDrafts>>
 }) {
-  const { state, signIn, unlock, openId, setOpenId, note, setNote } = props
+  const { state, signIn, unlock, openId, setOpenId, note, setNote, prompts, setPrompts } = props
   const { account, error, connect } = useConnection()
   const live = account?.live
   const close = () => setOpenId(null)
-  const choices = useChoices({ live, openId, close, typed: note, type: setNote })
+  const choices = useChoices({ live, openId, close, typed: note, type: setNote, prompts, setPrompts })
 
   const instead = !live && (
     <View style={styles.instead}>
@@ -191,6 +196,8 @@ export function SignOut({
 }
 
 const note: Named = { id: "note", icon: "note", name: "Your instructions" }
+const whole: Named = { id: "prompts", icon: "code", name: "Whole prompts" }
+const own: Named = { id: "own", icon: "computer", name: "Your own models" }
 
 /** Null while there is nothing to choose for. */
 function useChoices(props: {
@@ -200,21 +207,21 @@ function useChoices(props: {
   /** Instructions. */
   typed: string | null
   type: Dispatch<SetStateAction<string | null>>
+  prompts: PromptDrafts
+  setPrompts: Dispatch<SetStateAction<PromptDrafts>>
 }): Item[] | null {
-  const { live, openId, close, typed, type } = props
+  const { live, openId, close, typed, type, prompts, setPrompts } = props
   const settings = useSyncExternalStore(live?.settings.subscribe ?? never, live?.settings.get ?? (() => null))
   const trying = useSyncExternalStore(live?.tries.subscribe ?? never, () => live?.tries.getState().busy ?? false)
-  const isOpen = openId === note.id
-  // Whatever closed it.
-  useEffect(() => {
-    if (!isOpen) live?.tries.clear()
-  }, [isOpen, live])
+  const gateway = useSyncExternalStore(live?.settings.subscribe ?? never, live?.settings.getGateway ?? (() => null))
+  // Whatever closed what they were for.
+  useEffect(() => () => live?.tries.clear(), [openId, live])
   const say = useNotice()
   if (!live || !settings) return null
-  /** Whether it was saved. */
-  const change = async (patch: SettingsPatch): Promise<boolean> => {
+  /** Whether it was. */
+  const save = async (saving: Promise<void>): Promise<boolean> => {
     try {
-      await live.settings.change(patch)
+      await saving
     } catch (error) {
       say({ text: `That wasn’t saved. ${explain(error)}`, failed: true })
       return false
@@ -223,6 +230,7 @@ function useChoices(props: {
     NativeSooth.retryHeld()
     return true
   }
+  const change = (patch: SettingsPatch) => save(live.settings.change(patch))
 
   const choice = <T extends string>(
     named: Named,
@@ -246,7 +254,11 @@ function useChoices(props: {
   const { transcriptionModel, onlyMyVoice, cleanupModel, cleanupLevel, cleanupInstructions } = settings
   const canTellVoices = tellsVoicesApart(transcriptionModel)
   const edited = typed !== null && typed.trim() !== cleanupInstructions
-  return [
+  const opens = (named: Named, value: string) => (press: () => void) => (
+    <Opens {...named} value={value} open={openId === named.id} press={press} />
+  )
+  // Someone's own were chosen where they run.
+  const models: Item[] = [
     choice(
       { id: "ear", icon: "ear", name: "Listens" },
       TRANSCRIPTION_MODELS,
@@ -272,6 +284,26 @@ function useChoices(props: {
       cleanupModel,
       (to) => void change({ cleanupModel: to }),
     ),
+  ]
+  return [
+    ...(gateway
+      ? [
+          {
+            id: own.id,
+            row: opens(own, gateway.on ? gateway.name : `${gateway.name}, off`),
+            held: (order: number) => (
+              <Held key={own.id} id={own.id} order={order} foot close={close}>
+                <Tall under={FOOT}>
+                  <Name {...own} close={close} />
+                  <OwnModels live={live} gateway={gateway} save={save} />
+                </Tall>
+                <StoneFoot close={close} />
+              </Held>
+            ),
+          },
+        ]
+      : []),
+    ...(gateway?.on ? [] : models),
     choice(
       { id: "tidy", icon: "tidy", name: "Tidies up" },
       CLEANUP_LEVELS.toReversed(),
@@ -289,14 +321,7 @@ function useChoices(props: {
       : [
           {
             id: note.id,
-            row: (press: () => void) => (
-              <Opens
-                {...note}
-                value={edited ? "Not saved yet" : cleanupInstructions || "None"}
-                open={isOpen}
-                press={press}
-              />
-            ),
+            row: opens(note, edited ? "Not saved yet" : cleanupInstructions || "None"),
             held: (order: number) => (
               <Held key={note.id} id={note.id} order={order} foot chews={trying} close={close}>
                 <Instructions
@@ -305,6 +330,23 @@ function useChoices(props: {
                   saved={cleanupInstructions}
                   typed={typed}
                   type={type}
+                  change={change}
+                  close={close}
+                />
+              </Held>
+            ),
+          },
+          {
+            id: whole.id,
+            row: opens(whole, Object.keys(prompts).length ? "Not saved yet" : describePrompts(settings)),
+            held: (order: number) => (
+              <Held key={whole.id} id={whole.id} order={order} foot chews={trying} close={close}>
+                <WholePrompts
+                  name={<Name {...whole} close={close} />}
+                  live={live}
+                  settings={settings}
+                  drafts={prompts}
+                  setDrafts={setPrompts}
                   change={change}
                   close={close}
                 />

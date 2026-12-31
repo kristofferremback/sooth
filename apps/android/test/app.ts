@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
 import { readLinkKey } from "@sooth/protocol"
 import { completion, joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
+import { talk, TestGateway } from "../../gateway/test/test-gateway"
 import { Backend, DEVICE_PORT } from "./backend"
 import { Phone } from "./phone"
 
@@ -327,6 +328,7 @@ test("should get a new version from Google Play without leaving the app", async 
   await phone.see("History")
   await phone.tell("release")
   await phone.press("Update")
+  await phone.until(({ playAsks }) => playAsks, "Google Play's question")
   await phone.tell("accept-update")
   await phone.see("Getting the new version.")
   await phone.tell("download-update")
@@ -425,6 +427,79 @@ test("should try instructions on a pinned recording before they are saved", asyn
   } finally {
     backend.holdTexts()()
   }
+})
+
+test("should dictate with someone's own models once another device has connected them", async () => {
+  // With a certificate that only the link tells the phone to trust.
+  const gateway = new TestGateway()
+  try {
+    await signIn()
+    await phone.reach(gateway.config.port)
+    await phone.openApp()
+    await giveRecoveryKey()
+    await phone.press("Settings")
+    await phone.see("Listens")
+    await (await backend.settings()).connectGateway(gateway.link("phone"))
+    await phone.press("Your own models")
+    await phone.see("It hears with tiny and writes with tiny.")
+    await phone.seeGo(/^Listens$/)
+
+    await phone.hear(joinAudio(talk(1, 2), PAUSE))
+    await phone.openField("text")
+    await phone.tap("stone")
+    await phone.until(({ settled }) => settled === said(1, 2), "their own model's words")
+    await phone.tap("tick")
+    await phone.until(({ unsent, recent }) => unsent === 0 && recent.length === 1, "the take to be saved")
+    expect(await phone.typed()).toBe(written(1, 2))
+
+    await gateway.stop()
+    await phone.openField("text")
+    await phone.tap("stone")
+    await phone.until(({ problem }) => problem === "Can’t reach Desk. Still recording.", "what is wrong")
+    await Bun.sleep(1_500)
+    await phone.tap("tick")
+    await phone.until(({ notice }) => !!notice?.startsWith("Can’t reach Desk."), "the notice", 30_000)
+    expect(await phone.look()).toMatchObject({ unsent: 1 })
+    gateway.start()
+    await phone.until(({ unsent, recent }) => unsent === 0 && recent.length === 2, "the text", 60_000)
+
+    await phone.openApp()
+    await phone.press("Disconnect, Desk")
+    await phone.see("Disconnect all devices, Desk")
+    await Bun.sleep(500)
+    await phone.press("Disconnect all devices, Desk")
+    await phone.see("Listens")
+    expect((await backend.settings()).getGateway()).toBeNull()
+  } finally {
+    await (await backend.settings()).disconnectGateway()
+    await gateway.close()
+  }
+})
+
+test("should put someone's own prompt in place of Sooth's, and Sooth's back", async () => {
+  await signIn()
+  await phone.openApp()
+  await giveRecoveryKey()
+  await phone.press("Settings")
+  await phone.press("Whole prompts")
+  await phone.press(/^Change/)
+  await phone.press("What the model is told")
+  await phone.paste("Shout. ")
+  await phone.closeKeyboard()
+  await phone.scrollTo("Save prompt")
+  await phone.press("Save prompt")
+  await phone.press("Close")
+  await phone.see("Yours: Change")
+  expect((await backend.settings()).get().changePrompt).toContain("Shout.")
+  await phone.press("Whole prompts")
+  await phone.press(/^Change/)
+  await phone.press("Back to Sooth’s")
+  await phone.see("Lose yours")
+  await Bun.sleep(500)
+  await phone.press("Lose yours")
+  await phone.press("Close")
+  await phone.see("Sooth’s own")
+  expect((await backend.settings()).get().changePrompt).toBe("")
 })
 
 test("should write a snippet and what was copied where someone says so, if they let Sooth paste that", async () => {

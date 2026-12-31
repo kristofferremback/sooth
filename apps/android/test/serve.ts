@@ -3,12 +3,16 @@
  * it is as one line of JSON, and stops when its stdin ends.
  */
 import { toBase64 } from "@sooth/crypto"
-import { newTakeId, speak } from "../../server/test/test-server"
+import { TestGateway } from "../../gateway/test/test-gateway"
+import { completion, newTakeId, speak } from "../../server/test/test-server"
 import { Backend } from "./backend"
 
+const LESSON = "<meaning>A name.</meaning><word>Åsa</word>"
 const backend = await Backend.start()
 const { proxy, server, user } = backend
 let release = () => {}
+/** Someone's own models, which every device of the user finds in the settings from `connect` on. */
+const gateway = new TestGateway()
 
 const actions: Record<string, () => unknown> = {
   cut: () => proxy.cut(),
@@ -45,8 +49,19 @@ const actions: Record<string, () => unknown> = {
     await settings.saveSnippet({ phrase: "zebra2", text: "Ada" })
     await settings.change({ cleanupLevel: "off" })
   },
-  lesson: () => void (server.openRouter.lesson = () => "<meaning>A name.</meaning><word>Åsa</word>"),
+  lesson: () => {
+    server.openRouter.lesson = () => LESSON
+    gateway.models.tidyUp = () => completion(LESSON)
+  },
   mishearings: async () => (await backend.settings()).get().mishearings,
+  connect: async () => (await backend.settings()).connectGateway(gateway.link("me")),
+  meanwhile: async () => (await backend.settings()).changeGateway({ meanwhile: true }),
+  "not-meanwhile": async () => (await backend.settings()).changeGateway({ meanwhile: false }),
+  disconnect: async () => (await backend.settings()).disconnectGateway(),
+  unlink: () => gateway.home.removeLink("me"),
+  "gateway-away": () => gateway.stop(),
+  "gateway-back": () => gateway.start(),
+  heard: () => gateway.models.heard,
   status: () => ({ sessions: server.provider.urls.length, texts: server.openRouter.requests.length }),
 }
 
@@ -70,5 +85,6 @@ console.log(
   }),
 )
 await Bun.stdin.text()
+await gateway.close()
 await backend.stop()
 process.exit(0)
