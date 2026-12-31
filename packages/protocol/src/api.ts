@@ -1,11 +1,11 @@
 import * as z from "zod"
 import {
   cleanupLevelSchema,
-  cleanupModelSchema,
-  transcriptionModelSchema,
+  usedCleanupSchema,
+  usedTranscriptionSchema,
   type CleanupLevel,
-  type CleanupModel,
-  type TranscriptionModel,
+  type UsedCleanup,
+  type UsedTranscription,
 } from "./settings"
 import type { TakeContext, TakeResult } from "./take"
 
@@ -128,7 +128,7 @@ export interface Invite {
 /** What was asked of one model in a period. */
 export interface UsageLine {
   kind: "speech" | "tidyUp"
-  model: TranscriptionModel | CleanupModel
+  model: UsedTranscription | UsedCleanup
   takes: number
   /** Of audio for speech, and otherwise 0. */
   audioMs: number
@@ -153,8 +153,8 @@ export interface RecordingSummary {
   id: string
   createdAt: number
   durationMs: number
-  transcriptionModel: TranscriptionModel
-  cleanupModel: CleanupModel
+  transcriptionModel: UsedTranscription
+  cleanupModel: UsedCleanup
   cleanupLevel: CleanupLevel
   audioBytes: number
   /** Base64 of a `seal()` result. */
@@ -169,8 +169,8 @@ export type OpenedRecording = Omit<RecordingSummary, "payload"> & RecordingPaylo
 /** What a recording became when it was run again. A device seals it, as the server can't open what is there. */
 export const newPayloadSchema = z.object({
   payload: z.base64().max(2_000_000),
-  transcriptionModel: transcriptionModelSchema,
-  cleanupModel: cleanupModelSchema,
+  transcriptionModel: usedTranscriptionSchema,
+  cleanupModel: usedCleanupSchema,
   cleanupLevel: cleanupLevelSchema,
 })
 export type NewPayload = z.infer<typeof newPayloadSchema>

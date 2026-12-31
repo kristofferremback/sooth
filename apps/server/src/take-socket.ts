@@ -3,21 +3,17 @@ import {
   clientMessageSchema,
   decodeFrame,
   DEFAULT_SETTINGS,
-  tellsVoicesApart,
   type ClientMessage,
   type ServerMessage,
   type StartMessage,
   type TakeErrorCode,
 } from "@sooth/protocol"
 import { cleanupOptions, TakeCleanup, type CleanupService } from "./cleanup"
-import type { Store } from "./db"
 import { describeError, type Log } from "./log"
-import type { Recordings } from "./recordings"
-import { Take, type TakeClient } from "./take"
+import { Take, type TakeClient, type TakeDeps } from "./take"
 import type { Timing } from "./timing"
 import type { FindUpstream } from "./transcription"
-import type { Usage } from "./usage"
-import { findUser } from "./users"
+import type { Meter } from "./usage"
 
 const MAX_LIVE_TAKES = 3
 const REFUSALS = {
@@ -34,12 +30,21 @@ export interface TakeSocketData {
 }
 type Socket = ServerWebSocket<TakeSocketData>
 
+/** Whose recording a take becomes, and what they may have done for it. */
+interface TakeOwner {
+  id: string
+  publicKey: Uint8Array | null
+  refusal: keyof typeof REFUSALS | null
+  meter: Meter
+  mayTidyUp(): boolean
+}
+
 export interface TakeSocketDeps {
-  store: Store
-  recordings: Recordings
+  ownerOf(userId: string, start: StartMessage): TakeOwner
+  save: TakeDeps["save"]
+  discard: TakeDeps["discard"]
   findUpstream: FindUpstream
   cleanupService: Omit<CleanupService, "meter" | "allowed">
-  usage: Usage
   timing: Timing
   log: Log
 }
@@ -128,23 +133,21 @@ export class TakeSockets {
   }
 
   private create(ws: Socket, message: StartMessage, onGone: () => void): Take | null {
-    const { store, recordings, findUpstream, cleanupService, usage, timing, log } = this.deps
-    const user = findUser(store, ws.data.userId)!
+    const { save, discard, findUpstream, cleanupService, timing, log } = this.deps
+    const owner = this.deps.ownerOf(ws.data.userId, message)
     const settings = { ...DEFAULT_SETTINGS, ...message.settings }
-    if (message.save && !user.publicKey) {
+    if (message.save && !owner.publicKey) {
       refuse(ws, "no_public_key", "Sign in on the web once to create your recovery key")
       return null
     }
-    const refusal = usage.refusal(user, message.takeId)
-    if (refusal) {
-      refuse(ws, refusal, REFUSALS[refusal])
+    if (owner.refusal) {
+      refuse(ws, owner.refusal, REFUSALS[owner.refusal])
       return null
     }
     const { context, phrases } = message
-    const meter = usage.meter(user.id, message.takeId)
-    const onlyMyVoice = settings.onlyMyVoice && tellsVoicesApart(settings.transcriptionModel)
+    const { meter } = owner
     const terms = [...settings.words, ...context.terms]
-    const upstream = findUpstream(settings.transcriptionModel, { terms, tellVoicesApart: onlyMyVoice, meter })
+    const upstream = findUpstream(settings.transcriptionModel, { terms, tellVoicesApart: settings.onlyMyVoice, meter })
     if (!upstream) {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
@@ -152,22 +155,22 @@ export class TakeSockets {
     return new Take(
       {
         id: message.takeId,
-        userId: user.id,
+        userId: owner.id,
         settings,
         context,
-        onlyMyVoice,
-        publicKey: message.save ? user.publicKey : null,
+        onlyMyVoice: upstream.tellsVoicesApart,
+        publicKey: message.save ? owner.publicKey : null,
       },
       {
         upstream,
         cleanup: new TakeCleanup(
-          { ...cleanupService, meter, allowed: () => usage.mayTidyUp(user) },
+          { ...cleanupService, meter, allowed: owner.mayTidyUp },
           cleanupOptions(settings),
           { words: settings.words, mishearings: settings.mishearings, phrases, context },
           timing,
         ),
-        save: (finished) => recordings.save(finished),
-        discard: (userId, id) => recordings.remove(userId, id),
+        save,
+        discard,
         onGone,
         timing,
         log,

@@ -341,6 +341,14 @@ test("should keep what a device sealed anew for a recording, and its audio", asy
   // Every word and screen term there can be, but not more than was said in a tenth of a second.
   expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(100_000) })).status).toBe(204)
   expect((await put({ ...NEW_PAYLOAD, payload: "A".repeat(200_000) })).status).toBe(413)
+  // One that doesn't say how much it is.
+  const endless = new ReadableStream({ pull: (stream) => stream.enqueue(new Uint8Array(1024 * 1024).fill(32)) })
+  const tooMuch = await fetch(`${server.baseUrl}/api/recordings/${id}/payload`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${user.token}`, connection: "close" },
+    body: endless,
+  })
+  expect(tooMuch.status).toBe(413)
   expect((await put(NEW_PAYLOAD)).status).toBe(204)
   expect(await get()).toEqual({ ...before, ...NEW_PAYLOAD, number: before.number + 2 })
   expect(server.blobs()).toHaveLength(1)

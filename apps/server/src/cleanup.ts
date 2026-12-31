@@ -5,6 +5,7 @@ import {
   type CleanupOutcome,
   type Correction,
   type Mishearing,
+  type Prompts,
   type Settings,
   type TakeContext,
   type TidiedText,
@@ -15,8 +16,8 @@ import {
 import {
   changePrompt,
   cleanupPrompt,
+  FULL_PROMPTS,
   INSTRUCTIONS_REMINDER,
-  LESSON_PROMPT,
   PHRASES_IN_ORDER_REMINDER,
   PHRASES_REMINDER,
   readChange,
@@ -37,14 +38,25 @@ const TEMPERATURE = 0.2
 const REQUEST_MAX_MS = 60_000
 
 export interface CleanupService {
+  /** Of the chat completions, as OpenAI has them. */
   url: string
   apiKey: string
+  /** In place of the one that someone chose. */
+  model?: string
+  /** What this service wants to be told besides. */
+  extra: object
+  /** What the model is told unless someone wrote their own. */
+  prompts: Prompts
   meter: Meter
   /** Asked before each request. */
   allowed(): boolean
   log: Log
 }
-export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+export const OPENROUTER = {
+  url: "https://openrouter.ai/api/v1/chat/completions",
+  extra: { reasoning: { effort: "none" }, provider: { data_collection: "deny" } },
+  prompts: FULL_PROMPTS,
+}
 
 export interface CleanupInput {
   transcript: string
@@ -62,23 +74,27 @@ export interface CleanupOptions {
   level: Exclude<CleanupLevel, "off">
   /** What the user wants beyond the level, or instead of it. */
   instructions: string
+  /** The user's own in place of the service's, when they aren't empty. */
+  tidyUpPrompt?: string
+  changePrompt?: string
   temperature?: number
 }
 
 /** Null leaves the transcript as heard. */
 export function cleanupOptions(settings: Settings): CleanupOptions | null {
   const { cleanupLevel: level, cleanupModel: model, cleanupInstructions: instructions } = settings
-  return level === "off" ? null : { model, level, instructions }
+  const { tidyUpPrompt, changePrompt } = settings
+  return level === "off" ? null : { model, level, instructions, tidyUpPrompt, changePrompt }
 }
 
 /** The word that someone's change says was misheard, if it is one that no machine could know. */
 export async function findLesson(
   service: CleanupService,
-  { heard, written, sentence, cleanupModel = DEFAULT_SETTINGS.cleanupModel }: Correction,
+  { heard, written, sentence, cleanupModel = DEFAULT_SETTINGS.cleanupModel, learnPrompt }: Correction,
   timeoutMs: number,
 ): Promise<Lesson> {
   const user = inTags(said({ heard, written, sentence }), /</g)
-  const request = { task: "learn", system: LESSON_PROMPT, user, inputLength: user.length }
+  const request = { task: "learn", system: learnPrompt || service.prompts.learn, user, inputLength: user.length }
   const answer = await complete(service, request, { model: cleanupModel, temperature: 0 }, timeoutMs)
   const word = answer ? readLesson(answer, written) : null
   const misheard = word === written && word.toLowerCase() !== heard.toLowerCase()
@@ -112,6 +128,7 @@ export async function cleanTranscript(
   cancel?: AbortSignal,
 ): Promise<string | null> {
   const { level, instructions } = options
+  const { prompts } = service
   const { context, previous } = input
   const alone = markAlone(input.transcript, input.phrases)
   if (alone) return alone
@@ -121,14 +138,20 @@ export async function cleanTranscript(
     complete(service, { task, system, user, inputLength: input.transcript.length }, options, timeoutMs, cancel)
   const cleaning = ask(
     "clean",
-    cleanupPrompt(level, instructions, { ...context, previous }, phrases, misheard),
+    cleanupPrompt(
+      options.tidyUpPrompt || prompts.tidyUp[level],
+      instructions,
+      { ...context, previous },
+      phrases,
+      misheard,
+    ),
     cleanMessage(input) + (phrases.length ? PHRASES_REMINDER : "") + (instructions && INSTRUCTIONS_REMINDER),
   ).then((text) => text && tidyMarks(text, phrases))
   if (!context.selected.trim()) return cleaning
   // Two questions at the same time. In one, models explained what they chose, in the text itself.
   const answer = await ask(
     "change",
-    changePrompt(instructions, phrases, misheard),
+    changePrompt(options.changePrompt || prompts.change, instructions, phrases, misheard),
     changeMessage(input) + (phrases.length ? PHRASES_IN_ORDER_REMINDER : ""),
   )
   const change = answer && readChange(answer)
@@ -169,7 +192,8 @@ async function complete(
       return null
     }
     const choice = answer.choices?.[0]
-    const text = choice?.message?.content?.trim() ?? ""
+    // Some models think out loud first, whatever they are told.
+    const text = choice?.message?.content?.replace(/^\s*<think>[\s\S]*?<\/think>/, "").trim() ?? ""
     const complete = choice?.finish_reason === "stop"
     report(!complete ? "incomplete" : text ? "cleaned" : "empty", {
       outputLength: text.length,
@@ -193,21 +217,21 @@ interface Completion {
 
 /** Goes on when nobody waits any more: OpenRouter finishes and bills a request that was aborted, so it has to count. */
 async function requestCompletion(
-  { url, apiKey, meter }: CleanupService,
+  service: CleanupService,
   model: CleanupModel,
   messages: { role: string; content: string }[],
   temperature: number,
 ): Promise<Completion | { status: number }> {
+  const { url, apiKey, meter } = service
   const res = await fetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
     body: JSON.stringify({
-      model,
+      model: service.model ?? model,
       messages,
       max_tokens: MAX_TOKENS,
       temperature,
-      reasoning: { effort: "none" },
-      provider: { data_collection: "deny" },
+      ...service.extra,
     }),
     signal: AbortSignal.timeout(REQUEST_MAX_MS),
   })
