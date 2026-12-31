@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { rmSync } from "node:fs"
 import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
@@ -11,6 +12,8 @@ import { readFile, writeFile } from "./files"
 import { log } from "./log"
 
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 15_000]
+const SECURITY = "/usr/bin/security"
+const HANDED_OVER = "Sooth update"
 
 const credentialsSchema = z.object({
   /** Where the token is good for. */
@@ -183,7 +186,36 @@ export class Account {
     }
   }
 
+  /**
+   * For the version that replaces this one. macOS only lets the exact app that made the key in the keychain use it, as
+   * ours isn't signed with a certificate from Apple, and would ask for the password of the computer. What Apple's own
+   * tool puts there, that tool can always read.
+   */
+  handOver(): void {
+    const handedOver = Buffer.from(JSON.stringify(this.credentials)).toString("base64")
+    // As a line, since others can see how a program was started.
+    const line = `add-generic-password -U -s "${HANDED_OVER}" -a "${this.path}" -w ${handedOver}\n`
+    const { status } = spawnSync(SECURITY, ["-i"], { input: line })
+    if (status !== 0) log("Handing over who is signed in", null)
+  }
+
+  private takeOver(): void {
+    if (process.platform !== "darwin") return
+    const item = ["-s", HANDED_OVER, "-a", this.path]
+    const { status, stdout } = spawnSync(SECURITY, ["find-generic-password", ...item, "-w"])
+    if (status !== 0) return
+    // Unlike using it, anyone may throw it away. The next one is this version's own.
+    spawnSync(SECURITY, ["delete-generic-password", "-s", "Sooth Safe Storage"])
+    try {
+      this.write(credentialsSchema.nullable().parse(JSON.parse(Buffer.from(stdout.toString(), "base64").toString())))
+    } catch {
+      log("Taking over who is signed in", null)
+    }
+    spawnSync(SECURITY, ["delete-generic-password", ...item])
+  }
+
   private read(): Credentials | null {
+    this.takeOver()
     const file = readFile(this.path)
     if (!file) return null
     try {
@@ -198,9 +230,13 @@ export class Account {
 
   private save(credentials: Credentials | null): void {
     this.credentials = credentials
+    this.write(credentials)
+    this.connect()
+  }
+
+  private write(credentials: Credentials | null): void {
     if (credentials) writeFile(this.path, safeStorage.encryptString(JSON.stringify(credentials)))
     else rmSync(this.path, { force: true })
-    this.connect()
   }
 }
 

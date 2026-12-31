@@ -7,7 +7,7 @@ export function Privacy() {
   return (
     <Screen title="Privacy policy">
       <div className="inset prose">
-        <p>30 December 2026</p>
+        <p>31 December 2026</p>
         <p>
           Sooth turns what you say into text. It’s made and run by Kristoffer Remback in Sweden, who is responsible for
           your data. Questions or requests: <Email />.
@@ -109,7 +109,8 @@ export function Privacy() {
             <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
               GitHub
             </a>{" "}
-            has the files of the Mac and Linux apps, and gets your IP address when you download one.
+            has the files of the Mac and Linux apps, and gets your IP address when you download one. The Mac app
+            downloads new versions of itself.
           </li>
         </ul>
         <p>

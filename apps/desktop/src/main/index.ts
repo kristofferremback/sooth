@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import {
   app,
+  autoUpdater,
   clipboard,
   dialog,
   Menu,
@@ -12,14 +13,14 @@ import {
   systemPreferences,
   Tray,
 } from "electron"
-import { OVERRIDE, type DesktopState, type StoneBridge, type StoneSize } from "../shared"
+import { OVERRIDE, type DesktopState, type NewVersion, type StoneBridge, type StoneSize } from "../shared"
 import { Account } from "./account"
 import { Dictation } from "./dictation"
 import { Helper } from "./helper"
 import { opensAtLogin, setOpensAtLogin, startedQuietly } from "./login-item"
 import { log } from "./log"
 import { MainWindow } from "./main-window"
-import { watchForNewVersion } from "./new-version"
+import { prepareNewVersion, watchForNewVersion } from "./new-version"
 import { guardPages, PAGES, registerScheme, servePages } from "./pages"
 import { PrefsFile } from "./prefs"
 import { Press } from "./press"
@@ -62,7 +63,7 @@ function start(): void {
     })
   })
 
-  let newVersion: string | null = null
+  let newVersion: NewVersion | null = null
   let typing = false
   const typingList = typingListOf(process.getSystemVersion())
   let capturing = false
@@ -122,6 +123,7 @@ function start(): void {
         changed()
       },
       openWeb,
+      restart,
     },
     // Someone may come back from the system's settings.
     changed,
@@ -208,11 +210,12 @@ function start(): void {
   const icon = join(app.getAppPath(), isMac ? "trayTemplate.png" : "tray.png")
   const tray = new Tray(icon)
   tray.setToolTip("Sooth")
-  const download = () => openWeb("/download")
   const showMenu = () =>
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        ...(newVersion ? [{ label: `Get Sooth ${newVersion}`, click: download }] : []),
+        ...(newVersion
+          ? [{ label: newVersion.ready ? "Restart to update" : `Get Sooth ${newVersion.version}`, click: update }]
+          : []),
         { label: "History", click: () => main.open("/") },
         { label: "Words", click: () => main.open("/words") },
         { label: "Settings", click: () => main.open("/settings") },
@@ -221,13 +224,25 @@ function start(): void {
       ]),
     )
   showMenu()
-  watchForNewVersion(SERVER, app.getVersion(), (version) => {
-    newVersion = version
+  watchForNewVersion(SERVER, app.getVersion(), async (version) => {
+    // Linux has to ask for a password, and a Mac that couldn't do it the last time can't now.
+    const updatesItself = isMac && app.isPackaged && prefs.get().triedVersion !== version
+    const ready =
+      updatesItself &&
+      (await prepareNewVersion(SERVER).then(
+        () => true,
+        (error: unknown) => (log("Getting the new version", error), false),
+      ))
+    // The one that is here already still takes this one's place.
+    if (newVersion?.ready && !ready) return false
+    newVersion = { version, ready }
     showMenu()
     changed()
-    if (prefs.get().toldVersion === version) return
-    prefs.set({ toldVersion: version })
-    notify(`Sooth ${version} is out`, "Click to get it.", download)
+    if (prefs.get().toldVersion !== version) {
+      prefs.set({ toldVersion: version })
+      notify(`Sooth ${version} is out`, ready ? "Click to restart with it." : "Click to get it.", update)
+    }
+    return ready || !updatesItself
   })
   // Without it the usual keys, such as the one for pasting, do nothing in the window.
   const view = { label: "View", submenu: (["resetZoom", "zoomIn", "zoomOut"] as const).map((role) => ({ role })) }
@@ -239,6 +254,16 @@ function start(): void {
   app.on("activate", () => main.open())
   // It lives in the menu bar.
   app.on("window-all-closed", () => {})
+
+  let restarting = false
+  function restart(): void {
+    restarting = true
+    app.quit()
+  }
+  function update(): void {
+    if (newVersion?.ready) restart()
+    else openWeb("/download")
+  }
 
   let quitting: "no" | "asked" | "now" = "no"
   app.on("before-quit", (event) => {
@@ -252,11 +277,17 @@ function start(): void {
     const late = new Promise<false>((resolve) => setTimeout(() => resolve(false), QUIT_WITHIN_MS))
     const settled = dictation.settled().then(() => true)
     void Promise.race([settled, late]).then(async (settled) => {
-      if (!settled && !(await losesRecording())) return (quitting = "no")
+      if (!settled && !(await losesRecording())) {
+        restarting = false
+        quitting = "no"
+        return
+      }
       quitting = "now"
+      if (restarting) prefs.set({ triedVersion: newVersion!.version })
+      if (newVersion?.ready) account.handOver()
       helper.stop()
       // Electron forgets about quitting when that is asked for again before this event is over.
-      setImmediate(() => app.quit())
+      setImmediate(() => (restarting ? autoUpdater.quitAndInstall() : app.quit()))
     })
   })
 

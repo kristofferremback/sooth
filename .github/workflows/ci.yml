@@ -73,20 +73,41 @@ jobs:
         run: |
           sudo apt-get install -y ./apps/desktop/out/*.deb
           echo "SOOTH_APP=/opt/sooth/sooth" >> "$GITHUB_ENV"
-      # Without a certificate, for the tests only.
+      # With a certificate that is made here, for the tests only: a Mac only lets an app replace itself with one that is
+      # signed with the same, and only then still allows it what it allowed the one before.
       - if: runner.os == 'macOS'
         run: |
           mv apps/desktop/out/*/Sooth.app /Applications/
-          codesign --force --deep --sign - /Applications/Sooth.app
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=Test -keyout key.pem -out cert.pem \
+            -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=critical,codeSigning
+          cat key.pem cert.pem > both.pem
+          security create-keychain -p "" test.keychain-db
+          security unlock-keychain -p "" test.keychain-db
+          security import both.pem -k test.keychain-db -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" test.keychain-db > /dev/null
+          # Beside the usual one, which Sooth keeps its own key in.
+          security list-keychains -d user -s test.keychain-db login.keychain-db
+          codesign --force --deep --sign Test /Applications/Sooth.app
+          codesign --display --requirements - /Applications/Sooth.app | sed "s/^.*designated => //" | csreq -r- -b rule
           echo "SOOTH_APP=/Applications/Sooth.app" >> "$GITHUB_ENV"
           allow() {
-            sudo sqlite3 "$1/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
-              (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
-              VALUES ('$2', 'build.seer.sooth', 0, 2, 4, 1, 'UNUSED', 0)"
+            sudo sqlite3 "$1/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,
+              client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags)
+              VALUES ('$2', 'build.seer.sooth', 0, 2, 4, 1, X'$(xxd -p rule | tr -d '\n')', 'UNUSED', 0)"
           }
           allow "" kTCCServiceAccessibility
           allow "$HOME" kTCCServiceMicrophone
           sudo pkill tccd || true
+      - name: Make a newer version for it to become
+        if: runner.os == 'macOS'
+        run: |
+          VERSION=99.0.0 bun run build
+          bun run package
+          codesign --force --deep --sign Test out/*/Sooth.app
+          ditto -c -k --keepParent out/*/Sooth.app "$RUNNER_TEMP/sooth.zip"
+          echo "NEWER_SOOTH=$RUNNER_TEMP/sooth.zip" >> "$GITHUB_ENV"
+        working-directory: apps/desktop
       - run: bun test apps/desktop
         env:
           SHOTS: ${{ runner.temp }}/shots

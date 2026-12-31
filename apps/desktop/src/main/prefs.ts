@@ -21,6 +21,7 @@ const schema = z.object({
   pasteCopied: z.boolean().default(false),
   place: z.object({ display: z.number(), x: z.number(), y: z.number() }).nullable().default(null),
   toldVersion: z.string().nullable().default(null),
+  triedVersion: z.string().nullable().default(null),
 })
 
 /** How the app is set up on this computer. The account's settings are elsewhere, as every device shares them. */

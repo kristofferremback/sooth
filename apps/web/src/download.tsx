@@ -24,12 +24,12 @@ function Mac({ button }: { button: string }) {
       </p>
       <CopyButton text={INSTALL} label="Copy command" look={button} />
       <p>
-        It puts the newest Sooth in your Applications folder and opens it.{" "}
-        <a href="/install.sh">Read what it does</a> first if you like.
+        It puts the newest Sooth in your Applications folder and opens it. <a href="/install.sh">Read what it does</a>{" "}
+        first if you like. After that, Sooth gets new versions by itself.
       </p>
       <p>
-        Or <a href={downloadUrl("sooth.dmg")}>download it for Mac</a> yourself. Your Mac then stops it every time you
-        update, because Apple hasn’t checked it:
+        Or <a href={downloadUrl("sooth.dmg")}>download it for Mac</a> yourself. Your Mac then stops it, because Apple
+        hasn’t checked it:
       </p>
       <ol className="steps">
         <li>Open the file and drag Sooth to Applications. If you’re updating, quit Sooth first.</li>
