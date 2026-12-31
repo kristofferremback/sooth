@@ -5,6 +5,7 @@ import { CONTEXT_SELECTED_MAX, type CleanupOutcome, type TakeContext } from "@so
 import type { Prefs, StoneView, Words } from "../shared"
 import type { Screen } from "./helper"
 import { joinTo } from "./joining"
+import { Learning } from "./learning"
 import { log } from "./log"
 import type { Talks } from "./press"
 
@@ -21,6 +22,8 @@ const NO_WORDS: Words = { settled: "", partial: "", tidied: null }
 interface Notice {
   text: string
   action?: { label: string; run(): void }
+  /** What it is about, and what takes each of them back. */
+  learned?: { word: string; undo(): void }[]
 }
 
 /** Everything around a take that the system or another part of the app does. */
@@ -114,6 +117,16 @@ export class Dictation implements Talks {
   private lastOver = Promise.resolve()
   /** Nobody is there, and what has the cursor may be the field for their password. */
   private locked = false
+  private readonly learning = new Learning(
+    (withinMs) => this.around.read(false, withinMs),
+    () => this.around.prefs().readScreen && this.around.prefs().learns,
+    (word, undo) => {
+      // Together with what is still in view, or nobody could take that back.
+      const learned = [...(this.notice?.learned ?? []), { word, undo }]
+      const text = `Learned ${learned.map((one) => `“${one.word}”`).join(" and ")}`
+      this.tell({ text, action: { label: "Undo", run: () => learned.forEach((one) => one.undo()) }, learned })
+    },
+  )
   private readonly openSooth = { label: "Open Sooth", run: () => this.around.openWindow() }
 
   constructor(private readonly around: Surroundings) {}
@@ -137,6 +150,7 @@ export class Dictation implements Talks {
     if (allowed !== true) return false
     const take = new Take(++this.takes, this.lastOver)
     this.lastOver = take.over
+    this.learning.stop()
     this.take = take
     this.hearing.set(take.number, take)
     this.clearNotice()
@@ -204,7 +218,9 @@ export class Dictation implements Talks {
 
   setLocked(locked: boolean): void {
     this.locked = locked
-    if (locked) this.finish()
+    if (!locked) return
+    this.learning.stop()
+    this.finish()
   }
 
   /** Resolves when the server has everything. */
@@ -284,6 +300,8 @@ export class Dictation implements Talks {
       else if (take.late || this.locked) this.around.notify(text)
       else {
         const typed = await this.type(text, replaceable(cleanup, context))
+        // What was put in for a phrase isn't for the server.
+        if (typed && settings && text === marked) void this.learning.follow(text, { api: account.api, settings })
         if (typed && copied === "") this.tell({ text: `${NOTHING_COPIED} The rest is there.` })
       }
       take.letNextGo()
@@ -386,8 +404,10 @@ export class Dictation implements Talks {
     const { take, notice } = this
     if (take) return { kind: "recording", take: take.number, words: take.words, problem: problemOf(take) }
     if (notice) {
-      this.noticeTimer ??= setTimeout(this.closeNotice, Math.max(4_000, 70 * notice.text.length))
-      return { kind: "notice", text: notice.text, action: notice.action?.label ?? null }
+      // What he learned shows only once he gets it.
+      const ms = Math.max(notice.learned ? 6_000 : 4_000, 70 * notice.text.length)
+      this.noticeTimer ??= setTimeout(this.closeNotice, ms)
+      return { kind: "notice", text: notice.text, action: notice.action?.label ?? null, learned: !!notice.learned }
     }
     if (this.waiting.size) return { kind: "waiting" }
     return { kind: this.doneTimer ? "done" : "rest" }

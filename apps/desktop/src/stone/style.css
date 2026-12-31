@@ -231,6 +231,11 @@ button {
   animation: appear 0.24s linear;
 }
 
+/** When he gets it. */
+#notice.learned {
+  animation: appear 0.24s linear 1.1s backwards;
+}
+
 #notice:empty {
   display: none;
 }

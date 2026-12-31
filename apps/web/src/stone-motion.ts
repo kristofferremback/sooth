@@ -25,7 +25,16 @@ const MEAL_MS = 1_900
 const BITES_MS = 1_500
 const BITE_MS = 375
 
-type Expression = "rest" | "listening" | "eating" | "chewing" | "written"
+/** When he has seen the new word, gets it, and is done being happy about it. */
+const LOOKS_MS = 350
+const GETS_MS = 1_100
+const HAPPY_MS = 3_400
+const HOPS_AGAIN_MS = GETS_MS + 340
+const EYES_MS = 45
+/** Inside of an open mouth. */
+const DARK = "#0b1424"
+
+type Expression = "rest" | "listening" | "eating" | "chewing" | "written" | "learning"
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 export const moves = () => !reduced.matches
@@ -88,6 +97,10 @@ export class StoneMotion {
   /** What it gains in height it loses in width. */
   private readonly height = new Spring(1, 420, 20)
   private readonly hop = new Spring(0, 300, 14)
+  /** How far his eyes are open. He only has them while he learns. */
+  private readonly eyes = new Spring(0, 260, 16)
+  /** From dots for eyes to arcs, and from a small mouth to a big one. */
+  private glee = 0
   private since = 0
   private now = 0
 
@@ -113,14 +126,44 @@ export class StoneMotion {
   /** False when nothing will change by itself any more. */
   step(now: number): boolean {
     const ms = Math.min(100, now - this.now)
+    const before = this.now - this.since
     this.now = now
+    if (this.expression === "learning" && moves()) {
+      const passes = (at: number) => before < at && now - this.since >= at
+      if (passes(GETS_MS)) this.hop.speed = -190
+      if (passes(HOPS_AGAIN_MS)) this.hop.speed = -120
+    }
     const listening = this.expression === "listening"
     this.openness += ((listening ? this.level : 0) - this.openness) * follow(ms, LEVEL_MS)
-    const away = this.moveMouth(moves() ? follow(ms, MOUTH_MS) : 1)
+    const away = this.moveMouth(moves() ? follow(ms, MOUTH_MS) : 1) + this.moveEyes(ms)
     this.moveBody(ms)
-    const still = this.expression === "rest" || this.expression === "written" || (!moves() && !listening)
+    const still =
+      this.expression === "rest" ||
+      this.expression === "written" ||
+      (this.expression === "learning" && this.lesson === "over") ||
+      (!moves() && !listening)
     const springs = this.lean.moves || this.height.moves || this.hop.moves
     return !still || springs || away > 0.05 || this.openness > 0.005
+  }
+
+  /** How far he is with it. */
+  private get lesson(): "sees" | "looks" | "happy" | "over" | null {
+    if (this.expression !== "learning") return null
+    if (!moves()) return "happy"
+    const ms = this.now - this.since
+    return ms < LOOKS_MS ? "sees" : ms < GETS_MS ? "looks" : ms < HAPPY_MS ? "happy" : "over"
+  }
+
+  /** Returns how far they still have to go. */
+  private moveEyes(ms: number): number {
+    const { lesson } = this
+    this.eyes.goal = lesson && lesson !== "over" ? 1 : 0
+    const glee = lesson === "happy" ? 1 : 0
+    if (moves()) this.eyes.step(ms)
+    else this.eyes.value = this.eyes.goal
+    // They stay happy until they are gone.
+    if (glee || this.eyes.value < 0.05) this.glee += (glee - this.glee) * (moves() ? follow(ms, EYES_MS) : 1)
+    return this.eyes.moves ? 1 : Math.abs(glee - this.glee)
   }
 
   private get chews(): boolean {
@@ -137,6 +180,9 @@ export class StoneMotion {
     if (this.expression === "eating") {
       this.lean.goal = 7 * this.ahead
       this.height.goal = 1.05
+    } else if (this.lesson === "looks") {
+      this.lean.goal = 7 * this.ahead
+      this.height.goal = 1.07
     } else if (this.meal) {
       const { jaw, side, gulp } = this.meal
       if (gulp > 0) {
@@ -157,7 +203,17 @@ export class StoneMotion {
     const ends = mix(62, 50, stretch)
     const depth = mix(7, 11, stretch) * smile
     const { jaw, side, gulp } = this.meal ?? { jaw: 0, side: 0, gulp: 0 }
-    const open = expression === "eating" ? 15 : expression === "chewing" && !chews ? 9 : 0
+    const { lesson } = this
+    const open =
+      expression === "eating"
+        ? 15
+        : expression === "chewing" || lesson === "happy"
+          ? chews
+            ? 0
+            : 9
+          : lesson === "looks"
+            ? 2.5
+            : 0
 
     /** For a point of the mouth, with `v` going from -1 to 1. */
     const shape = (u: number, v: number): [x: number, y: number] => {
@@ -166,6 +222,9 @@ export class StoneMotion {
       if (chews && gulp > 0) return [13 * v, 62 - 7 * gulp + 4 * (1 - v * v)]
       if (chews) return [-6 * ahead * side + v * (15 - 2 * jaw), 63 - 3 * jaw + 6.5 * jaw * (1 - v * v)]
       if (expression === "chewing") return [13 * v, 62]
+      if (lesson === "looks") return [6 * ahead + 7 * v, 65]
+      // Its upper lip is straight.
+      if (lesson === "happy") return [19 * v, 60 + 9 * Math.sin(Math.PI * u)]
       return [v * half, ends + (1 - v * v) * depth]
     }
 
@@ -195,10 +254,36 @@ export class StoneMotion {
     canvas.stroke(body)
     canvas.fillStyle = colors.stone
     canvas.fill(body)
-    canvas.strokeStyle = colors.onStone
-    canvas.lineWidth = MOUTH
-    canvas.stroke(this.shapeMouth())
+    const mouth = this.shapeMouth()
+    if (this.lesson && this.gape > 1) {
+      canvas.fillStyle = DARK
+      canvas.fill(mouth)
+    }
+    canvas.strokeStyle = canvas.fillStyle = colors.onStone
+    canvas.lineWidth = mix(MOUTH, 6, this.glee)
+    canvas.stroke(mouth)
+    this.drawEyes(canvas)
     canvas.restore()
+  }
+
+  /** Two dots, which become ^^ when he gets it. */
+  private drawEyes(canvas: CanvasRenderingContext2D): void {
+    const open = this.eyes.value * (1 - this.stretch)
+    if (open < 0.05) return
+    const happy = 2 * this.glee - 1
+    const looks = this.lesson === "looks" ? 1.2 : 1
+    for (const side of [-1, 1]) {
+      const x = 14 * side + this.lean.value * 0.9
+      canvas.beginPath()
+      if (happy > 0) {
+        for (let v = -1; v <= 1; v += 0.1) canvas.lineTo(x + 7.5 * open * v, 37 + 8 * happy * open * v * v)
+        canvas.lineWidth = 6 * Math.min(1, open)
+        canvas.stroke()
+      } else {
+        canvas.ellipse(x, 41, 5.2 * open, 6.6 * open * looks * Math.max(0.3, -happy), 0, 0, 2 * Math.PI)
+        canvas.fill()
+      }
+    }
   }
 
   /** Stretches and leans what is drawn next from the middle of its base. The long stone stands still. */
