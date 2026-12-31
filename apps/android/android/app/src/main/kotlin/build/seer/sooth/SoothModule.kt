@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.Secure
 import android.util.Base64
+import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.FAILED
 import build.seer.sooth.take.Part
 import build.seer.sooth.take.RefusedException
@@ -67,6 +68,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             putInt("unsentTakes", sooth.takes.unsent)
             putInt("lateTakes", sooth.takes.late)
             putMap("refusal", sooth.takes.refusal?.let { describe(Refusal.of(it)) })
+            putString("update", sooth.updates.step.name)
             putArray("skippedSteps", Arguments.fromList(sooth.settings.skippedSteps.toList()))
         }
     }
@@ -204,6 +206,17 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             .putExtra(key, name)
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(key, name) })
         context.startActivity(intent)
+    }
+
+    override fun startUpdate() {
+        sooth.scope.launch { context.currentActivity?.let(sooth.updates::start) }
+    }
+
+    override fun finishUpdate(promise: Promise) = answer(promise) {
+        val state = sooth.bubble?.dictation?.bubble?.state
+        val isBusy = state is BubbleState.Recording || state is BubbleState.Waiting
+        if (!isBusy) sooth.updates.finish()
+        !isBusy
     }
 
     override fun copy(text: String) = copyText(context, text)

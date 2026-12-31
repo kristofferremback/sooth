@@ -9,11 +9,15 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
 import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.RecentText
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val SECRET = "swordfish"
+
+/** In the place of Google Play, once a test has asked for it. */
+private var play: FakeAppUpdateManager? = null
 
 /** Lets the device tests sign in and look inside. `am broadcast` prints the answer. */
 class TestReceiver : BroadcastReceiver() {
@@ -28,6 +32,16 @@ class TestReceiver : BroadcastReceiver() {
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))
             }
             "copy" -> copyText(context, intent.getStringExtra("text").orEmpty())
+            "release" -> {
+                play = FakeAppUpdateManager(context).apply { setUpdateAvailable(Int.MAX_VALUE) }
+                sooth.updates.manager = play!!
+                sooth.updates.look()
+            }
+            "accept-update" -> play?.run {
+                userAcceptsUpdate()
+                downloadStarts()
+            }
+            "download-update" -> play?.downloadCompletes()
             "tree" -> return tree(sooth.bubble)
             // After the answer, or `am broadcast` would wait for it.
             "crash" -> Handler(Looper.getMainLooper()).postDelayed({ error("Said $SECRET") }, 500)
@@ -93,6 +107,7 @@ class TestReceiver : BroadcastReceiver() {
             .put("signedIn", sooth.credentials.signedIn != null)
             .put("unlocked", sooth.vault.isOpen)
             .put("pendingSignIn", sooth.pendingSignIn?.let(::JSONObject))
+            .put("updating", play?.isInstallSplashScreenVisible ?: false)
             .put("said", JSONArray(TestListener.said))
             .put("unsent", sooth.takes.unsent)
             .put("recent", JSONArray(sooth.recent.list().map { it.text }))
