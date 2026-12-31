@@ -12,7 +12,7 @@ import {
   systemPreferences,
   Tray,
 } from "electron"
-import type { DesktopState, StoneBridge, StoneSize } from "../shared"
+import { OVERRIDE, type DesktopState, type StoneBridge, type StoneSize } from "../shared"
 import { Account } from "./account"
 import { Dictation } from "./dictation"
 import { Helper } from "./helper"
@@ -24,6 +24,7 @@ import { guardPages, PAGES, registerScheme, servePages } from "./pages"
 import { PrefsFile } from "./prefs"
 import { Press } from "./press"
 import { StoneWindow } from "./stone-window"
+import { typingListOf } from "./typing-list"
 
 const SERVER = process.env.SOOTH_SERVER ?? "https://sooth.seer.build"
 const isMac = process.platform === "darwin"
@@ -63,6 +64,7 @@ function start(): void {
 
   let newVersion: string | null = null
   let typing = false
+  const typingList = typingListOf(process.getSystemVersion())
   let capturing = false
   const microphone = () => (isMac ? systemPreferences.getMediaAccessStatus("microphone") : "granted")
   const state = (): DesktopState => ({
@@ -74,6 +76,7 @@ function start(): void {
     linking: account.linking,
     linkProblem: account.linkProblem,
     allowed: { microphone: microphone() === "granted", typing },
+    typingList,
     prefs: prefs.get(),
     openAtLogin: opensAtLogin(),
     capturing,
@@ -85,9 +88,9 @@ function start(): void {
   let asked = false
   const allow = async (what: "microphone" | "typing") => {
     if (what === "typing") {
-      // Asking puts Sooth in the list there, and macOS then offers to open it. It may only do so once.
-      if (asked) openPrivacySettings("Accessibility")
-      else helper.ask()
+      // Asking puts Sooth where someone can allow it. Older Macs then offer to open that, but maybe only once.
+      if (!asked) helper.ask()
+      if (asked || typingList === OVERRIDE) openPrivacySettings("Accessibility")
       asked = true
       return
     }
@@ -149,6 +152,7 @@ function start(): void {
     shortcutReleased: () => press.released(),
     prefs: prefs.get,
     read: (withTexts, withinMs) => helper.read(withTexts, withinMs),
+    mayType: () => typing || !isMac,
     paste: (text) => helper.paste(text),
     async copied() {
       await helper.clipboardIsBack()

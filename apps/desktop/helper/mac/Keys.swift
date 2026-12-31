@@ -54,6 +54,9 @@ final class Keys {
   private var pressed = Set<Int>()
 
   private var wasAllowed: Bool?
+  private var isAsking = false
+  private var hasToAskAgain = false
+  private var askedAt = Date.distantPast
 
   init() {
     let started = DispatchSemaphore(value: 0)
@@ -70,6 +73,12 @@ final class Keys {
     check()
     // The system doesn't tell. A tap that isn't allowed any more has to go, as it can hold up all typing.
     Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [self] _ in check() }
+    // Except for this, about some app or other.
+    DistributedNotificationCenter.default().addObserver(
+      forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main
+    ) { [self] _ in
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in askNewProcess() }
+    }
   }
 
   func watch(_ shortcut: Shortcut) {
@@ -93,12 +102,32 @@ final class Keys {
   }
 
   private func check() {
-    let isAllowed = AXIsProcessTrusted()
+    let isAllowed = mayType()
     if isAllowed, tap == nil { start() }
     if !isAllowed { stop() }
     let works = isAllowed && tap != nil
     if works != wasAllowed { say(["event": "allowed", "allowed": works]) }
     wasAllowed = works
+    if !isAllowed, askedAt.timeIntervalSinceNow < -3 { askNewProcess() }
+  }
+
+  /** This one may keep the answer that it got first. Sooth starts another when it ends. */
+  private func askNewProcess() {
+    hasToAskAgain = isAsking
+    if isAsking { return }
+    isAsking = true
+    askedAt = Date()
+    let process = Process()
+    process.executableURL = Bundle.main.executableURL
+    process.arguments = [IS_ALLOWED]
+    process.terminationHandler = { process in
+      if (process.terminationStatus == 0) != mayType() { exit(0) }
+      DispatchQueue.main.async { [self] in
+        isAsking = false
+        if hasToAskAgain { askNewProcess() }
+      }
+    }
+    do { try process.run() } catch { isAsking = false }
   }
 
   private func start() {

@@ -21,8 +21,12 @@
   margin: 2px 0 10px;
 }
 
-.setup li + li {
+.setup > ul > li + li {
   margin-top: 16px;
+}
+
+.setup .steps {
+  margin-bottom: 12px;
 }
 
 .code {

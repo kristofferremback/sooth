@@ -90,6 +90,9 @@ export interface SignedIn {
   recoveryKey: string | null
 }
 
+/** The list for that since macOS 27.3. Unlike those before, nothing puts Sooth in it but its user. */
+export const OVERRIDE = "System & App Protection Override"
+
 export interface DesktopState {
   platform: "mac" | "linux"
   version: string
@@ -102,6 +105,8 @@ export interface DesktopState {
   /** Why that didn't work. */
   linkProblem: string | null
   allowed: { microphone: boolean; typing: boolean }
+  /** What this Mac calls the list in which someone lets Sooth type. */
+  typingList: string
   prefs: Prefs
   openAtLogin: boolean
   /** The next keys that are held together become the shortcut. */
