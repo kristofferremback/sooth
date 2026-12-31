@@ -231,13 +231,15 @@ export class Take {
 
   private async persist(): Promise<void> {
     const { id, userId, publicKey, settings, context } = this.options
+    const { transcriptionModel, cleanupModel, cleanupLevel } = settings
     this.saving = this.deps.save({
       id,
       userId,
       publicKey: publicKey!,
       createdAt: this.createdAt,
       pcm: this.audio.view(),
-      models: settings,
+      // Not all the settings: the server can read this, and someone's words and instructions are none of its business.
+      models: { transcriptionModel, cleanupModel, cleanupLevel },
       payload: { ...this.result!, words: settings.words, context },
     })
     try {

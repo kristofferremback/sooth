@@ -42,7 +42,18 @@ test("should stream live words, then the result, then a recording only the recov
   expect(searchParams.getAll("keyterm")).toEqual(["Threa", "getUserById"])
 
   const [recording] = await recordings(server, user)
-  expect(recording).toMatchObject({ id: takeId, durationMs: 1200, transcriptionModel: "deepgram/nova-3" })
+  // The words and the instructions are only in the sealed payload, as the server can read the rest.
+  expect(recording as object).toEqual({
+    id: takeId,
+    number: 1,
+    createdAt: expect.any(Number),
+    durationMs: 1200,
+    transcriptionModel: "deepgram/nova-3",
+    cleanupModel: "openai/gpt-6-luna",
+    cleanupLevel: "full",
+    audioBytes: expect.any(Number),
+    payload: expect.any(String),
+  })
   const { privateKey } = user.identity
   const sealedPayload = fromBase64(recording!.payload)
   const payload = await open(privateKey, sealedPayload, recordingAad(user.id, takeId, "payload"))

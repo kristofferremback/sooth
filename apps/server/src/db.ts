@@ -148,7 +148,27 @@ const MIGRATIONS: (string | ((db: Database, keys: Keys) => void))[] = [
   CREATE TABLE abandoned_blobs (key TEXT PRIMARY KEY) STRICT;
   `,
   lockEverything,
+  forgetSettings,
 ]
+
+/** Recordings were saved with all the settings of their account, where only the models belong. */
+function forgetSettings(db: Database, keys: Keys): void {
+  type Row = { user_id: string; id: string; content: Uint8Array }
+  for (const { user_id, id, content } of db.query<Row, []>("SELECT user_id, id, content FROM recordings").all()) {
+    const keyId = `${user_id}/${id}`
+    // It was deleted after the backup that this database came from.
+    if (!keys.has(keyId)) continue
+    const { createdAt, durationMs, transcriptionModel, cleanupModel, cleanupLevel, audioBytes, payload } = JSON.parse(
+      keys.unlock(keyId, content).toString(),
+    )
+    const kept = { createdAt, durationMs, transcriptionModel, cleanupModel, cleanupLevel, audioBytes, payload }
+    db.query("UPDATE recordings SET content = ? WHERE user_id = ? AND id = ?").run(
+      keys.lock(keyId, Buffer.from(JSON.stringify(kept))),
+      user_id,
+      id,
+    )
+  }
+}
 
 /** From here on `email`, `name`, `locked_key` and `content` are locked by the server. See keys.ts. */
 function lockEverything(db: Database, keys: Keys): void {
