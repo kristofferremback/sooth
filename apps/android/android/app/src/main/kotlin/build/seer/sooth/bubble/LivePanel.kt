@@ -184,7 +184,7 @@ class LivePanel(
             // It can't move between its two places.
             if (Size.MINIMAL in listOf(was, value)) now.note = 0f
             // Out of sight nothing has to change.
-            if (value != Size.MINIMAL) line.leavesTidied = value == Size.FULL
+            if (value != Size.MINIMAL) line.hasTextAbove = value == Size.FULL
             if (was == Size.MINIMAL) line.settle()
             mouth.contentDescription = context.getString(
                 when (value) {
@@ -256,7 +256,7 @@ class LivePanel(
         if (eaten) {
             stone.expression = Expression.EATING
             // The large card folds down to the line, which is what gets eaten.
-            line.leavesTidied = false
+            line.hasTextAbove = false
         }
         aim()
     }

@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./allowance": "./src/allowance.ts",
     "./api": "./src/api.ts",
+    "./diff": "./src/diff.ts",
     "./example": "./src/example.ts",
     "./find": "./src/find.ts",
     "./devices": "./src/devices.ts",

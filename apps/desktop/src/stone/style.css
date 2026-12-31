@@ -149,6 +149,7 @@ button {
   position: absolute;
   color: var(--quiet);
   transition:
+    left 0.3s cubic-bezier(0.3, 0, 0.2, 1),
     color 0.4s linear,
     opacity 0.4s linear;
   animation: appear 0.38s cubic-bezier(0.3, 0, 0.2, 1) backwards;
@@ -159,7 +160,7 @@ button {
 }
 
 /* They are in the text above the line now. */
-.full .track .tidied {
+.full .track .above {
   opacity: 0;
 }
 

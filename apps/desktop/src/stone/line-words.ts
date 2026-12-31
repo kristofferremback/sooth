@@ -1,23 +1,49 @@
+import { matchWords } from "@sooth/client/diff"
 import type { Words } from "../shared"
 
 /** More than fit on any line. */
 const MOST = 60
 
-/** A word on the line. `index` counts from the start of the take, so that a corrected guess keeps its place. */
 export interface LineWord {
-  index: number
   text: string
   settled: boolean
-  tidied: boolean
+  /** In the text above the line. */
+  above: boolean
 }
 
-/** The last words heard, one by one. Those that the tidied text already stands for are marked. */
+/** The last words of the take: as they would be typed, and after those the ones that nobody tidied up yet. */
 export function lineWords({ settled, partial, tidied }: Words): LineWord[] {
-  const covers = tidied?.covers ?? settled.length
-  return [...`${settled} ${partial}`.matchAll(/\S+/g)]
-    .map(({ 0: text, index: from }, index) => {
-      const to = from + text.length
-      return { index, text, settled: to <= settled.length, tidied: to <= covers }
-    })
-    .slice(-MOST)
+  const words = (text: string, settled: boolean, above: boolean) =>
+    (text.match(/\S+/g) ?? []).map((text) => ({ text, settled, above }))
+  return [
+    ...words(tidied?.text ?? settled, true, true),
+    ...words(tidied ? settled.slice(tidied.covers) : "", true, false),
+    ...words(partial, false, false),
+  ].slice(-MOST)
 }
+
+/**
+ * For each of the `next` words the index of the one in `shown` whose place it takes, or null for a new one. The others
+ * leave. A word that was heard or written in another way takes the place of the one before it.
+ */
+export function takePlaces(shown: string[], next: string[]): (number | null)[] {
+  const places: (number | null)[] = next.map(() => null)
+  const matches = matchWords(shown.map(bare), next.map(bare))
+  let from = 0
+  let to = 0
+  for (const [i, j] of [...matches, [shown.length, next.length] as const]) {
+    // What is before the first match has glided out at the start, so there the last ones belong together.
+    const late = to === 0 && matches.length ? i - from - (j - to) : 0
+    for (let at = to; at < j; at++) {
+      const place = from + at - to + late
+      if (place >= from && place < i) places[at] = place
+    }
+    if (j < next.length) places[j] = i
+    from = i + 1
+    to = j + 1
+  }
+  return places
+}
+
+/** Without what tidying up changes in a word that stays. */
+const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "") || word

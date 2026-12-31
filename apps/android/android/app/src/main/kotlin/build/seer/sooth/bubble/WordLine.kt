@@ -9,22 +9,29 @@ import android.view.ViewOutlineProvider
 import android.view.animation.AnimationUtils
 import androidx.core.graphics.ColorUtils
 import build.seer.sooth.R
+import kotlin.math.abs
 
 private const val APPEAR_MS = 380f
 private const val STAGGER_MS = 70f
 private const val STAGGERED = 6
 private const val CHANGE_MS = 400f
 private const val GLIDE_MS = 190f
+private const val SLIDE_MS = 90f
 private const val FADE_DP = 36f
 private const val FADE_AT_END = 0.4f
 
 /** One line of words that glides along as they come. */
 @SuppressLint("ViewConstructor")
 class WordLine(context: Context, private val look: Look) : View(context) {
-    private class Word(val index: Int, var text: String, var width: Float) {
+    private class Word {
+        var text = ""
+        var width = 0f
         var left = 0f
         var settled = false
-        var tidied = false
+        var above = false
+
+        /** How far it still is from there. */
+        var away = 0f
 
         /** Each goes from 0 to 1. Below 0 it waits for its turn. */
         var shown = 0f
@@ -42,8 +49,8 @@ class WordLine(context: Context, private val look: Look) : View(context) {
     private var glided = 0f
     private var steppedAt = 0L
 
-    /** Words that are in the text above the line leave it. */
-    var leavesTidied = false
+    /** Whether there is a text above the line, which its words leave for. */
+    var hasTextAbove = false
         set(value) {
             field = value
             invalidate()
@@ -65,30 +72,47 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun getLeftFadingEdgeStrength() = (glided / look.px(FADE_DP)).coerceIn(0f, 1f)
+    override fun getLeftFadingEdgeStrength() = ((glided - start()) / look.px(FADE_DP)).coerceIn(0f, 1f)
 
     override fun getRightFadingEdgeStrength() = if (words.isEmpty()) 0f else FADE_AT_END
 
-    fun show(latest: List<LineWord>) {
-        val first = latest.firstOrNull()?.index ?: 0
-        val end = latest.lastOrNull()?.index ?: -1
-        words.removeAll { it.index < first || it.index > end }
-        // A guess with fewer words brings back older ones, which have long glided out.
-        val next = latest.dropWhile { it.index < (words.firstOrNull()?.index ?: 0) }
-        var left = words.firstOrNull()?.left ?: 0f
-        if (words.isEmpty()) glided = 0f
-        val known = words.size
+    fun show(next: List<LineWord>) {
+        val shown = words.toList()
+        val start = start()
+        val places = takePlaces(shown.map { it.text }, next.map { it.text })
+        val known = places.indexOfLast { it != null }
+        words.clear()
         for ((i, new) in next.withIndex()) {
-            val word = words.getOrNull(i) ?: Word(new.index, "", 0f).also {
-                it.shown = -(i - maxOf(known, next.size - STAGGERED)).coerceAtLeast(0) * STAGGER_MS / APPEAR_MS
-                words += it
+            val word = places[i]?.let { shown[it] } ?: Word().also {
+                val turn = i - maxOf(known + 1, next.size - STAGGERED)
+                it.shown = -turn.coerceAtLeast(0) * STAGGER_MS / APPEAR_MS
+                it.sure = if (new.settled) 1f else 0f
+                it.gone = if (new.above && hasTextAbove) 1f else 0f
             }
             if (word.text != new.text) {
                 word.text = new.text
                 word.width = paint.measureText(new.text)
             }
             word.settled = new.settled
-            word.tidied = new.tidied
+            word.above = new.above
+            words += word
+        }
+        fun widthOf(words: List<Word>) = words.fold(0f) { sum, word -> sum + word.width + space }
+        var left = start
+        // Once the start can't be seen any more, the last word that was there already stays where it is, so that changing
+        // the ones before it doesn't move what someone reads. Unless too little is left to read.
+        if (known >= 0 && glided > start) {
+            left = words[known].left - widthOf(words.take(known))
+            val gap = glided + width - left - widthOf(words)
+            if (gap > width / 2) left += gap
+            left = minOf(left, glided)
+        }
+        if (known < 0) {
+            left = 0f
+            glided = 0f
+        }
+        for ((i, word) in words.withIndex()) {
+            if (places[i] != null) word.away += word.left - left
             word.left = left
             left += word.width + space
         }
@@ -97,9 +121,11 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         invalidate()
     }
 
+    private fun start() = words.firstOrNull()?.left ?: 0f
+
     /** Shows everything as it will be in the end. */
     fun settle() {
-        for (word in words) step(word, Float.MAX_VALUE)
+        for (word in words) step(word, Long.MAX_VALUE)
         glided = maxOf(glided, goal())
     }
 
@@ -111,14 +137,15 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         return maxOf(0f, last.left + last.width + look.px(FADE_DP) * FADE_AT_END / 2 - width)
     }
 
-    private fun step(word: Word, ms: Float): Boolean {
+    private fun step(word: Word, ms: Long): Boolean {
         word.shown = minOf(1f, word.shown + ms / APPEAR_MS)
         val sure = if (word.settled) 1f else 0f
-        val gone = if (word.tidied && leavesTidied) 1f else 0f
+        val gone = if (word.above && hasTextAbove) 1f else 0f
         val part = ms / CHANGE_MS
         word.sure += (sure - word.sure).coerceIn(-part, part)
         word.gone += (gone - word.gone).coerceIn(-part, part)
-        return word.shown < 1f || word.sure != sure || word.gone != gone
+        word.away = if (abs(word.away) < 0.3f) 0f else word.away * (1 - follow(ms, SLIDE_MS))
+        return word.shown < 1f || word.sure != sure || word.gone != gone || word.away != 0f
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -141,8 +168,8 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         }
         for (i in words.indices) {
             val word = words[i]
-            if (step(word, if (look.moves) ms.toFloat() else Float.MAX_VALUE)) moving = true
-            val left = word.left - glided
+            if (step(word, if (look.moves) ms else Long.MAX_VALUE)) moving = true
+            val left = word.left + word.away - glided
             if (left + word.width < 0 || left > width) continue
             paint.color = ColorUtils.blendARGB(look.quiet, look.ink, word.sure)
             paint.alpha = (255 * MORPH.getInterpolation(word.shown.coerceIn(0f, 1f)) * (1 - word.gone)).toInt()
