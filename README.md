@@ -239,6 +239,26 @@ The server uses its keys from `local.db` on the volume, and keeps one copy of ea
 empty volume it gets the database from the backup and the keys from there. Deleting only works for good if nothing else
 keeps them: don't back up the volume, and use a bucket that doesn't keep old versions. A lost key can't be replaced.
 
+Once a day the server restores the backup into a temporary folder, and checks that it is whole and up to date and that
+every key has its copy. `/healthz/backup` answers 503 when that hasn't worked for 26 hours. The workflow "Backup" asks
+for it every day, and GitHub emails whoever last changed its schedule when it fails. GitHub also stops running it after
+60 days without a commit, and says so by email. The logs have the reason as `backup_check_failed`.
+
+### Another server
+
+For when the machine or the volume is lost, or to move. Everything is in the bucket: the audio, the database under
+`litestream/` and the keys under `keys/`.
+
+1. Make sure the old server is stopped and stays that way. Two servers that write to one bucket destroy the backup.
+2. Start this repository's Dockerfile anywhere, with an empty volume at `DATA_DIR` and the same variables. The bucket's
+   are enough to get the data back. With another `SESSION_SECRET` people have to sign in again in their browsers.
+   Railway has the variables of the old service; keep a copy of them somewhere else too.
+3. Look in the logs for `keys_restored` with a count, and then `listening`. It takes a few seconds.
+4. Point the domain at it. The apps know the server by that name, so they go on by themselves.
+
+It has everything up to a second or so before the old one was lost. To try it without touching the live one, copy the
+bucket and use the copy.
+
 The page about who can see what names the commit that the web app was built from, and the Android app names its own under
 Settings. A build with changes that aren't committed says that it doesn't know.
 

@@ -24,6 +24,10 @@ export interface Timing {
   saveRetryDelaysMs: readonly number[]
   /** How long until a copy of a key that couldn't be written or deleted is tried again. */
   keyRetryMs: number
+  /** How often it is looked whether the backup has to be tried again. */
+  backupLookMs: number
+  /** How long a change has to get into the backup. */
+  backupCopyMs: number
   shutdownMs: number
   /** How often a device asks whether its sign-in was approved. */
   devicePollMs: number
@@ -46,6 +50,8 @@ export const DEFAULT_TIMING: Timing = {
   lessonMs: 8_000,
   saveRetryDelaysMs: [500, 2_000],
   keyRetryMs: 10_000,
+  backupLookMs: 10 * 60 * 1000,
+  backupCopyMs: 15_000,
   shutdownMs: 10_000,
   devicePollMs: 2_000,
   emailCodeMs: 10 * 60 * 1000,

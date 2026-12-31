@@ -2,6 +2,7 @@ import type { BunRequest, Server, ServerWebSocket } from "bun"
 import { FRAME_HEADER_BYTES, MAX_FRAME_AUDIO_BYTES, type Change } from "@sooth/protocol"
 import { createApiRoutes, type Handler, type Routes } from "./api"
 import { Auth, redirect } from "./auth"
+import { BackupCheck, restoreWithLitestream, type RestoreBackup } from "./backup-check"
 import { createBlobs } from "./blobs"
 import { OPENROUTER } from "./cleanup"
 import type { Config } from "./config"
@@ -42,6 +43,7 @@ export interface ServerDeps {
   openRouterUrl?: string
   workOsUrl?: string
   latestReleaseUrl?: string
+  restoreBackup?: RestoreBackup
 }
 
 export interface SoothServer {
@@ -59,6 +61,10 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   const local = openLocalDatabase(config.dataDir)
   const keys = await Keys.open(local, blobs, timing.keyRetryMs, log)
   const store: Store = { db: openDatabase(config.dataDir, keys), local, keys }
+  // Without a bucket there is no backup.
+  const restoreBackup =
+    deps.restoreBackup ?? (config.blobs.kind === "s3" ? restoreWithLitestream(config.dataDir) : null)
+  const backupCheck = restoreBackup && new BackupCheck(store, restoreBackup, timing, log)
   const workOs =
     config.auth.kind === "workos"
       ? new WorkOs(config.auth.apiKey, config.auth.clientId, deps.workOsUrl ?? WORKOS_URL, log)
@@ -145,6 +151,14 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
         return new Response("ok")
       },
     },
+    // Apart from the server's own health: a broken backup must not take it down.
+    "/healthz/backup": {
+      GET: () => {
+        if (!backupCheck) throw notFound("Backup")
+        if (!backupCheck.works) throw new HttpError(503, "backup_broken", "The backup hasn't been restored for a day")
+        return new Response("ok")
+      },
+    },
     "/login": { GET: (req) => auth.login(new URL(req.url).searchParams.get("next") ?? "/") },
     "/auth/callback": { GET: callback },
     // An invite is for an email address, so signing in with that address is all it takes.
@@ -193,8 +207,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
     websocket: {
       maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
       open: (ws) => (isTake(ws) ? takes.handler.open(ws) : isLive(ws) && live.handler.open(ws)),
-      message: (ws, data) =>
-        isTake(ws) ? takes.handler.message(ws, data) : isLive(ws) && live.handler.message(ws, data),
+      message: (ws, data) => (isTake(ws) ? takes.handler.message(ws, data) : isLive(ws) && live.handler.message(ws, data)),
       close: (ws) => (isTake(ws) ? takes.handler.close(ws) : isLive(ws) && live.handler.close(ws)),
     },
   } as Bun.Serve.Options<SocketData>)
@@ -208,6 +221,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       // Closes at once. Its promise never resolves after a server-side ws.close() (Bun 1.3.14), so it isn't awaited.
       void server.stop(true)
       await signIn?.emailCodes.close()
+      await backupCheck?.stop()
       await keys.close()
       store.db.close()
       local.close()
