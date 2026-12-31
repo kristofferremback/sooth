@@ -1,6 +1,6 @@
 import { downloadUrl } from "@sooth/protocol"
 import type { ReactNode } from "react"
-import { Screen, Section } from "./ui"
+import { CopyButton, Screen, Section } from "./ui"
 
 type System = "mac" | "linux" | "android"
 
@@ -12,16 +12,28 @@ function thisSystem(): System | null {
   return userAgent.includes("Linux") ? "linux" : null
 }
 
+const INSTALL = "curl -fsSL https://sooth.seer.build/install.sh | sh"
+
 function Mac({ button }: { button: string }) {
   return (
     <Section title="Mac">
       <p className="quiet">For Macs with an Apple chip (M1 or later) and macOS 13 or later.</p>
-      <a className={button} href={downloadUrl("sooth.dmg")}>
-        Download for Mac
-      </a>
+      <p>Run this in Terminal, also to update:</p>
+      <p>
+        <code className="key">{INSTALL}</code>
+      </p>
+      <CopyButton text={INSTALL} label="Copy command" look={button} />
+      <p>
+        It puts the newest Sooth in your Applications folder and opens it.{" "}
+        <a href="/install.sh">Read what it does</a> first if you like.
+      </p>
+      <p>
+        Or <a href={downloadUrl("sooth.dmg")}>download it for Mac</a> yourself. Your Mac then stops it every time you
+        update, because Apple hasn’t checked it:
+      </p>
       <ol className="steps">
         <li>Open the file and drag Sooth to Applications. If you’re updating, quit Sooth first.</li>
-        <li>Open Sooth. Your Mac stops it, because Apple hasn’t checked it. Don’t move it to the trash.</li>
+        <li>Open Sooth. When your Mac stops it, don’t move it to the trash.</li>
         <li>
           In System Settings, go to <b>Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b> and confirm.
         </li>

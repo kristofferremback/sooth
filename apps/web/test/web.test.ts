@@ -1223,10 +1223,10 @@ test("should tell anyone who can see what, before they sign in", async () => {
 test("should offer the app for the computer that someone is on first, before they sign in", async () => {
   const server = startServer()
   const files = "https://github.com/kristofferremback/sooth/releases/latest/download"
-  for (const [system, name, file] of [
-    ["Macintosh; Intel Mac OS X 10_15_7", "Mac", "sooth.dmg"],
-    ["X11; Linux x86_64", "Linux", "sooth.deb"],
-    ["Linux; Android 17", "Android", null],
+  for (const [system, name] of [
+    ["Macintosh; Intel Mac OS X 10_15_7", "Mac"],
+    ["X11; Linux x86_64", "Linux"],
+    ["Linux; Android 17", "Android"],
   ] as const) {
     const visitor = await Visitor.open(server, `Mozilla/5.0 (${system}) AppleWebKit/537.36 Chrome/150.0.0.0`)
     const { page } = visitor
@@ -1236,12 +1236,16 @@ test("should offer the app for the computer that someone is on first, before the
     expect((await page.reload())!.status()).toBe(200)
     await page.getByRole("heading", { level: 2 }).first().waitFor()
     expect(await page.getByRole("heading", { level: 2 }).first().innerText()).toBe(name)
-    expect(await page.getByRole("link", { name: /^Download for/ }).count()).toBe(2)
-    if (file) {
-      const button = page.getByRole("link", { name: `Download for ${name}` })
-      expect(await button.getAttribute("href")).toBe(`${files}/${file}`)
-      expect(await button.getAttribute("class")).toBe("primary")
-    }
+    const linux = page.getByRole("link", { name: "Download for Linux" })
+    expect(await linux.getAttribute("href")).toBe(`${files}/sooth.deb`)
+    expect(await linux.getAttribute("class")).toBe(name === "Linux" ? "primary" : "tool")
+    expect(await page.getByRole("link", { name: "download it for Mac" }).getAttribute("href")).toBe(`${files}/sooth.dmg`)
+    const copy = page.getByRole("button", { name: "Copy command" })
+    expect(await copy.getAttribute("class")).toBe(name === "Mac" ? "primary" : "tool")
+    await visitor.see("curl -fsSL https://sooth.seer.build/install.sh | sh")
+    const script = await page.request.get("/install.sh")
+    expect(script.headers()["content-type"]).toStartWith("text/plain")
+    expect(await script.text()).toStartWith("#!/bin/sh")
     await visitor.finish()
   }
 }, 20_000)

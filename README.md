@@ -199,7 +199,9 @@ The workflow "Release" builds and signs the app with that version and attaches t
 failed jobs again within a day, or all of them later.
 
 A desktop release stays a pre-release until its files are there, so that sooth.seer.build/download keeps offering the one
-before. The desktop app asks its server a few times a day whether there is a newer version, and says so once.
+before. For a Mac it offers `apps/web/src/public/install.sh`, which gets the newest one from GitHub: the app isn't
+notarized, and macOS stops it when a browser has downloaded it. The desktop app asks its server a few times a day whether
+there is a newer version, and says so once.
 
 Publish an Android release as a pre-release and leave it one, because the download page and the desktop app follow
 GitHub's latest release. It needs a newer commit than the last one: Google Play takes each only once, so running all
