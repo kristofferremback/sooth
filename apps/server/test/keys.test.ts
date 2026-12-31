@@ -294,3 +294,33 @@ test("should lock what a database from before has in the open, and lose none of 
   for (const text of ["@example.com", "Ann's", "content\0", "lockedkey", "light"])
     expect(bytes.includes(text)).toBe(false)
 })
+
+test("should forget the words and instructions that it once kept with each recording", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const id = await dictate(server, user)
+  const before = await read<object>(server, `/api/recordings/${id}`, user.token)
+  await server.stop()
+  const local = openLocalDatabase(server.dir)
+  // They are here already, so it neither reads nor writes a copy.
+  const keys = await Keys.open(local, {} as Blobs, 1_000, () => {})
+  const keyId = `${user.id}/${id}`
+  const db = new Database(join(server.dir, "sooth.db"))
+  const content = () => {
+    const [row] = db.query<{ content: Uint8Array }, []>("SELECT content FROM recordings").all()
+    return JSON.parse(keys.unlock(keyId, row!.content).toString()) as object
+  }
+  const kept = content()
+  const settings = { words: ["Threa"], mishearings: [], onlyMyVoice: false, cleanupInstructions: "Write in Swedish" }
+  db.query("UPDATE recordings SET content = ?").run(
+    keys.lock(keyId, Buffer.from(JSON.stringify({ ...kept, ...settings }))),
+  )
+  db.run("PRAGMA user_version = 6")
+
+  await server.start()
+  expect(content()).toEqual(kept)
+  expect(await read<object>(server, `/api/recordings/${id}`, user.token)).toEqual(before)
+  db.close()
+  await keys.close()
+  local.close()
+})
