@@ -103,7 +103,7 @@ test("should lose nothing of someone who doesn't pause, and hear no silence", as
 test("should not wait for a part of a sentence to be heard once all of it is said", async () => {
   const gateway = newGateway()
   const { models } = gateway
-  models.hearMs = 300
+  models.hearMs = 1000
   const take = await openTake(gateway.link())
   const begun = talk(1, 2)
   await sendLive(take, begun)

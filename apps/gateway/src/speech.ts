@@ -58,6 +58,8 @@ interface Piece {
   closed: boolean
   /** What was heard in the first so many of its levels. */
   heard: { count: number; text: string }
+  /** How many of them are being heard, and what stops that. */
+  hearing: { count: number; abort: AbortController } | null
 }
 
 const newPiece = (startMs: number): Piece => ({
@@ -67,7 +69,11 @@ const newPiece = (startMs: number): Piece => ({
   spokenTo: null,
   closed: false,
   heard: { count: 0, text: "" },
+  hearing: null,
 })
+/** Whether the first `count` levels have all that was said in it so far. */
+const hasAll = ({ spokenTo, levels }: Piece, count: number) =>
+  spokenTo === null || count >= Math.min(spokenTo + KEEP_AFTER, levels.length)
 const endOf = (piece: Piece) => piece.startMs + piece.levels.length * LEVEL_MS
 
 class PieceSession implements Session {
@@ -98,11 +104,14 @@ class PieceSession implements Session {
     this.recent = this.recent.slice(-QUIET_WITHIN)
     this.listen(piece)
     this.cut(piece)
+    if (piece.closed) this.stopHearingAnythingElse(piece)
     this.more.resolve()
   }
 
   flush(): void {
-    this.pieces.at(-1)!.closed = true
+    const piece = this.pieces.at(-1)!
+    piece.closed = true
+    this.stopHearingAnythingElse(piece)
     this.more.resolve()
   }
 
@@ -157,8 +166,8 @@ class PieceSession implements Session {
           this.close()
           return this.events.ended()
         }
-        const { closed, spokenTo, heard } = piece
-        const isHeard = spokenTo === null || heard.count >= Math.min(spokenTo + KEEP_AFTER, piece.levels.length)
+        const { closed, heard } = piece
+        const isHeard = hasAll(piece, heard.count)
         if (closed && isHeard) {
           this.pieces.shift()
           this.events.final(heard.text, endOf(piece))
@@ -178,10 +187,26 @@ class PieceSession implements Session {
     }
   }
 
+  /** Someone waits for exactly this piece now, and it has to be heard again if this is less of it, or more. */
+  private stopHearingAnythingElse(piece: Piece): void {
+    const { hearing } = piece
+    if (hearing && (hearing.count > piece.levels.length || !hasAll(piece, hearing.count))) hearing.abort.abort()
+  }
+
   private async hearSoFar(piece: Piece): Promise<void> {
     this.nextLiveAt = performance.now() + LIVE_EVERY_MS
     const { length: count } = piece.levels
-    const text = await this.hear(piece.pcm.view().slice(), this.closing.signal)
+    const abort = new AbortController()
+    piece.hearing = { count, abort }
+    let text: string
+    try {
+      text = await this.hear(piece.pcm.view().slice(), AbortSignal.any([this.closing.signal, abort.signal]))
+    } catch (error) {
+      if (abort.signal.aborted) return
+      throw error
+    } finally {
+      piece.hearing = null
+    }
     if (this.closing.signal.aborted) return
     // It was cut in the meantime, before where this ends.
     if (count > piece.levels.length) return
