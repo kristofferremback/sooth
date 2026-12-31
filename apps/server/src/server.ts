@@ -172,7 +172,8 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   )
 
   const fallback: Handler = (req) => {
-    if (!web || req.method !== "GET" || new URL(req.url).pathname.startsWith("/api/")) throw notFound("Page")
+    if (!web || !["GET", "HEAD"].includes(req.method) || new URL(req.url).pathname.startsWith("/api/"))
+      throw notFound("Page")
     return web(req)
   }
 

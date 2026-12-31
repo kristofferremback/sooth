@@ -274,6 +274,18 @@ export function CopyIcon({ text }: { text: string }) {
   )
 }
 
+/** For a terminal, or for a file. */
+export function Command({ children }: { children: string }) {
+  return (
+    <div className="command">
+      <pre>
+        <code>{children}</code>
+      </pre>
+      <CopyIcon text={children} />
+    </div>
+  )
+}
+
 /** The label is for who can't see the icon, and shows under the pointer. */
 export function IconButton({ icon, label, ...props }: { icon: IconName; label: string } & ComponentProps<"button">) {
   return (

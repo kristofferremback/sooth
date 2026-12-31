@@ -1,5 +1,6 @@
 import { mkdir, readdir, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative } from "node:path"
+import { prerender } from "./prerender"
 
 const DIST = join(import.meta.dir, "dist")
 const SOURCE = join(import.meta.dir, "src")
@@ -16,10 +17,14 @@ const PATHS = [
   "/transparency",
   "/privacy",
   "/download",
+  "/own-models",
   "/delete-account",
   "/recovery-key",
   "/connect",
 ]
+
+/** For agents, which start at the address of the site. */
+const OVERVIEW = "/llms.txt"
 
 /** Every file of the built app by its URL path. */
 export type WebFiles = Map<string, Blob>
@@ -52,7 +57,8 @@ async function buildWeb(): Promise<WebFiles> {
     },
   })
   const files: WebFiles = new Map(outputs.map((output) => [output.path.replace(/^\.?\/?/, "/"), output]))
-  return new Map([...files, ...(await readFiles(PUBLIC))])
+  const pages = prerender(await files.get(HTML)!.text())
+  return new Map([...files, ...pages, ...(await readFiles(PUBLIC))])
 }
 
 /** Runs `bun run build` in its own process: Bun 1.3.14 can't resolve workspace packages in a second build in one. */
@@ -70,7 +76,9 @@ export async function readWeb(): Promise<WebFiles> {
 async function readFiles(directory: string): Promise<WebFiles> {
   // A browser shows a script that is text, and downloads any other.
   const typeOf = (name: string) => (name.endsWith(".sh") ? { type: "text/plain;charset=utf-8" } : undefined)
-  return new Map((await readdir(directory)).map((name) => [`/${name}`, Bun.file(join(directory, name), typeOf(name))]))
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true })
+  const names = entries.filter((entry) => entry.isFile()).map((entry) => relative(directory, join(entry.parentPath, entry.name)))
+  return new Map(names.map((name) => [`/${name}`, Bun.file(join(directory, name), typeOf(name))]))
 }
 
 interface SignInFailure {
@@ -84,13 +92,23 @@ export function serveWeb(getFiles: (path: string) => WebFiles | Promise<WebFiles
   return async (req: Request, failure?: SignInFailure): Promise<Response> => {
     const { pathname } = new URL(req.url)
     const files = await getFiles(pathname)
-    const file = pathname !== HTML && files.get(pathname)
+    const file = !pathname.endsWith(".html") && files.get(pathname)
     if (file) {
       const hashed = /-[0-9a-z]{8}\.\w+$/.test(pathname)
       const caching = hashed ? "public, max-age=31536000, immutable" : "no-cache"
       return compressed(req, file, { "cache-control": caching })
     }
-    let html = await files.get(HTML)!.text()
+    const asMarkdown = pathname === "/" ? OVERVIEW : `${pathname}.md`
+    const markdown = files.get(asMarkdown)
+    const headers: Record<string, string> = { "cache-control": "no-store" }
+    if (markdown) {
+      headers.vary = "accept"
+      headers.link = `<${OVERVIEW}>; rel="describedby"; type="text/plain", <${asMarkdown}>; rel="alternate"; type="text/markdown"`
+      if (!failure && req.headers.get("accept")?.includes("text/markdown")) {
+        return compressed(req, new Blob([markdown], { type: "text/markdown;charset=utf-8" }), headers)
+      }
+    }
+    let html = await (files.get(`${pathname}.html`) ?? files.get(HTML)!).text()
     if (failure) {
       const { error, next } = failure
       const data = `data-code="${error.code}" data-next="${Bun.escapeHTML(next)}"`
@@ -99,7 +117,7 @@ export function serveWeb(getFiles: (path: string) => WebFiles | Promise<WebFiles
     }
     const status = failure?.error.status ?? (PATHS.includes(pathname) ? 200 : 404)
     const page = new Blob([html], { type: "text/html;charset=utf-8" })
-    return compressed(req, page, { "cache-control": "no-store" }, status)
+    return compressed(req, page, headers, status)
   }
 }
 
@@ -115,7 +133,12 @@ async function compressed(
   }
   return new Response(Bun.gzipSync(await file.arrayBuffer()), {
     status,
-    headers: { ...headers, "content-type": file.type, "content-encoding": "gzip", vary: "accept-encoding" },
+    headers: {
+      ...headers,
+      "content-type": file.type,
+      "content-encoding": "gzip",
+      vary: [headers.vary, "accept-encoding"].filter(Boolean).join(", "),
+    },
   })
 }
 

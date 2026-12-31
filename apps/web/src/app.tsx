@@ -15,6 +15,7 @@ import { canUsePasskeys } from "./passkey"
 import { Privacy } from "./privacy"
 import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
+import { RunModels } from "./run-models"
 import { SettingsScreen } from "./settings"
 import { NoTakes, Takes } from "./takes"
 import { Transparency } from "./transparency"
@@ -61,6 +62,7 @@ export function App() {
     if (pathname === "/transparency") return <Transparency />
     if (pathname === "/privacy") return <Privacy />
     if (pathname === "/download") return <Download />
+    if (pathname === "/own-models") return <RunModels />
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">

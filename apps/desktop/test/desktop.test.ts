@@ -285,9 +285,11 @@ test("should have someone's own models do it all once another device has connect
   gateway.models.tidyUp = () => completion("Horse1.")
   const api = new Api(server.baseUrl, user.token)
   const { settings } = await LiveSettings.load(api, accountKeys(user.id, user.identity).pieces)
-  await settings.connectGateway(gateway.link())
   const window = await computer.window()
   await window.press("Settings")
+  await window.press("Run your own models")
+  await computer.opensInBrowser(`${server.baseUrl}/own-models`)
+  await settings.connectGateway(gateway.link())
   await window.see("Your own models")
 
   await desk.write("text")

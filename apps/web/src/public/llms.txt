@@ -1,0 +1,19 @@
+# Sooth
+
+> Sooth is a dictation app for Android, Mac and Linux that turns the way you talk into the way you write. Recordings are stored locked, and only their owner's key opens them. It can use speech and text models on someone's own computer instead of its own.
+
+Every page here also comes as Markdown: put `.md` after its address, or ask for `text/markdown`. Dictating, the history and the settings need an account, which a person signs in to in a browser or an app.
+
+## Guides
+
+- [Run your own models](https://sooth.seer.build/own-models.md): how to run a speech model and a text model on Linux or macOS and connect Sooth to them, with a part for agents that do this for someone
+- [Get Sooth](https://sooth.seer.build/download.md): how to install and update the apps
+
+## Privacy
+
+- [Who can see what](https://sooth.seer.build/transparency.md): what the server, the model companies and whoever runs Sooth get to see
+- [Privacy policy](https://sooth.seer.build/privacy.md)
+
+## Optional
+
+- [Source code](https://github.com/kristofferremback/sooth): everything, with a README about the command line program and running a server of your own

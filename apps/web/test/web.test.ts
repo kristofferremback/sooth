@@ -1393,12 +1393,50 @@ test("should offer the app for the computer that someone is on first, before the
     const copy = page.getByRole("button", { name: "Copy command" })
     expect(await copy.getAttribute("class")).toBe(name === "Mac" ? "primary" : "tool")
     await visitor.see("curl -fsSL https://sooth.seer.build/install.sh | sh")
+    await page.getByRole("link", { name: "How to run them" }).click()
+    await visitor.heading("Run your own models")
     await visitor.see("curl -fsSL https://sooth.seer.build/gateway.sh | sh")
-    for (const path of ["/install.sh", "/gateway.sh"]) {
-      const script = await page.request.get(path)
-      expect(script.headers()["content-type"]).toStartWith("text/plain")
-      expect(await script.text()).toStartWith("#!/bin/sh")
-    }
     await visitor.finish()
   }
 }, 20_000)
+
+test("should tell whoever runs no scripts the same, as a page and as Markdown", async () => {
+  const server = startServer()
+  const get = (path: string, accept = "*/*") => server.request("GET", path, null, undefined, { accept })
+  const text = async (path: string, type: string, accept?: string) => {
+    const res = await get(path, accept)
+    expect([path, res.status, res.headers.get("content-type")?.split(";")[0]]).toEqual([path, 200, type])
+    return res.text()
+  }
+  const sitemap = await text("/sitemap.xml", "application/xml")
+  const paths = [...sitemap.matchAll(/<loc>https:\/\/sooth\.seer\.build(.+?)<\/loc>/g)].map(([, path]) => path!)
+  expect(paths).toEqual(["/", "/own-models", "/download", "/transparency", "/privacy"])
+  const context = await browser.newContext({ baseURL: server.baseUrl, javaScriptEnabled: false })
+  const page = await context.newPage()
+  for (const path of paths.slice(1)) {
+    await page.goto(path)
+    const title = await page.getByRole("heading", { level: 1 }).innerText()
+    const markdown = await text(path, "text/markdown", "text/markdown, text/html;q=0.9")
+    expect(markdown).toStartWith(`# ${title}\n`)
+    expect(markdown).not.toMatch(/\]\(\/|Copy/)
+    expect(await text(`${path}.md`, "text/markdown")).toBe(markdown)
+  }
+  await context.close()
+
+  const overview = await text("/llms.txt", "text/plain")
+  expect(await text("/", "text/markdown", "text/markdown")).toBe(overview)
+  for (const [, path] of overview.matchAll(/\(https:\/\/sooth\.seer\.build(.+?)\)/g)) await text(path!, "text/markdown")
+  expect((await get("/")).headers.get("link")).toContain('</llms.txt>; rel="describedby"')
+  expect((await get("/")).headers.get("vary")).toContain("accept")
+  expect(await text("/robots.txt", "text/plain")).toContain("Sitemap: https://sooth.seer.build/sitemap.xml")
+  for (const path of ["/install.sh", "/gateway.sh"]) expect(await text(path, "text/plain")).toStartWith("#!/bin/sh")
+
+  const { skills } = (await (await get("/.well-known/agent-skills/index.json")).json()) as {
+    skills: { url: string; digest: string }[]
+  }
+  for (const { url, digest } of skills) {
+    const skill = await text(url, "text/markdown")
+    expect(digest).toBe(`sha256:${new Bun.CryptoHasher("sha256").update(skill).digest("hex")}`)
+  }
+  expect((await server.request("HEAD", "/own-models", null)).status).toBe(200)
+})

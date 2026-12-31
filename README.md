@@ -174,38 +174,14 @@ The gateway is a small program for Linux and macOS that takes the server's place
 speech model and a text model of yours, and the apps send it what they would otherwise send to the server. The audio and
 the text then never reach the server, OpenRouter or a transcription provider.
 
-You need ffmpeg, openssl and models that take requests the way OpenAI does. `POST /v1/audio/transcriptions` can be
-whisper.cpp or vLLM, and `POST /v1/chat/completions` can be Ollama, LM Studio, llama.cpp or vLLM. For example, with
-Ollama running already:
+[Run your own models](https://sooth.seer.build/own-models) has the ways to run them, how to connect the gateway, and
+what to do when something is wrong. To have an agent do it, give it
+[the same page as Markdown](https://sooth.seer.build/own-models.md). The page is
+[apps/web/src/run-models.tsx](apps/web/src/run-models.tsx).
 
-```sh
-ollama pull qwen3:8b
-```
-
-And in a terminal that stays open, or as a service:
-
-```sh
-whisper-server -m ggml-large-v3-turbo.bin --port 8080 -l auto --inference-path /v1/audio/transcriptions
-```
-
-Whisper is slow on a computer without a graphics card. Parakeet is much faster there and knows 25 European
-languages, but can't be told your words. [parakeet.cpp](https://github.com/mudler/parakeet.cpp) serves it:
-
-```sh
-parakeet-server --model tdt-0.6b-v3-q4_k.gguf --port 8080
-```
-
-Then install the gateway, or update it, and run the `setup` command that this shows:
-
-```sh
-curl -fsSL https://sooth.seer.build/gateway.sh | sh
-```
-
-`setup` tries both models, keeps the gateway running in the background, and shows a link. Open it on one device where
-you are signed in, such as your phone. The browser asks before it connects the computer, and then every device of your
-account knows it, as a piece that the server can't open. They use it wherever they can reach it, for example over
-Tailscale. `sooth-gateway --help` lists the other commands, such as `link NAME` for someone else's account and `unlink
-NAME` to cut one off.
+`setup` shows a link. The browser that opens it asks before it connects the computer, and then every device of your
+account knows it, as a piece that the server can't open. `sooth-gateway --help` lists the other commands, such as `link
+NAME` for someone else's account and `unlink NAME` to cut one off.
 
 - **Away:** when a device can't reach the gateway, the recording waits on that device until it can. "Use Sooth's models
   meanwhile" under Settings sends it the usual way instead. That is off until someone switches it on.
