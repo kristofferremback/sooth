@@ -32,6 +32,13 @@ export function Privacy() {
           same place, both are part of the text around your cursor.
         </p>
         <p>
+          After Sooth has typed something, your phone or Mac watches that field for up to three minutes, to see whether
+          you correct it. That stays on your device, except when you put other words in the place of up to three that
+          Sooth wrote. Then it sends us those, what you put there and the sentence they’re in, so that a name we got
+          wrong can go into your words. It never does this in password fields, and you can switch it off in the app’s
+          settings.
+        </p>
+        <p>
           When you try your instructions on earlier recordings, your device opens those and sends us all of this again,
           except the sound.
         </p>
@@ -45,7 +52,10 @@ export function Privacy() {
           <li>
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
           </li>
-          <li>Your words, snippets, instructions, pinned recordings and choice of models.</li>
+          <li>
+            Your words and what they were misheard as, your snippets, instructions, pinned recordings and choice of
+            models.
+          </li>
         </ul>
         <p>
           Only your recovery key opens these. We don’t have it, so we can’t read them, or get them back if you lose the
@@ -87,7 +97,7 @@ export function Privacy() {
           </li>
           <li>
             The company that runs the tidy-up model you chose gets the text, your words, instructions and phrases, and
-            what was read from the screen. For GPT that’s{" "}
+            what was read from the screen. It also gets the corrections described above. For GPT that’s{" "}
             <a href="https://openai.com/policies/privacy-policy/">OpenAI</a>, and for Claude it’s <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, or for either of them{" "}
             <a href="https://cloud.google.com/terms/cloud-privacy-notice">Google</a>,{" "}
             <a href="https://aws.amazon.com/privacy">Amazon</a> or{" "}
