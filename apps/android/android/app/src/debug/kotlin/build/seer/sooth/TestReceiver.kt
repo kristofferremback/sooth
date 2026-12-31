@@ -9,6 +9,8 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
 import build.seer.sooth.bubble.BubbleState
 import build.seer.sooth.take.RecentText
+import build.seer.sooth.take.publicKeyOf
+import build.seer.sooth.take.readRecoveryKey
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import kotlin.concurrent.thread
 import org.json.JSONArray
@@ -27,6 +29,10 @@ class TestReceiver : BroadcastReceiver() {
             "sign-in" ->
                 sooth.signIn(intent.getStringExtra("email").orEmpty(), intent.getStringExtra("token").orEmpty(), null)
             "sign-out" -> sooth.signOut()
+            "unlock" -> {
+                val key = intent.getStringExtra("key").orEmpty()
+                sooth.vault.unlock(intent.getStringExtra("user").orEmpty(), publicKeyOf(readRecoveryKey(key)!!), key)
+            }
             "add-recent" -> {
                 val createdAt = System.currentTimeMillis() - intent.getStringExtra("ago").orEmpty().toLong()
                 sooth.recent.add(RecentText("test-$createdAt", intent.getStringExtra("text").orEmpty(), createdAt))

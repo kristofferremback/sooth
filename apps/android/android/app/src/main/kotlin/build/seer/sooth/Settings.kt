@@ -33,6 +33,14 @@ class Settings(context: Context, private val onChange: () -> Unit) {
             onChange()
         }
 
+    /** Whether Sooth watches what it typed for words that someone corrects. Only with [readScreen]. */
+    var learns: Boolean
+        get() = preferences.getBoolean("learns", true)
+        set(value) {
+            preferences.edit { putBoolean("learns", value) }
+            onChange()
+        }
+
     /** Whether someone can say where what they copied goes. */
     var pasteCopied: Boolean
         get() = preferences.getBoolean("paste_copied", false)

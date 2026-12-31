@@ -64,6 +64,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             putBoolean("batteryExempt", isBatteryExempt())
             putBoolean("bubbleShown", sooth.settings.bubbleShown)
             putBoolean("readScreen", sooth.settings.readScreen)
+            putBoolean("learns", sooth.settings.learns)
             putBoolean("pasteCopied", sooth.settings.pasteCopied)
             putInt("unsentTakes", sooth.takes.unsent)
             putInt("lateTakes", sooth.takes.late)
@@ -187,6 +188,10 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun setReadScreen(on: Boolean) {
         sooth.scope.launch { sooth.settings.readScreen = on }
+    }
+
+    override fun setLearns(on: Boolean) {
+        sooth.scope.launch { sooth.settings.learns = on }
     }
 
     override fun setPasteCopied(on: Boolean) {

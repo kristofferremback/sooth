@@ -143,7 +143,7 @@ class RecordingsTest {
         fun latest(settings: AccountSettings) = runBlocking { settings.latest(server) }.settings
         assertEquals(TakeSettings(), latest(settings()))
         unlock()
-        val first = TakeSettings(listOf("Threa"), "deepgram/nova-3")
+        val first = TakeSettings(listOf("Threa"), "deepgram/nova-3", mishearings = emptyList())
         val settings = settings()
         assertEquals(first, latest(settings))
         backend.tell("other-words")

@@ -142,7 +142,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun update() {
         val state = state
         val expression = when (state) {
-            BubbleState.Rest, is BubbleState.Noticing -> Expression.REST
+            BubbleState.Rest -> Expression.REST
+            is BubbleState.Noticing -> if (state.notice.learned != null) Expression.LEARNING else Expression.REST
             is BubbleState.Recording -> Expression.LISTENING
             // It chews when the panel says that all is eaten.
             BubbleState.Waiting -> if (motion.expression == Expression.EATING) Expression.EATING else Expression.CHEWING
@@ -522,7 +523,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         panel.alpha = 0f
         panel.scaleX = SHUT
         panel.scaleY = SHUT
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(MORPH_MS).setInterpolator(MORPH)
+        // What it learned shows once the stone gets it.
+        val delay = if (notice?.learned != null && look.moves) GETS_MS else 0
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(delay)
+            .setDuration(MORPH_MS).setInterpolator(MORPH)
     }
 
     private fun slideTo(x: Int, y: Int) {

@@ -23,6 +23,7 @@ class Look(private val context: Context) {
     val ink = 0xffe6e9ef.toInt()
     val quiet = 0xff8f99ac.toInt()
     val stone = 0xff1e3766.toInt()
+    val dark = 0xff0b1424.toInt()
     val onStone = 0xfff4f7fc.toInt()
 
     val plain by lazy { typeface(400) }

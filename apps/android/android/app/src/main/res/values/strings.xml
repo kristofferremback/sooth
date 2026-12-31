@@ -3,7 +3,7 @@
 
     <string name="service_name">Sooth bubble</string>
     <string name="service_summary">Dictate into any app</string>
-    <string name="service_description">Shows a bubble while the keyboard is open. Tap it to dictate, and Sooth types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen, the text around your cursor and what you’ve selected. It sends them with your voice to the Sooth server, so that names are spelled right and you can say how to change what you selected. It never reads password fields, and reads nothing when you aren’t dictating.</string>
+    <string name="service_description">Shows a bubble while the keyboard is open. Tap it to dictate, and Sooth types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen, the text around your cursor and what you’ve selected. It sends them with your voice to the Sooth server, so that names are spelled right and you can say how to change what you selected. For up to three minutes after it typed something, it watches the field you typed in, to learn the names you correct. You can switch both off in Sooth. It never reads password fields, and otherwise reads nothing when you aren’t dictating.</string>
 
     <string name="stone_start">Dictate</string>
     <string name="finish">Finish</string>
@@ -33,6 +33,7 @@
     <string name="late_slow">This is taking a while.</string>
     <string name="late_notified">Your recording is safe, and you’ll be told when the text is ready.</string>
     <string name="late_in_app">Your recording is safe, and the text will be in Sooth.</string>
+    <string name="notice_learned">Learned %s</string>
     <string name="notice_no_paste">Sooth didn’t see anything get pasted.</string>
     <string name="notice_paste_missing">Sooth didn’t see anything get pasted. The rest of your text is there.</string>
     <string name="notice_limit">That was an hour, the longest a recording can be. The text is on its way.</string>
@@ -47,6 +48,7 @@
     <string name="refused_free_hour">You’ve used this month’s free hour. Your recording is kept, and sent when you open Sooth next month.</string>
     <string name="refused_free_budget">Sooth has given away all the free time it can this month. Your recording is kept, and sent when you open Sooth next month.</string>
     <string name="refused_broken">Something went wrong with a recording. It’s kept, and Sooth tries again whenever you open the app.</string>
+    <string name="undo">Undo</string>
     <string name="open_app">Open Sooth</string>
     <string name="sign_in">Sign in</string>
     <string name="finish_set_up">Finish set-up</string>

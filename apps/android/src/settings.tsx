@@ -79,6 +79,22 @@ export function SettingsScreen(props: {
         />
       ),
     },
+    ...(state.readScreen
+      ? [
+          {
+            id: "learns",
+            row: () => (
+              <ToggleRow
+                icon="words"
+                name="Learn from your corrections"
+                about="When you correct a name or a rare word that Sooth wrote, it goes into your words."
+                on={state.learns}
+                change={NativeSooth.setLearns}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: "paste",
       row: () => (

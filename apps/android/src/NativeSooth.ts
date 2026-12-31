@@ -15,6 +15,8 @@ export interface SoothState {
   bubbleShown: boolean
   /** The server may get to know what is on the screen. */
   readScreen: boolean
+  /** With `readScreen`, it watches what it typed for words that someone corrects. */
+  learns: boolean
   /** Saying "paste here" pastes. */
   pasteCopied: boolean
   /** What signing out would lose. */
@@ -108,6 +110,7 @@ export interface Spec extends TurboModule {
 
   setBubbleShown(shown: boolean): void
   setReadScreen(on: boolean): void
+  setLearns(on: boolean): void
   setPasteCopied(on: boolean): void
   /** Remembers that the person doesn't want this part of the set-up. */
   skipStep(step: string): void

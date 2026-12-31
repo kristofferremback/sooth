@@ -1,8 +1,11 @@
 package build.seer.sooth.screen
 
+import android.accessibilityservice.InputMethod
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.SurroundingText
+import build.seer.sooth.take.CONTEXT_TEXT_MAX
+import build.seer.sooth.take.Field
 
 private val TEXT_PASSWORDS = setOf(
     InputType.TYPE_TEXT_VARIATION_PASSWORD,
@@ -27,6 +30,14 @@ fun EditorInfo.isForWords(): Boolean =
 /** Password fields give their text in the clear, so a field that doesn't say what it is may not be read either. */
 fun EditorInfo?.isReadable(): Boolean =
     this != null && inputType and InputType.TYPE_MASK_CLASS != 0 && !isPassword()
+
+/** Null when there is none that lets itself be read. Blocks, so not for the main thread. */
+fun InputMethod?.readField(): Field? {
+    val connection = this?.currentInputConnection
+    if (connection == null || !currentInputEditorInfo.isReadable()) return null
+    val text = connection.getSurroundingText(CONTEXT_TEXT_MAX, CONTEXT_TEXT_MAX, 0) ?: return null
+    return Field(text.before(), text.selected() + text.after())
+}
 
 /** The text without what is selected, which typing would replace. */
 fun SurroundingText.before(): String = text.substring(0, minOf(selectionStart, selectionEnd).coerceIn(0, text.length))

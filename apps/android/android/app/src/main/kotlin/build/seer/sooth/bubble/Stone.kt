@@ -61,10 +61,17 @@ private const val MEAL_MS = 1_900L
 private const val BITES_MS = 1_500f
 private const val BITE_MS = 375f
 
+/** When it has seen the new word, gets it, and is done being happy about it. As in apps/web/src/stone-motion.ts. */
+private const val LOOKS_MS = 350L
+const val GETS_MS = 1_100L
+private const val HAPPY_MS = 3_400L
+private const val HOPS_AGAIN_MS = GETS_MS + 340
+private const val EYES_MS = 45f
+
 /** What the stone needs above its view to stretch and hop. */
 const val HEADROOM_DP = 8f
 
-enum class Expression { REST, LISTENING, EATING, CHEWING, WRITTEN }
+enum class Expression { REST, LISTENING, EATING, CHEWING, WRITTEN, LEARNING }
 
 fun mix(from: Float, to: Float, part: Float) = from + (to - from) * part
 
@@ -86,6 +93,11 @@ private class Spring(private var at: Float, private val stiffness: Float, privat
             speed += ((goal - at) * stiffness - speed * damping) * part
             at += speed * part
         }
+    }
+
+    fun jump() {
+        at = goal
+        speed = 0f
     }
 
     private companion object {
@@ -131,6 +143,12 @@ class StoneMotion(private val look: Look) {
     /** What it gains in height it loses in width. */
     private val height = Spring(1f, 420f, 20f)
     private val hop = Spring(0f, 300f, 14f)
+
+    /** How far its eyes are open. It only has them while it learns. */
+    private val eyes = Spring(0f, 260f, 16f)
+
+    /** From dots for eyes to arcs, and from a small mouth to a big one. */
+    private var glee = 0f
     private var since = 0L
     private var steppedAt = 0L
 
@@ -142,13 +160,47 @@ class StoneMotion(private val look: Look) {
     fun step(): Boolean {
         val now = AnimationUtils.currentAnimationTimeMillis()
         val ms = (now - steppedAt).coerceAtMost(100)
+        val before = steppedAt - since
         steppedAt = now
+        if (expression == Expression.LEARNING && look.moves) {
+            val passed = before + 1..now - since
+            if (GETS_MS in passed) hop.speed = -190f
+            if (HOPS_AGAIN_MS in passed) hop.speed = -120f
+        }
         val listening = expression == Expression.LISTENING
         openness += ((if (listening) level else 0f) - openness) * follow(ms, LEVEL_MS)
-        val away = moveMouth(if (look.moves) follow(ms, MOUTH_MS) else 1f)
+        val away = moveMouth(if (look.moves) follow(ms, MOUTH_MS) else 1f) + moveEyes(ms)
         moveBody(ms)
-        val still = expression == Expression.REST || expression == Expression.WRITTEN || !look.moves && !listening
+        val still = expression == Expression.REST || expression == Expression.WRITTEN || lesson == Lesson.OVER ||
+            !look.moves && !listening
         return !still || away > 0.05f || openness > 0.005f || lean.moves || height.moves || hop.moves
+    }
+
+    private enum class Lesson { SEES, LOOKS, HAPPY, OVER }
+
+    /** How far it is with it. */
+    private val lesson: Lesson?
+        get() {
+            if (expression != Expression.LEARNING) return null
+            if (!look.moves) return Lesson.HAPPY
+            val ms = steppedAt - since
+            return when {
+                ms < LOOKS_MS -> Lesson.SEES
+                ms < GETS_MS -> Lesson.LOOKS
+                ms < HAPPY_MS -> Lesson.HAPPY
+                else -> Lesson.OVER
+            }
+        }
+
+    /** Returns how far they still have to go. */
+    private fun moveEyes(ms: Long): Float {
+        val lesson = lesson
+        eyes.goal = if (lesson == null || lesson == Lesson.OVER) 0f else 1f
+        val happy = if (lesson == Lesson.HAPPY) 1f else 0f
+        if (look.moves) eyes.step(ms) else eyes.jump()
+        // They stay happy until they are gone.
+        if (happy > 0 || eyes.value < 0.05f) glee += (happy - glee) * if (look.moves) follow(ms, EYES_MS) else 1f
+        return if (eyes.moves) 1f else abs(happy - glee)
     }
 
     /** From 0 to 1 and back at the end of a meal. */
@@ -173,6 +225,9 @@ class StoneMotion(private val look: Look) {
         if (expression == Expression.EATING) {
             lean.goal = 7f * ahead
             height.goal = 1.05f
+        } else if (lesson == Lesson.LOOKS) {
+            lean.goal = 7f * ahead
+            height.goal = 1.07f
         } else if (chews) {
             val gulp = gulp()
             if (gulp > 0) {
@@ -206,9 +261,12 @@ class StoneMotion(private val look: Look) {
         val gulp = if (chews) gulp() else 0f
         val jaw = if (chews) cos(bite()) else 0f
         val side = if (chews) -6 * ahead * sin(bite()) else 0f
-        val open = when (expression) {
-            Expression.EATING -> 15f
-            Expression.CHEWING -> if (look.moves) 0f else 9f
+        val lesson = lesson
+        val open = when {
+            expression == Expression.EATING -> 15f
+            expression == Expression.CHEWING -> if (look.moves) 0f else 9f
+            lesson == Lesson.LOOKS -> 2.5f
+            lesson == Lesson.HAPPY -> 9f
             else -> 0f
         }
         var away = abs(open - gape)
@@ -239,6 +297,15 @@ class StoneMotion(private val look: Look) {
                     toX = side + v * (15 - 2 * jaw)
                     toY = 63 - 3 * jaw + 6.5f * jaw * (1 - v * v)
                 }
+                lesson == Lesson.LOOKS -> {
+                    toX = 6f * ahead + 7 * v
+                    toY = 65f
+                }
+                // Its upper lip is straight.
+                lesson == Lesson.HAPPY -> {
+                    toX = 19 * v
+                    toY = 60 + 9 * sin(PI * u).toFloat()
+                }
                 else -> {
                     toX = v * half
                     toY = ends + (1 - v * v) * depth
@@ -249,6 +316,38 @@ class StoneMotion(private val look: Look) {
             y[i] += (toY - y[i]) * part
         }
         return away
+    }
+
+    val lineWidth: Float
+        get() = mix(MOUTH, 6f, glee)
+
+    /** The inside of the mouth is dark while it laughs. */
+    val laughs: Boolean
+        get() = lesson != null && gape > 1
+
+    /** Two dots, which become ^^ when it gets it. */
+    fun drawEyes(canvas: Canvas, path: Path, line: Paint, fill: Paint) {
+        val open = eyes.value * (1 - stretch)
+        if (open < 0.05f) return
+        val happy = 2 * glee - 1
+        path.rewind()
+        for (side in intArrayOf(-1, 1)) {
+            val x = 14 * side + lean.value * 0.9f
+            if (happy > 0) {
+                for (i in -10..10) {
+                    val v = i / 10f
+                    val toX = x + 7.5f * open * v
+                    val toY = 37 + 8 * happy * open * v * v
+                    if (i == -10) path.moveTo(toX, toY) else path.lineTo(toX, toY)
+                }
+            } else {
+                val looks = if (lesson == Lesson.LOOKS) 1.2f else 1f
+                val height = 6.6f * open * looks * maxOf(0.3f, -happy)
+                canvas.drawOval(x - 5.2f * open, 41 - height, x + 5.2f * open, 41 + height, fill)
+            }
+        }
+        line.strokeWidth = 6 * minOf(1f, open)
+        canvas.drawPath(path, line)
     }
 
     fun shapeMouth(path: Path) {
@@ -275,15 +374,17 @@ class Stone(context: Context, private val look: Look, val motion: StoneMotion = 
     private val body = Path()
     private var bodyStretch = Float.NaN
     private val mouth = Path()
+    private val eyes = Path()
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = look.edge
         style = Paint.Style.FILL_AND_STROKE
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.stone }
+    private val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.dark }
+    private val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.onStone }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = look.onStone
         style = Paint.Style.STROKE
-        strokeWidth = MOUTH
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
@@ -313,7 +414,10 @@ class Stone(context: Context, private val look: Look, val motion: StoneMotion = 
         canvas.drawPath(body, rim)
         canvas.drawPath(body, fill)
         motion.shapeMouth(mouth)
+        if (motion.laughs) canvas.drawPath(mouth, dark)
+        line.strokeWidth = motion.lineWidth
         canvas.drawPath(mouth, line)
+        motion.drawEyes(canvas, eyes, line, eye)
     }
 
     /** The mark's `M7 66C7 32 24 8 50 8s43 24 43 58c0 22-16 32-43 32S7 88 7 66Z`, drawn apart at its middle. */

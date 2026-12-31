@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test"
-import { joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
+import { completion, joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
 import { Backend, DEVICE_PORT } from "./backend"
 import { APP, type Inside, Phone } from "./phone"
 
@@ -248,6 +248,36 @@ test("should replace the selected text, but not with an order that went wrong", 
   backend.holdTexts()()
   expect(notice).toBe(COPIED)
   expect(await phone.typed()).toBeNull()
+})
+
+test("should learn a name that someone corrects, until they undo it", async () => {
+  const { openRouter } = backend.server
+  const words = async () => (await backend.settings()).get()
+  openRouter.answer = () => completion("Post it in 4 of a.")
+  openRouter.lesson = () => "<meaning>A name.</meaning><word>Zorva</word>"
+  await phone.tell("unlock", { user: backend.user.id, key: backend.user.recoveryKey })
+  await phone.openField("text")
+  await record(42)
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Done", "the tick")
+  backend.holdTexts()()
+  // Before that, it can't have seen what there was to correct.
+  await Bun.sleep(1_000)
+  // What they write around it is nobody's business.
+  await phone.shell("input text '%sBye%snow'")
+  await Bun.sleep(3_000)
+  expect(openRouter.requests.filter(({ user }) => user.includes("<heard>"))).toEqual([])
+  const back = Array(" Bye now.".length).fill("KEYCODE_DPAD_LEFT").join(" ")
+  await phone.shell(`input keyevent ${back}${" KEYCODE_DEL".repeat("4 of a".length)} && input text Zorva`)
+  // Until then, they may still be writing it.
+  await phone.shell("input keyevent KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT")
+  await phone.until(({ notice }) => notice === "Learned “Zorva”", "the notice", 15_000)
+  expect(await phone.typed()).toBe("Post it in Zorva. Bye now")
+  expect((await words()).mishearings).toEqual([{ word: "Zorva", heard: "4 of a" }])
+  await phone.press("Undo")
+  await phone.until(({ state }) => state === "Rest", "rest")
+  await Bun.sleep(1_000)
+  expect((await words()).words).toEqual(["Threa"])
 })
 
 test("should not type anything when the focus moved to a password", async () => {

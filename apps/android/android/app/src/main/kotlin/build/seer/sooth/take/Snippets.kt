@@ -15,6 +15,9 @@ data class Snippet(val phrase: String, val text: String)
 fun phrasesOf(snippets: List<Snippet>, mayPaste: Boolean): List<String> =
     snippets.map { it.phrase } + listOfNotNull(PASTE_HERE.takeIf { mayPaste })
 
+/** Whether something takes the place of what was said. */
+fun hasMarks(text: String): Boolean = MARK.containsMatchIn(text)
+
 /** For typing: each [PASTE_MARK] is still there. */
 fun fillIn(text: String, snippets: List<Snippet>): String = MARK.replace(text) { mark ->
     val phrase = mark.groupValues[1]
