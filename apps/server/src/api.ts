@@ -1,6 +1,7 @@
 import type { BunRequest } from "bun"
 import { fromBase64, seal, toBase64 } from "@sooth/crypto"
 import {
+  correctionSchema,
   deviceAnswerSchema,
   deviceStartSchema,
   diagnosticsSchema,
@@ -14,7 +15,7 @@ import {
 } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
-import { tidyAgain, type CleanupService } from "./cleanup"
+import { findLesson, tidyAgain, type CleanupService } from "./cleanup"
 import {
   answerDeviceRequest,
   findDeviceRequest,
@@ -40,7 +41,7 @@ export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PAT
 
 const PUBLIC_KEY_BYTES = 32
 /** For one person. Someone who tries again while the last ones are going has twice the pins. */
-const MAX_TIDYING = 10
+const MAX_WORKING = 10
 const publicKeyBody = z.object({ publicKey: z.base64() })
 const pollBody = z.object({ deviceCode: z.string().min(1) })
 const inviteBody = z.object({ email: z.email().toLowerCase() })
@@ -82,8 +83,23 @@ export function createApiRoutes(deps: {
 }): Routes {
   const { baseUrl, store, auth, recordings, pieces, usage, timing, log } = deps
 
-  /** How many texts are being tidied up again, for each person. */
-  const tidying = new Map<string, number>()
+  /** How many times each person has a model at work, apart from their takes. */
+  const working = new Map<string, number>()
+  const withModel = async <T>(user: User, work: (service: CleanupService) => Promise<T>): Promise<T> => {
+    const allowed = () => usage.mayTidyUp(user)
+    if (!allowed()) throw new HttpError(403, "free_budget_used", "This server has given away all it can this month")
+    const going = working.get(user.id) ?? 0
+    // What they cost only counts once they are done.
+    if (going >= MAX_WORKING) throw new HttpError(429, "too_many_takes", `Only ${MAX_WORKING} can run at once`)
+    working.set(user.id, going + 1)
+    try {
+      return await work({ ...deps.cleanupService, meter: usage.meter(user.id, newId("try")), allowed })
+    } finally {
+      const left = working.get(user.id)! - 1
+      if (left) working.set(user.id, left)
+      else working.delete(user.id)
+    }
+  }
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
   }
@@ -235,21 +251,14 @@ export function createApiRoutes(deps: {
     "/api/tidy-up": {
       POST: signedIn(async (req, { user }) => {
         const asked = await readBody(req, tidyUpSchema)
-        const allowed = () => usage.mayTidyUp(user)
-        if (!allowed()) throw new HttpError(403, "free_budget_used", "This server has given away all it can this month")
-        const going = tidying.get(user.id) ?? 0
-        // What they cost only counts once they are done.
-        if (going >= MAX_TIDYING) throw new HttpError(429, "too_many_takes", `Only ${MAX_TIDYING} can run at once`)
-        tidying.set(user.id, going + 1)
         deps.keepOpen(req, timing.cleanupAgainMs)
-        try {
-          const meter = usage.meter(user.id, newId("try"))
-          return Response.json(await tidyAgain({ ...deps.cleanupService, meter, allowed }, asked, timing))
-        } finally {
-          const left = tidying.get(user.id)! - 1
-          if (left) tidying.set(user.id, left)
-          else tidying.delete(user.id)
-        }
+        return Response.json(await withModel(user, (service) => tidyAgain(service, asked, timing)))
+      }),
+    },
+    "/api/learn": {
+      POST: signedIn(async (req, { user }) => {
+        const correction = await readBody(req, correctionSchema)
+        return Response.json(await withModel(user, (service) => findLesson(service, correction, timing.lessonMs)))
       }),
     },
     "/api/usage": {

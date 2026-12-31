@@ -153,7 +153,7 @@ export class TakeSockets {
         cleanup: new TakeCleanup(
           { ...cleanupService, meter, allowed: () => usage.mayTidyUp(user) },
           cleanupOptions(settings),
-          { words: settings.words, phrases, context },
+          { words: settings.words, mishearings: settings.mishearings, phrases, context },
           timing,
         ),
         save: (finished) => recordings.save(finished),

@@ -1,4 +1,4 @@
-import { isSamePhrase, markOf, PASTE_HERE, replaceMarks } from "@sooth/protocol"
+import { isSamePhrase, markOf, PASTE_HERE, replaceMarks, type Mishearing } from "@sooth/protocol"
 
 /** Said to have what was copied put there: in English, the Nordic languages, German, Dutch, French, Spanish, and so on. */
 const PASTING =
@@ -22,15 +22,22 @@ export function findPossible(transcript: string, phrases: readonly string[]): st
 
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
 
+/** Those whose words are in a transcript again. A model isn't told about the others either. */
+export function findMisheard(transcript: string, mishearings: readonly Mishearing[]): Mishearing[] {
+  return mishearings.filter(({ heard }) => saying([heard]).test(transcript))
+}
+
+/** Finds any of them as whole words. */
+function saying(phrases: readonly string[]): RegExp {
+  const any = phrases.map((phrase) => phrase.split(/\s+/).map(RegExp.escape).join("\\s+")).join("|")
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "giu")
+}
+
 /** Marks the phrases in a transcript that no model tidied up, where every one that was said counts. */
 export function markPhrases(transcript: string, phrases: readonly string[]): string {
   if (!phrases.length) return transcript
   // The longest first, as "my work address" can also have "work address" in it.
-  const any = phrases
-    .toSorted((a, b) => b.length - a.length)
-    .map((phrase) => phrase.split(/\s+/).map(RegExp.escape).join("\\s+"))
-    .join("|")
-  const said = new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "giu")
+  const said = saying(phrases.toSorted((a, b) => b.length - a.length))
   return separatePasted(transcript.replace(said, (words) => markFor(words, phrases) ?? words))
 }
 

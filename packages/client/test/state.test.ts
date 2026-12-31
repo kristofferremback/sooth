@@ -84,6 +84,33 @@ test("should keep both changes when two devices change the same settings at once
   expect(words).toContain("Kubernetes")
 })
 
+test("should learn what a word was heard as, and take that back", async () => {
+  const { settings } = await setUp()
+  const [phone, laptop] = [await settings(), await settings()]
+  await laptop.changeWords({ add: ["threa"] })
+  await (
+    await phone.learn("kubectl", "cube control")
+  )()
+  const undo = await phone.learn("Threa", "3S")
+  const known = async () => {
+    const { words, mishearings } = (await settings()).get()
+    return { words, mishearings }
+  }
+  expect(await known()).toEqual({ words: ["Threa"], mishearings: [{ word: "Threa", heard: "3S" }] })
+  await undo()
+  expect(await known()).toEqual({ words: ["threa"], mishearings: [] })
+  await phone.learn("Threa", null)
+  expect(await known()).toEqual({ words: ["Threa"], mishearings: [] })
+
+  for (const heard of ["a", "b", "a", "c", "d"]) await phone.learn("Threa", heard)
+  // Someone who only spells it in another way keeps what it was heard as.
+  await phone.changeWords({ add: ["THREA"] })
+  const mishearings = ["d", "c", "a"].map((heard) => ({ word: "THREA", heard }))
+  expect(await known()).toEqual({ words: ["THREA"], mishearings })
+  await phone.changeWords({ add: Array.from({ length: 99 }, (_, i) => `word ${i}`) })
+  expect(await phone.learn("Bo", "bow").catch(({ code }) => code)).toBe("too_many_words")
+})
+
 test("should keep snippets on every device, apart from what goes to the server with a take", async () => {
   const { settings } = await setUp()
   const [phone, laptop] = [await settings(), await settings()]
@@ -198,7 +225,9 @@ test("should put the new text in the place of the old one for every device only 
   const { runs, takes } = here
   const textOf = (pages: TakePages) => pages.getState().takes[0]!.opened!.text
   const take = takes.getState().takes[0]!.opened!
-  const writes = (text: string, raw = text): WriteAgain => async () => ({ text, raw, cleanup: "cleaned" })
+  const writes =
+    (text: string, raw = text): WriteAgain =>
+    async () => ({ text, raw, cleanup: "cleaned" })
 
   expect(await runs.start(take, writes(take.text))).toBe("same")
   expect(await runs.start(take, writes(""))).toBe("nothing")

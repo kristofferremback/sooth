@@ -31,12 +31,18 @@ export const DEVICE_KINDS: Record<RequestKind, string> = {
 
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50
+/** For one word, the latest ones. */
+export const HEARD_AS_MAX = 3
+/** For a word that someone corrected. */
+export const CORRECTED_SENTENCE_MAX = 500
+export const MISHEARINGS_MAX = WORDS_MAX * HEARD_AS_MAX
 export const INSTRUCTIONS_MAX_LENGTH = 2_000
 /** Recordings that someone tries their instructions on. */
 export const EXAMPLES_MAX = 5
 
 export const DEFAULT_SETTINGS: Settings = {
   words: [],
+  mishearings: [],
   transcriptionModel: "elevenlabs/scribe-v3-live",
   cleanupModel: "openai/gpt-6-luna",
   cleanupLevel: "full",

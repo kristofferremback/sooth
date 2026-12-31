@@ -1,5 +1,5 @@
 import type { Piece, Pieces, Settings, SettingsPatch, WordsChange } from "@sooth/protocol"
-import { changeWords, DEFAULT_SETTINGS, EXAMPLES_MAX, WORDS_MAX } from "@sooth/protocol/models"
+import { changeWords, DEFAULT_SETTINGS, EXAMPLES_MAX, HEARD_AS_MAX, WORDS_MAX } from "@sooth/protocol/models"
 import { isSamePhrase, SNIPPETS_MAX, type Snippet } from "@sooth/protocol/snippets"
 import { ApiRequestError, type Api } from "./api"
 
@@ -10,12 +10,20 @@ export interface PieceKeys {
   open(id: string, version: number, sealed: string): Promise<string>
 }
 
+/** `addedAt` has a fraction, which keeps words that were added together in order. */
+interface Word {
+  kind: "word"
+  word: string
+  addedAt: number
+  /** The latest first. */
+  heardAs?: string[]
+}
+
 /** What is in the pieces that settings are kept in. The Android app also reads them, in AccountSettings.kt. */
 type Content =
-  /** `addedAt` has a fraction, which keeps words that were added together in order. */
-  | { kind: "word"; word: string; addedAt: number }
+  | Word
   /** Only what someone chose, so that new defaults reach everyone else. */
-  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "cleanupInstructions">>)
+  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "mishearings" | "cleanupInstructions">>)
   | { kind: "instructions"; text: string }
   | ({ kind: "snippet"; addedAt: number } & Snippet)
   | { kind: "example"; recordingId: string; addedAt: number }
@@ -94,11 +102,10 @@ export class LiveSettings {
   }
 
   changeWords = (change: WordsChange): Promise<void> => {
-    const nameOf = (word: string) => `word|${word.toLowerCase()}`
     const now = Date.now()
-    const remove = (change.remove ?? []).map((word): Edit => ({ name: nameOf(word), next: () => null }))
+    const remove = (change.remove ?? []).map((word): Edit => ({ name: wordName(word), next: () => null }))
     // The last spelling of a word counts.
-    const added = new Map((change.add ?? []).map((word) => [nameOf(word), word]))
+    const added = new Map((change.add ?? []).map((word) => [wordName(word), word]))
     const add = [...added].map(
       ([name, word], i): Edit => ({
         name,
@@ -114,13 +121,27 @@ export class LiveSettings {
         settings: { ...settings, words: changeWords(settings.words, change) },
       }),
       send: async () => {
-        if (changeWords(this.saved().settings.words, change).length > WORDS_MAX) {
-          throw new ApiRequestError(400, "too_many_words", `There is room for ${WORDS_MAX} words. Remove some first.`)
-        }
+        this.checkRoom(change)
         await this.writeAll(remove)
         await this.writeAll(add)
       },
     })
+  }
+
+  /** Resolves with what takes it back. */
+  learn = async (word: string, heard: string | null): Promise<() => Promise<void>> => {
+    const name = wordName(word)
+    const addedAt = Date.now()
+    let before: Content | null = null
+    const put = (next: Edit["next"]) => this.save({ apply: (state) => state, send: () => this.write({ name, next }) })
+    this.checkRoom({ add: [word] })
+    await put((known) => {
+      before = known
+      const old: Word = known?.kind === "word" ? known : { kind: "word", word, addedAt }
+      const heardAs = [...new Set([...(heard ? [heard] : []), ...(old.heardAs ?? [])])].slice(0, HEARD_AS_MAX)
+      return { ...old, word, heardAs }
+    })
+    return () => put(() => before)
   }
 
   /** `old` is the phrase that it had, when it takes the place of another one. */
@@ -180,6 +201,11 @@ export class LiveSettings {
       apply: (state) => ({ ...state, examples: state.examples.filter((id) => id !== recordingId) }),
       send: () => this.write({ name: exampleName(recordingId), next: () => null }),
     })
+
+  private checkRoom(change: WordsChange): void {
+    if (changeWords(this.saved().settings.words, change).length <= WORDS_MAX) return
+    throw new ApiRequestError(400, "too_many_words", `There is room for ${WORDS_MAX} words. Remove some first.`)
+  }
 
   /** What another device changed, or this one. */
   async receive({ id, version, content }: Piece): Promise<void> {
@@ -244,7 +270,7 @@ export class LiveSettings {
 
   private saved() {
     const settings = { ...DEFAULT_SETTINGS }
-    const words: (Content & { kind: "word" })[] = []
+    const words: Word[] = []
     const snippets: (Content & { kind: "snippet" })[] = []
     const examples: (Content & { kind: "example" })[] = []
     for (const { content } of this.known.values()) {
@@ -259,7 +285,9 @@ export class LiveSettings {
       }
     }
     // Two devices that each had room for one more may have added both.
-    settings.words = words.sort(byAge).slice(0, WORDS_MAX).map(({ word }) => word)
+    const kept = words.sort(byAge).slice(0, WORDS_MAX)
+    settings.words = kept.map(({ word }) => word)
+    settings.mishearings = kept.flatMap(({ word, heardAs = [] }) => heardAs.map((heard) => ({ word, heard })))
     return {
       settings,
       snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX),
@@ -274,5 +302,6 @@ export class LiveSettings {
 }
 
 const byAge = (a: { addedAt: number }, b: { addedAt: number }) => a.addedAt - b.addedAt
+const wordName = (word: string) => `word|${word.toLowerCase()}`
 const exampleName = (recordingId: string) => `example|${recordingId}`
 const snippetName = (phrase: string) => `snippet|${phrase.toLowerCase()}`
