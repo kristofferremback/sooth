@@ -54,5 +54,9 @@ case "drag":
     mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
   }
   mouse(.leftMouseUp, to)
+case "pointer":
+  // The system's own pictures of it aren't the same bytes, but point with the same place.
+  let now = NSCursor.currentSystem?.hotSpot
+  print(now == NSCursor.pointingHand.hotSpot ? "hand" : now == NSCursor.arrow.hotSpot ? "arrow" : "\(String(describing: now))")
 default: exit(2)
 }

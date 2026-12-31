@@ -89,7 +89,7 @@ export class Computer {
     const listening = () => readFileSync(this.log, "utf8").match(/DevTools listening on ws:\/\/([^/]+)/)
     this.debugger = (await until(listening, "the app to start", 20_000))[1]!
     this.stone = (await this.find((url) => url.includes("/stone/"))).page
-    await until(() => this.stone.shows("#pebble"), "the stone")
+    await until(() => this.stone.shows("body:not([inert]) #pebble"), "the stone")
   }
 
   /** The way someone does it, who may still have a take on its way. */

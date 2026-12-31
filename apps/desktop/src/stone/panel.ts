@@ -62,6 +62,8 @@ export class Panel {
   private readonly line = new WordLine(find("line"))
   private readonly pane = new WrittenText(find("pane"))
   private readonly colors: { edge: string; stone: string; onStone: string }
+  /** The stone's colour while the pointer is on it. */
+  private readonly lit: string
 
   private view: StoneView = { kind: "rest" }
   private size: StoneSize = "small"
@@ -82,6 +84,11 @@ export class Panel {
     const style = getComputedStyle(document.documentElement)
     const color = (name: string) => style.getPropertyValue(name)
     this.colors = { edge: color("--edge"), stone: color("--stone"), onStone: color("--on-stone") }
+    this.lit = color("--stone-lit")
+    for (const grip of [this.pebble, this.buttons]) {
+      grip.addEventListener("mouseenter", () => this.wake())
+      grip.addEventListener("mouseleave", () => this.wake())
+    }
     this.wake()
   }
 
@@ -161,22 +168,17 @@ export class Panel {
   /** The shape during a take, with everything in the card measured and put in its place. */
   private open(): Shape {
     const { free, size } = this
-    const width = Math.min(CARD, free.width)
     const beside = size === "minimal"
     const troubled = !this.problem.hidden
     const onRight = free.x + free.width / 2 <= 0
-    // The long stone stays where the round one was, unless there is a card. Then that is in the middle.
     const spread = !beside || troubled
-    const left = clamp(-width / 2, free.x, free.x + free.width - width)
-    const right = left + width
-    const x = spread
-      ? onRight
-        ? right - LONG / 2
-        : left + LONG / 2
-      : clamp(0, free.x + LONG / 2, free.x + free.width - LONG / 2)
+    // Sideways, it stays where the round one was in every size, so that its buttons stay under the pointer.
+    const x = clamp(0, free.x + LONG / 2, free.x + free.width - LONG / 2)
+    const near = x + (onRight ? 1 : -1) * (LONG / 2)
+    const width = Math.min(CARD, onRight ? near - free.x : free.x + free.width - near)
     document.body.classList.toggle("left", !onRight)
     this.motion.ahead = onRight ? -1 : 1
-    this.farEnd = onRight ? left : right
+    this.farEnd = near + (onRight ? -width : width)
 
     const lineWidth = width - LONG - GAP - SIDE
     this.line.setWidth(lineWidth)
@@ -252,7 +254,8 @@ export class Panel {
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     context.clearRect(0, 0, width, height)
     context.translate(width / 2, height / 2)
-    this.motion.draw(context, this.colors)
+    const isPointedAt = this.pebble.matches(":hover") || this.buttons.matches(":hover")
+    this.motion.draw(context, isPointedAt ? { ...this.colors, stone: this.lit } : this.colors)
     canvas.style.transform = `translate(${now.x - width / 2}px, ${now.y - height / 2}px)`
     this.pebble.style.transform = `translate(${now.x - STONE / 2}px, ${now.y - STONE / 2}px)`
     this.buttons.style.transform = `translate(${now.x - LONG / 2}px, ${now.y - STONE / 2}px)`

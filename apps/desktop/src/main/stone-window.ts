@@ -18,6 +18,7 @@ export class StoneWindow {
   readonly window: BrowserWindow
   private view: StoneView = { kind: "rest" }
   private middle: Point = { x: 0, y: 0 }
+  private rehearsing = process.platform === "darwin"
   /** From the pointer to the middle of the stone, while it is dragged. */
   private grip: Point | null = null
 
@@ -42,7 +43,8 @@ export class StoneWindow {
       focusable: false,
       acceptFirstMouse: true,
       enableLargerThanScreen: true,
-      ...(process.platform === "darwin" && { type: "panel" }),
+      // What isn't seen at all isn't drawn either.
+      ...(process.platform === "darwin" && { type: "panel", opacity: 0.01 }),
       webPreferences: {
         preload: join(app.getAppPath(), "stone-preload.js"),
         // It records, also when something covers it.
@@ -63,6 +65,11 @@ export class StoneWindow {
       const letThrough = (through: boolean) => this.window.setIgnoreMouseEvents(through, { forward: true })
       letThrough(true)
       ipc.on("hover", (_, over: boolean) => letThrough(!over))
+      ipc.on("rehearsed", () => {
+        this.rehearsing = false
+        this.update()
+        this.window.setOpacity(1)
+      })
     } else ipc.on("touchable", (_, shapes: Rect[]) => this.window.setShape(shapes.map(widen)))
     this.window.webContents.on("did-finish-load", () => this.place())
     for (const event of ["display-metrics-changed", "display-added", "display-removed"] as const) {
@@ -83,8 +90,9 @@ export class StoneWindow {
       view: this.view,
       size: this.prefs.get().size,
       free: this.free(),
+      rehearsing: this.rehearsing,
     } satisfies StoneState)
-    const wanted = this.prefs.get().alwaysShown || this.view.kind !== "rest"
+    const wanted = this.rehearsing || this.prefs.get().alwaysShown || this.view.kind !== "rest"
     if (wanted && !this.window.isVisible()) this.window.showInactive()
     if (!wanted && this.window.isVisible()) this.window.hide()
   }
