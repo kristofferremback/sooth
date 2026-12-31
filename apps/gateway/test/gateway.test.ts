@@ -74,6 +74,8 @@ test("should hear live, settle at a pause, and tidy up", async () => {
   })
   expect(gateway.models.heard[0]!.prompt).toBe("Threa, Seer.")
   expect(gateway.models.asked[0]).toMatchObject({ model: "tiny" })
+  const named = gateway.logs.map(({ fields }) => fields?.transcriptionModel ?? fields?.model).filter(Boolean)
+  expect(new Set(named)).toEqual(new Set(["tiny"]))
 })
 
 test("should lose nothing of someone who doesn't pause, and hear no silence", async () => {
