@@ -43,12 +43,14 @@ export interface GatewayServer {
 }
 
 export function textService({ text }: Pick<GatewayConfig, "text">, log: Log): CleanupService {
+  const isBrief = text.prompts === "brief"
   return {
     url: `${text.url}/chat/completions`,
     apiKey: text.apiKey,
     model: text.model,
     extra: text.extra,
-    prompts: text.prompts === "full" ? FULL_PROMPTS : BRIEF_PROMPTS,
+    prompts: isBrief ? BRIEF_PROMPTS : FULL_PROMPTS,
+    seesOnlyWhatWasSaid: isBrief,
     canStop: true,
     meter: () => {},
     allowed: () => true,

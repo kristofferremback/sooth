@@ -100,6 +100,21 @@ test("should lose nothing of someone who doesn't pause, and hear no silence", as
   expect(gateway.models.heard).toEqual([])
 })
 
+test("should not wait for a part of a sentence to be heard once all of it is said", async () => {
+  const gateway = newGateway()
+  const { models } = gateway
+  models.hearMs = 300
+  const take = await openTake(gateway.link())
+  const begun = talk(1, 2)
+  await sendLive(take, begun)
+  const rest = talk(3, 4)
+  take.sendAudio(rest, begun.length)
+  take.send({ type: "finish", bytes: begun.length + rest.length })
+  expect(await take.waitFor("result")).toMatchObject({ raw: said(1, 2, 3, 4) })
+  expect(models.hungUp).toBe(1)
+  expect(models.heard.map(({ text }) => text)).toEqual([said(1, 2, 3, 4)])
+})
+
 test("should hear the same again when the model failed, and say so when it stays away", async () => {
   const gateway = newGateway()
   const audio = talk(1, 2)
@@ -227,6 +242,20 @@ test("should tidy up and learn with its own model and prompts", async () => {
   gateway.models.tidyUp = () => completion("<meaning>a name</meaning>\n<word>Threa</word>")
   const learned = await ask(link, "POST", "/api/learn", { heard: "3S", written: "Threa", sentence: "Ask Threa" })
   expect(await learned.json()).toMatchObject({ word: "Threa" })
+})
+
+test("should show a small model nothing but what was said, which it would write down as well", async () => {
+  const gateway = newGateway()
+  gateway.config.text.prompts = "brief"
+  await gateway.stop()
+  gateway.start()
+  const context = { terms: ["Inbox"], before: "Dear", after: "Bye", selected: "", app: "Mail" }
+  const asked = { raw: "zebra1", settings: { words: ["Threa"] }, phrases: [], context }
+  await ask(gateway.link(), "POST", "/api/tidy-up", asked)
+  expect(gateway.models.asked.at(-1)!.messages.map(({ content }) => content)).toEqual([
+    BRIEF_PROMPTS.tidyUp.full,
+    "<transcript>\nzebra1\n</transcript>",
+  ])
 })
 
 test("should put everything a device needs in a link, and nothing where a server sees it", () => {

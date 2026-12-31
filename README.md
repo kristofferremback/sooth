@@ -188,6 +188,13 @@ And in a terminal that stays open, or as a service:
 whisper-server -m ggml-large-v3-turbo.bin --port 8080 -l auto --inference-path /v1/audio/transcriptions
 ```
 
+Whisper is slow on a computer without a graphics card. Parakeet is much faster there and knows 25 European
+languages, but can't be told your words. [parakeet.cpp](https://github.com/mudler/parakeet.cpp) serves it:
+
+```sh
+parakeet-server --model tdt-0.6b-v3-q4_k.gguf --port 8080
+```
+
 Then install the gateway, or update it, and run the `setup` command that this shows:
 
 ```sh
@@ -211,7 +218,8 @@ NAME` to cut one off.
   key, which uses Sooth's models. So does an app from before 0.11.
 
 Under "Whole prompts" in Settings, anyone can replace what the models are told, for Sooth's models and their own. A small
-model gets short prompts from the gateway when `setup` finds that it gets lost in Sooth's.
+model gets short prompts from the gateway when `setup` finds that it gets lost in Sooth's, and sees only what was said:
+not your words, what is on the screen, or which app you are in.
 
 From a checkout, `bun apps/gateway/src/index.ts` is the same program.
 

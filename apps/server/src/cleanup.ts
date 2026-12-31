@@ -47,6 +47,8 @@ export interface CleanupService {
   extra: object
   /** What the model is told unless someone wrote their own. */
   prompts: Prompts
+  /** For a model so small that it writes down whatever else it sees, such as a list of words, in place of what was said. */
+  seesOnlyWhatWasSaid?: boolean
   /** It stops, and counts nothing, when nobody waits any more. */
   canStop?: boolean
   meter: Meter
@@ -124,13 +126,14 @@ export function tidyAgain(service: CleanupService, asked: TidyUp, timing: Timing
  */
 export async function cleanTranscript(
   service: CleanupService,
-  input: CleanupInput,
+  given: CleanupInput,
   options: CleanupOptions,
   timeoutMs: number,
   cancel?: AbortSignal,
 ): Promise<string | null> {
   const { level, instructions } = options
   const { prompts } = service
+  const input = service.seesOnlyWhatWasSaid ? withoutSurroundings(given) : given
   const { context, previous } = input
   const alone = markAlone(input.transcript, input.phrases)
   if (alone) return alone
@@ -159,6 +162,12 @@ export async function cleanTranscript(
   const change = answer && readChange(answer)
   if (!change) return null
   return change.isOrder ? tidyMarks(change.text, phrases) : cleaning
+}
+
+/** An order is about the selected text, so that stays. */
+function withoutSurroundings(input: CleanupInput): CleanupInput {
+  const context = { terms: [], before: "", after: "", app: "", selected: input.context.selected }
+  return { ...input, previous: "", words: [], context }
 }
 
 /** One request. */
