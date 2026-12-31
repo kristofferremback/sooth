@@ -7,7 +7,7 @@
  */
 import { parseArgs } from "node:util"
 import { CLEANUP_MODELS, PASTE_HERE, type CleanupLevel, type Mishearing } from "@sooth/protocol"
-import { cleanTranscript, OPENROUTER_URL } from "../src/cleanup"
+import { cleanTranscript, OPENROUTER } from "../src/cleanup"
 
 const TIMES = 4
 const AT_ONCE = 24
@@ -582,7 +582,7 @@ const apiKey = process.env.OPENROUTER_API_KEY
 if (!apiKey) throw new Error("Set OPENROUTER_API_KEY")
 let costUsd = 0
 const service = {
-  url: OPENROUTER_URL,
+  ...OPENROUTER,
   apiKey,
   meter: (usage: { costUsd: number }) => void (costUsd += usage.costUsd),
   allowed: () => true,

@@ -9,13 +9,16 @@ import {
   newPayloadSchema,
   newPieceSchema,
   PIECE_ID,
+  TAKE_ID,
   tidyUpSchema,
   type LatestVersion,
   type Me,
 } from "@sooth/protocol"
+import { unpackRecording } from "@sooth/protocol/sealed-recording"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
 import { findLesson, tidyAgain, type CleanupService } from "./cleanup"
+import { FULL_PROMPTS } from "./cleanup-prompts"
 import {
   answerDeviceRequest,
   findDeviceRequest,
@@ -255,6 +258,9 @@ export function createApiRoutes(deps: {
         return Response.json(await withModel(user, (service) => tidyAgain(service, asked, timing)))
       }),
     },
+    "/api/prompts": {
+      GET: signedIn(() => Response.json(FULL_PROMPTS)),
+    },
     "/api/learn": {
       POST: signedIn(async (req, { user }) => {
         const correction = await readBody(req, correctionSchema)
@@ -278,6 +284,22 @@ export function createApiRoutes(deps: {
         const recording = recordings.find(user.id, param(req, "id"))
         if (!recording) throw notFound("Recording")
         return Response.json(recording)
+      }),
+      PUT: signedIn(async (req, { user }) => {
+        const id = param(req, "id")
+        if (!TAKE_ID.test(id)) throw new HttpError(400, "bad_request", "Invalid id")
+        const sealed = unpackRecording(new Uint8Array(await req.arrayBuffer()))
+        if (!sealed) throw new HttpError(400, "bad_request", "Invalid request body")
+        // Someone who sends it again, because the answer got lost, has it already, or has deleted it since.
+        if (recordings.has(user.id, id)) return noContent()
+        const takeBack = usage.countOwn(user.id, id, sealed.about.durationMs)
+        let added = false
+        try {
+          added = await recordings.add(user.id, id, sealed)
+        } finally {
+          if (!added) takeBack()
+        }
+        return noContent()
       }),
       DELETE: signedIn(async (req, { user }) => {
         const id = param(req, "id")

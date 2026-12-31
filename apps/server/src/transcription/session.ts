@@ -91,8 +91,18 @@ export function selectTerms(
   return selected
 }
 
+/** Hears a stream of audio, from when it says that it is open. */
+export interface Session {
+  /** Since it opened, and 0 until then. */
+  readonly ageMs: number
+  push(audio: Uint8Array): void
+  /** That was all. `ended` follows when the last words are in, or `failed` when they don't come. */
+  flush(): void
+  close(): void
+}
+
 /** One connection to a provider. */
-export class RealtimeSession {
+export class RealtimeSession implements Session {
   private readonly ws: WebSocket
   private readonly createdAt = performance.now()
   private openTimer: Timer | undefined
@@ -138,7 +148,6 @@ export class RealtimeSession {
     this.ws.send(this.protocol.encodeAudio(audio))
   }
 
-  /** Tells the provider that was all. `ended` follows when the last words are in, or `failed` when they don't come. */
   flush(): void {
     this.flushing = true
     for (const message of this.protocol.flushMessages) this.ws.send(message)

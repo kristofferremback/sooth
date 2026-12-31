@@ -18,11 +18,38 @@ export function errorResponse(error: HttpError): Response {
   return Response.json(body, { status: error.status })
 }
 
+/** What an hour of talking became, sealed, in any script. */
+export const MAX_JSON_BYTES = 5 * 1024 * 1024
+
 export async function readBody<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
-  const parsed = schema.safeParse(await req.json().catch(() => undefined))
+  const parsed = schema.safeParse(parseJson(await readText(req)))
   if (parsed.success) return parsed.data
   const fields = parsed.error.issues.map((issue) => issue.path.join(".")).filter(Boolean)
   throw new HttpError(400, "bad_request", fields.length ? `Invalid ${fields.join(", ")}` : "Invalid request body")
+}
+
+/** A request doesn't have to say how long it is. */
+async function readText(req: Request): Promise<string> {
+  const tooLarge = () => new HttpError(413, "too_large", "That is too much")
+  if (Number(req.headers.get("content-length")) > MAX_JSON_BYTES) throw tooLarge()
+  if (!req.body) return ""
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  const reader = req.body.getReader()
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    bytes += read.value.length
+    if (bytes > MAX_JSON_BYTES) throw tooLarge()
+    chunks.push(read.value)
+  }
+  return Buffer.concat(chunks).toString()
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
 }
 
 export function securityHeaders(https: boolean): Record<string, string> {

@@ -1,8 +1,18 @@
-import { diffWords, fillIn, hasPasteMark, phrasesOf, TakeClient, TakeError, type Api, type DiffPart } from "@sooth/client"
+import {
+  diffWords,
+  fillIn,
+  hasPasteMark,
+  phrasesOf,
+  TakeClient,
+  TakeError,
+  type Api,
+  type DiffPart,
+} from "@sooth/client"
 import {
   BYTES_PER_MS,
   CLEANUP_MODELS,
   CONTEXT_TERMS_MAX,
+  OWN_MODEL,
   TRANSCRIPTION_MODELS,
   type CleanupLevel,
   type StartMessageInput,
@@ -42,10 +52,7 @@ export const transcribe = command({
     const session = requireSession()
     const { api } = session
     if (!(await api.me()).publicKey && save) {
-      throw new CliError(
-        `Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`,
-        "no_public_key",
-      )
+      throw new CliError(`Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`, "no_public_key")
     }
     const pcm = await decodeFile(file!)
     const durationMs = Math.round(pcm.length / BYTES_PER_MS)
@@ -95,7 +102,12 @@ export const compare = command({
     const phrases = phrasesOf(snippets, hasPasteMark(opened.text))
     const original = withSnippets(opened, snippets)
     const pcm = await decodeRecording(await openAudio(session, original.id))
-    const { transcriptionModel, cleanupModel, context } = original
+    const { context } = original
+    const current = settings.get()
+    // Someone's own models can't run here, so those that they chose here take their place.
+    const transcriptionModel =
+      original.transcriptionModel === OWN_MODEL.id ? current.transcriptionModel : original.transcriptionModel
+    const cleanupModel = original.cleanupModel === OWN_MODEL.id ? current.cleanupModel : original.cleanupModel
     let level: CleanupLevel = original.cleanupLevel
     if (cleanupModels && level === "off") {
       level = "full"
@@ -111,7 +123,6 @@ export const compare = command({
       })),
     )
 
-    const current = settings.get()
     // Words removed since then come along as terms.
     const removed = original.words.filter((word) => !current.words.includes(word))
     const terms = [...new Set([...removed, ...context.terms])].slice(0, CONTEXT_TERMS_MAX)
@@ -139,7 +150,9 @@ export const compare = command({
     }
     await Promise.all(Array.from({ length: PARALLEL_RUNS }, work))
 
-    print(`${bold(`Original: ${transcriptionModel}, ${cleanupModel} (${original.cleanupLevel})`)}\n${original.text}`)
+    print(
+      `${bold(`Original: ${original.transcriptionModel}, ${original.cleanupModel} (${original.cleanupLevel})`)}\n${original.text}`,
+    )
     runs.forEach((run, index) => {
       const outcome = outcomes[index]!
       print(`\n${bold(label(run))}`)
@@ -167,7 +180,14 @@ function formatDiff(parts: DiffPart[]): string {
 
 function splitModels(list: string | undefined): string[] | undefined {
   if (list === undefined) return undefined
-  const models = [...new Set(list.split(",").map((id) => id.trim()).filter(Boolean))]
+  const models = [
+    ...new Set(
+      list
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ]
   if (!models.length) throw new UsageError("Give one or more model IDs, separated by commas.")
   return models
 }
@@ -201,9 +221,7 @@ async function runTake(
     setTimeout(() => take.giveUp(), CANCEL_WAIT_MS).unref()
   }
   process.once("SIGINT", cancel).once("SIGTERM", cancel)
-  void take.done
-    .catch(() => {})
-    .then(() => process.off("SIGINT", cancel).off("SIGTERM", cancel))
+  void take.done.catch(() => {}).then(() => process.off("SIGINT", cancel).off("SIGTERM", cancel))
   take.push(pcm)
   take.finish()
   try {

@@ -13,6 +13,8 @@ export const CLEANUP_MODELS = [
   { id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
   { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
 ] as const
+/** What takes the place of both in a recording that someone's own models made. */
+export const OWN_MODEL = { id: "own", name: "Your own models" } as const
 /** `full` removes filler and applies self-corrections, `light` only punctuates, `off` keeps the transcript as heard. */
 export const CLEANUP_LEVELS = [
   { id: "full", name: "Full", description: "Leaves out filler words and follows you when you correct yourself." },
@@ -37,6 +39,8 @@ export const HEARD_AS_MAX = 3
 export const CORRECTED_SENTENCE_MAX = 500
 export const MISHEARINGS_MAX = WORDS_MAX * HEARD_AS_MAX
 export const INSTRUCTIONS_MAX_LENGTH = 2_000
+/** Of a whole prompt, in place of one of Sooth's own. */
+export const PROMPT_MAX_LENGTH = 12_000
 /** Recordings that someone tries their instructions on. */
 export const EXAMPLES_MAX = 5
 
@@ -48,6 +52,9 @@ export const DEFAULT_SETTINGS: Settings = {
   cleanupModel: "openai/gpt-6-luna",
   cleanupLevel: "full",
   cleanupInstructions: "",
+  tidyUpPrompt: "",
+  changePrompt: "",
+  learnPrompt: "",
 }
 
 /** Without this, `onlyMyVoice` does nothing. */

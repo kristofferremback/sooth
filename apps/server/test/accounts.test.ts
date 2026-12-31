@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
-import type { Invite, Me, PersonUsage } from "@sooth/protocol"
+import { OWN_MODEL, type Invite, type Me, type PersonUsage } from "@sooth/protocol"
+import { packRecording } from "@sooth/protocol/sealed-recording"
 import { newTakeId, speak, TestServer, type TestUser } from "./harness"
 
 const STRANGER = "stranger@example.com"
@@ -79,6 +80,23 @@ test("should stop giving away time when that has cost what it may, also through 
   const { take: refused } = await startTake(server, second)
   expect(await refused.waitFor("error")).toMatchObject({ code: "free_budget_used" })
   await dictate(server, owner)
+})
+
+test("should not take a recording that someone's own models made for a take that was let through", async () => {
+  const server = openServer()
+  const stranger = await server.createUser(STRANGER)
+  pretend(server, stranger, HOUR, 0.4)
+  const takeId = newTakeId()
+  const models = { transcriptionModel: OWN_MODEL.id, cleanupModel: OWN_MODEL.id, cleanupLevel: "full" } as const
+  const about = { createdAt: 1, durationMs: 0, payload: "AAAA", ...models }
+  const uploaded = await fetch(`${server.baseUrl}/api/recordings/${takeId}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${stranger.token}` },
+    body: packRecording({ about, audio: new Uint8Array(9) }),
+  })
+  expect(uploaded.status).toBe(204)
+  const { take } = await startTake(server, stranger, takeId)
+  expect(await take.waitFor("error")).toMatchObject({ code: "free_hour_used" })
 })
 
 test("should let a take go on after a restart that began within the hour, up to an hour", async () => {

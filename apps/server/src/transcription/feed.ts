@@ -2,7 +2,7 @@ import { BYTES_PER_MS, FRAME_MS } from "@sooth/protocol"
 import type { PcmBuffer } from "../pcm"
 import type { Timing } from "../timing"
 import type { Upstream } from "./index"
-import type { RealtimeSession, SpokenWord } from "./session"
+import type { Session, SpokenWord } from "./session"
 
 const CHUNK_BYTES = FRAME_MS * BYTES_PER_MS
 const BYTES_PER_SAMPLE = 2
@@ -35,7 +35,7 @@ export class Feed {
   private covered = 0
   private end: number | null = null
   private partial: { text: string; words?: SpokenWord[] } = { text: "" }
-  private session: RealtimeSession | null = null
+  private session: Session | null = null
   private sessions = 0
   private open = false
   private flushing = false

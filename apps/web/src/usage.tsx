@@ -1,10 +1,10 @@
 import { count, duration, monthName, monthOf, monthPeriod } from "@sooth/client/time"
-import { CLEANUP_MODELS, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
+import { CLEANUP_MODELS, OWN_MODEL, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
 import { useSession } from "./account"
 import { Link, useLocation } from "./router"
 import { Failure, Loading, Screen, useLoad } from "./ui"
 
-const NAMES = new Map<string, string>([...TRANSCRIPTION_MODELS, ...CLEANUP_MODELS].map(({ id, name }) => [id, name]))
+const NAMES = new Map<string, string>([...TRANSCRIPTION_MODELS, ...CLEANUP_MODELS, OWN_MODEL].map(({ id, name }) => [id, name]))
 
 const sum = (lines: UsageLine[], of: (line: UsageLine) => number) =>
   lines.reduce((total, line) => total + of(line), 0)

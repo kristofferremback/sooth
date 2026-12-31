@@ -8,11 +8,13 @@ import {
   type RecordingPayload,
   type RecordingSummary,
 } from "@sooth/protocol"
+import type { SealedRecording } from "@sooth/protocol/sealed-recording"
 import type { Blobs } from "./blobs"
 import { nextNumber, type Publish } from "./changes"
 import type { Store } from "./db"
 import { HttpError } from "./http"
 import { describeError, type Log } from "./log"
+import { findUser } from "./users"
 
 export interface FinishedTake {
   userId: string
@@ -27,6 +29,9 @@ export interface FinishedTake {
 /** Room for the words, the screen text and what was said, in any script. */
 const PAYLOAD_BYTES = 100_000
 const PAYLOAD_BYTES_PER_MINUTE = 20_000
+/** Twice what `encodeOpus` makes. */
+const AUDIO_BYTES = 50_000
+const AUDIO_BYTES_PER_SECOND = 8_000
 const ENCODE_CHUNK_BYTES = 256 * 1024
 
 interface Row {
@@ -55,32 +60,45 @@ export class Recordings {
   async save(take: FinishedTake): Promise<void> {
     if (this.find(take.userId, take.id)) return
     const startedAt = performance.now()
-    const payload = new TextEncoder().encode(JSON.stringify(take.payload))
-    const sealedPayload = await seal(take.publicKey, payload, recordingAad(take.userId, take.id, "payload"))
-    const opus = await encodeOpus(take.pcm)
-    const sealedAudio = await seal(take.publicKey, opus, recordingAad(take.userId, take.id, "audio"))
-    const key = audioKey(take.userId, take.id)
-    const content: Content = {
-      createdAt: take.createdAt,
-      durationMs: Math.round(take.pcm.length / BYTES_PER_MS),
-      ...take.models,
-      audioBytes: sealedAudio.length,
-      payload: toBase64(sealedPayload),
+    await this.add(take.userId, take.id, await sealTake(take))
+    this.log("recording_saved", { recordingId: take.id, ms: Math.round(performance.now() - startedAt) })
+  }
+
+  /** Whether it is there, or was. */
+  has(userId: string, id: string): boolean {
+    const deleted = this.store.db.query("SELECT 1 FROM deleted_recordings WHERE user_id = ? AND id = ?")
+    return this.find(userId, id) !== null || deleted.get(userId, id) !== null
+  }
+
+  /** False when it is there or was, or its owner is gone. */
+  async add(userId: string, id: string, { about, audio }: SealedRecording): Promise<boolean> {
+    if (this.has(userId, id)) return false
+    const seconds = about.durationMs / 1_000
+    if (audio.length > AUDIO_BYTES + seconds * AUDIO_BYTES_PER_SECOND) {
+      throw new HttpError(413, "audio_too_large", "That is more audio than the recording can have")
     }
-    await this.retry("recording_save", async () => {
-      await this.blobs.put(key, sealedAudio)
-      this.store.db.transaction(() => {
-        if (this.find(take.userId, take.id)) return
-        const number = nextNumber(this.store.db, take.userId)
-        this.store.keys.create(keyId(take.userId, take.id))
+    checkPayload(about.payload, about.durationMs)
+    const key = audioKey(userId, id)
+    const content: Content = { ...about, audioBytes: audio.length }
+    const added = await this.retry("recording_save", async () => {
+      await this.blobs.put(key, audio)
+      return this.store.db.transaction(() => {
+        if (this.find(userId, id)) return false
+        // Either may have gone meanwhile.
+        if (this.has(userId, id) || !findUser(this.store, userId)) {
+          this.store.db.query("INSERT OR IGNORE INTO abandoned_blobs (key) VALUES (?)").run(key)
+          return false
+        }
+        const number = nextNumber(this.store.db, userId)
+        this.store.keys.create(keyId(userId, id))
         this.store.db
           .query(`INSERT INTO recordings (user_id, id, place, number, audio_key, content) VALUES (?, ?, ?3, ?3, ?, ?)`)
-          .run(take.userId, take.id, number, key, this.lock(take.userId, take.id, content))
+          .run(userId, id, number, key, this.lock(userId, id, content))
+        return true
       })()
     })
-    this.publishTake(take.userId, take.id)
-    const ms = Math.round(performance.now() - startedAt)
-    this.log("recording_saved", { recordingId: take.id, ms, audioBytes: sealedAudio.length })
+    if (added) this.publishTake(userId, id)
+    return added
   }
 
   /** The newest first. */
@@ -115,13 +133,10 @@ export class Recordings {
 
   /** False when there is no such recording. */
   replacePayload(userId: string, id: string, next: NewPayload): boolean {
-    const payloadBytes = fromBase64(next.payload).length
     const found = this.store.db.transaction(() => {
       const take = this.find(userId, id)
       if (!take) return false
-      if (payloadBytes > PAYLOAD_BYTES + (take.durationMs / 60_000) * PAYLOAD_BYTES_PER_MINUTE) {
-        throw new HttpError(413, "payload_too_large", "That is more text than the recording can have")
-      }
+      checkPayload(next.payload, take.durationMs)
       const { id: _, number: __, ...content } = take
       this.store.db
         .query("UPDATE recordings SET content = ?, number = ? WHERE user_id = ? AND id = ?")
@@ -202,6 +217,35 @@ export class Recordings {
       }
     }
     return attempt()
+  }
+}
+
+function checkPayload(payload: string, durationMs: number): void {
+  if (fromBase64(payload).length > PAYLOAD_BYTES + (durationMs / 60_000) * PAYLOAD_BYTES_PER_MINUTE) {
+    throw new HttpError(413, "payload_too_large", "That is more text than the recording can have")
+  }
+}
+
+/** Only its owner can open it from here on. */
+export async function sealTake({
+  userId,
+  id,
+  publicKey,
+  createdAt,
+  pcm,
+  models,
+  payload,
+}: FinishedTake): Promise<SealedRecording> {
+  const text = new TextEncoder().encode(JSON.stringify(payload))
+  const sealedPayload = await seal(publicKey, text, recordingAad(userId, id, "payload"))
+  return {
+    about: {
+      createdAt,
+      durationMs: Math.round(pcm.length / BYTES_PER_MS),
+      ...models,
+      payload: toBase64(sealedPayload),
+    },
+    audio: await seal(publicKey, await encodeOpus(pcm), recordingAad(userId, id, "audio")),
   }
 }
 

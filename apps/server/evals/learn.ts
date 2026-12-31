@@ -4,7 +4,7 @@
  *   OPENROUTER_API_KEY=… bun apps/server/evals/learn.ts [part of what was heard or written]
  */
 import { CLEANUP_MODELS } from "@sooth/protocol"
-import { findLesson, OPENROUTER_URL } from "../src/cleanup"
+import { findLesson, OPENROUTER } from "../src/cleanup"
 
 const TIMES = 4
 const AT_ONCE = 24
@@ -104,7 +104,7 @@ const apiKey = process.env.OPENROUTER_API_KEY
 if (!apiKey) throw new Error("Set OPENROUTER_API_KEY")
 let costUsd = 0
 const service: Parameters<typeof findLesson>[0] = {
-  url: OPENROUTER_URL,
+  ...OPENROUTER,
   apiKey,
   allowed: () => true,
   meter: (use) => void (costUsd += "costUsd" in use ? use.costUsd : 0),

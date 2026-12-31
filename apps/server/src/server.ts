@@ -3,7 +3,7 @@ import { FRAME_HEADER_BYTES, MAX_FRAME_AUDIO_BYTES, type Change } from "@sooth/p
 import { createApiRoutes, type Handler, type Routes } from "./api"
 import { Auth, redirect } from "./auth"
 import { createBlobs } from "./blobs"
-import { OPENROUTER_URL } from "./cleanup"
+import { OPENROUTER } from "./cleanup"
 import type { Config } from "./config"
 import { openDatabase, openLocalDatabase, type Store } from "./db"
 import { EmailCodes } from "./email-codes"
@@ -18,10 +18,11 @@ import { Pieces } from "./pieces"
 import { DEFAULT_TIMING, type Timing } from "./timing"
 import { createTranscription, type ProviderOverrides } from "./transcription"
 import { Usage } from "./usage"
+import { findUser } from "./users"
 import { WORKOS_URL, WorkOs } from "./workos"
 
-/** What an hour of talking became, sealed, in any script. */
-const MAX_BODY_BYTES = 5 * 1024 * 1024
+/** A sealed recording of an hour, with room for what was said in any script. */
+const MAX_BODY_BYTES = 24 * 1024 * 1024
 
 type SocketData = TakeSocketData | LiveSocketData
 
@@ -50,7 +51,7 @@ export interface SoothServer {
 }
 
 export async function createServer(config: Config, deps: ServerDeps = {}): Promise<SoothServer> {
-  const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER_URL } = deps
+  const { web, log = consoleLog, providers = {}, openRouterUrl = OPENROUTER.url } = deps
   const latestVersion = createLatestVersion(deps.latestReleaseUrl ?? LATEST_RELEASE_URL, log)
   const timing = { ...DEFAULT_TIMING, ...deps.timing }
   const { baseUrl } = config
@@ -72,11 +73,20 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   const pieces = new Pieces(store, live.publish)
   const recordings = new Recordings(store, blobs, timing.saveRetryDelaysMs, live.publish, log)
   const usage = new Usage(store, config.freeMonthlyUsd, log)
-  const cleanupService = { url: openRouterUrl, apiKey: config.openRouterKey, log }
+  const cleanupService = { ...OPENROUTER, url: openRouterUrl, apiKey: config.openRouterKey, log }
   const takes = new TakeSockets({
-    store,
-    recordings,
-    usage,
+    ownerOf: (userId, { takeId }) => {
+      const user = findUser(store, userId)!
+      return {
+        id: user.id,
+        publicKey: user.publicKey,
+        refusal: usage.refusal(user, takeId),
+        meter: usage.meter(userId, takeId),
+        mayTidyUp: () => usage.mayTidyUp(user),
+      }
+    },
+    save: (take) => recordings.save(take),
+    discard: (userId, id) => recordings.remove(userId, id),
     findUpstream: createTranscription(config.providerKeys, providers, timing, log),
     cleanupService,
     timing,
@@ -183,7 +193,8 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
     websocket: {
       maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_AUDIO_BYTES,
       open: (ws) => (isTake(ws) ? takes.handler.open(ws) : isLive(ws) && live.handler.open(ws)),
-      message: (ws, data) => (isTake(ws) ? takes.handler.message(ws, data) : isLive(ws) && live.handler.message(ws, data)),
+      message: (ws, data) =>
+        isTake(ws) ? takes.handler.message(ws, data) : isLive(ws) && live.handler.message(ws, data),
       close: (ws) => (isTake(ws) ? takes.handler.close(ws) : isLive(ws) && live.handler.close(ws)),
     },
   } as Bun.Serve.Options<SocketData>)

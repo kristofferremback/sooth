@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { DEFAULT_SETTINGS, PASTE_HERE, takeContextSchema, type ServerMessage } from "@sooth/protocol"
-import { cleanupOptions, TakeCleanup } from "../src/cleanup"
+import { cleanupOptions, OPENROUTER, TakeCleanup } from "../src/cleanup"
 import { tidyMarks } from "../src/phrases"
 import { DEFAULT_TIMING } from "../src/timing"
 import { completion, FakeOpenRouter, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
@@ -369,7 +369,14 @@ test("should ask no model when cleanup is off", async () => {
 
 test("should only clean again what comes after the first change to what was heard", async () => {
   const openRouter = new FakeOpenRouter()
-  const service = { url: openRouter.url, apiKey: "secret", meter: () => {}, allowed: () => true, log: () => {} }
+  const service = {
+    ...OPENROUTER,
+    url: openRouter.url,
+    apiKey: "",
+    meter: () => {},
+    allowed: () => true,
+    log: () => {},
+  }
   const input = { words: [], mishearings: [], phrases: [], context: takeContextSchema.parse({}) }
   const timing = { ...DEFAULT_TIMING, speculateMs: 1 }
   const cleanup = new TakeCleanup(service, cleanupOptions(DEFAULT_SETTINGS), input, timing)

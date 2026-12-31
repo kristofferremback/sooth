@@ -56,10 +56,13 @@ const tidyingSchema = z.object({
     .default([]),
 })
 
+export const TAKE_ID = /^take_[0-9a-z]{16,40}$/
 export const startMessageSchema = tidyingSchema.extend({
   type: z.literal("start"),
-  takeId: z.string().regex(/^take_[0-9a-z]{16,40}$/),
+  takeId: z.string().regex(TAKE_ID),
   save: z.boolean().default(true),
+  /** Only for a gateway, which doesn't know whose device this is. */
+  sealTo: z.object({ userId: z.string().min(1).max(100), publicKey: z.base64().length(44) }).optional(),
 })
 export const clientMessageSchema = z.discriminatedUnion("type", [
   startMessageSchema,
