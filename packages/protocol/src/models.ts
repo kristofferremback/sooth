@@ -32,6 +32,8 @@ export const DEVICE_KINDS: Record<RequestKind, string> = {
 export const WORDS_MAX = 100
 export const WORD_MAX_LENGTH = 50
 export const INSTRUCTIONS_MAX_LENGTH = 2_000
+/** Recordings that someone tries their instructions on. */
+export const EXAMPLES_MAX = 5
 
 export const DEFAULT_SETTINGS: Settings = {
   words: [],

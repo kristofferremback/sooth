@@ -1,4 +1,14 @@
-import type { CleanupLevel, CleanupModel, CleanupOutcome, TakeContext, TidiedText } from "@sooth/protocol"
+import {
+  DEFAULT_SETTINGS,
+  type CleanupLevel,
+  type CleanupModel,
+  type CleanupOutcome,
+  type Settings,
+  type TakeContext,
+  type TidiedText,
+  type TidyUp,
+  type TidyUpResult,
+} from "@sooth/protocol"
 import {
   changePrompt,
   cleanupPrompt,
@@ -47,6 +57,27 @@ export interface CleanupOptions {
   /** What the user wants beyond the level, or instead of it. */
   instructions: string
   temperature?: number
+}
+
+/** Null leaves the transcript as heard. */
+export function cleanupOptions(settings: Settings): CleanupOptions | null {
+  const { cleanupLevel: level, cleanupModel: model, cleanupInstructions: instructions } = settings
+  return level === "off" ? null : { model, level, instructions }
+}
+
+/** Tidies up what was heard before, in the same pieces as while it was spoken. */
+export function tidyAgain(service: CleanupService, asked: TidyUp, timing: Timing): Promise<TidyUpResult> {
+  const { raw, phrases, context } = asked
+  const settings = { ...DEFAULT_SETTINGS, ...asked.settings }
+  const cleanup = new TakeCleanup(
+    service,
+    cleanupOptions(settings),
+    { words: settings.words, phrases, context },
+    { ...timing, cleanupLiveMs: timing.cleanupAgainMs, cleanupFinalMs: timing.cleanupAgainMs },
+  )
+  // Without an end to the number of quotes, a text of nothing else takes minutes.
+  for (const sentence of raw.split(/(?<=[.!?。！？…]["'”’)]{0,3})\s+/)) cleanup.add(sentence)
+  return cleanup.finish().then(({ text, outcome }) => ({ text, cleanup: outcome }))
 }
 
 /**

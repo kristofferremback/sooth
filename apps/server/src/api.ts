@@ -8,11 +8,13 @@ import {
   newPayloadSchema,
   newPieceSchema,
   PIECE_ID,
+  tidyUpSchema,
   type LatestVersion,
   type Me,
 } from "@sooth/protocol"
 import { z } from "zod"
 import type { Actor, Auth } from "./auth"
+import { tidyAgain, type CleanupService } from "./cleanup"
 import {
   answerDeviceRequest,
   findDeviceRequest,
@@ -23,6 +25,7 @@ import {
 } from "./devices"
 import type { Store } from "./db"
 import { HttpError, notFound, readBody } from "./http"
+import { newId } from "./ids"
 import { createInvite, deleteInvite, listInvites } from "./invites"
 import type { Log } from "./log"
 import { addPasskey, deletePasskey, listPasskeys } from "./passkeys"
@@ -36,6 +39,8 @@ export type Handler = (req: BunRequest) => Response | Promise<Response>
 export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
 
 const PUBLIC_KEY_BYTES = 32
+/** For one person. Someone who tries again while the last ones are going has twice the pins. */
+const MAX_TIDYING = 10
 const publicKeyBody = z.object({ publicKey: z.base64() })
 const pollBody = z.object({ deviceCode: z.string().min(1) })
 const inviteBody = z.object({ email: z.email().toLowerCase() })
@@ -64,7 +69,10 @@ export function createApiRoutes(deps: {
   recordings: Recordings
   pieces: Pieces
   usage: Usage
+  cleanupService: Omit<CleanupService, "meter" | "allowed">
   latestVersion(): Promise<LatestVersion>
+  /** For what takes longer than Bun leaves a request open. */
+  keepOpen(req: Request, ms: number): void
   /** A device that was signed out must not hear any more. It is null for a browser. */
   signedOut(userId: string, deviceId: string | null): void
   /** Nothing of a deleted account may go on. */
@@ -74,6 +82,8 @@ export function createApiRoutes(deps: {
 }): Routes {
   const { baseUrl, store, auth, recordings, pieces, usage, timing, log } = deps
 
+  /** How many texts are being tidied up again, for each person. */
+  const tidying = new Map<string, number>()
   const signedIn = (handler: (req: BunRequest, actor: Actor) => Response | Promise<Response>): Handler => {
     return (req) => handler(req, auth.requireActor(req))
   }
@@ -220,6 +230,26 @@ export function createApiRoutes(deps: {
       DELETE: owner((req) => {
         if (!deleteInvite(store, param(req, "token"))) throw notFound("Invite")
         return noContent()
+      }),
+    },
+    "/api/tidy-up": {
+      POST: signedIn(async (req, { user }) => {
+        const asked = await readBody(req, tidyUpSchema)
+        const allowed = () => usage.mayTidyUp(user)
+        if (!allowed()) throw new HttpError(403, "free_budget_used", "This server has given away all it can this month")
+        const going = tidying.get(user.id) ?? 0
+        // What they cost only counts once they are done.
+        if (going >= MAX_TIDYING) throw new HttpError(429, "too_many_takes", `Only ${MAX_TIDYING} can run at once`)
+        tidying.set(user.id, going + 1)
+        deps.keepOpen(req, timing.cleanupAgainMs)
+        try {
+          const meter = usage.meter(user.id, newId("try"))
+          return Response.json(await tidyAgain({ ...deps.cleanupService, meter, allowed }, asked, timing))
+        } finally {
+          const left = tidying.get(user.id)! - 1
+          if (left) tidying.set(user.id, left)
+          else tidying.delete(user.id)
+        }
       }),
     },
     "/api/usage": {

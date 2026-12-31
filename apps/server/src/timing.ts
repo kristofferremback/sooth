@@ -16,6 +16,8 @@ export interface Timing {
   speculateMs: number
   cleanupLiveMs: number
   cleanupFinalMs: number
+  /** For a text that was heard before. All of it starts at once, however long it is. */
+  cleanupAgainMs: number
   /** One entry per retry after the first attempt. */
   saveRetryDelaysMs: readonly number[]
   /** How long until a copy of a key that couldn't be written or deleted is tried again. */
@@ -38,6 +40,7 @@ export const DEFAULT_TIMING: Timing = {
   speculateMs: 300,
   cleanupLiveMs: 6_500,
   cleanupFinalMs: 8_000,
+  cleanupAgainMs: 110_000,
   saveRetryDelaysMs: [500, 2_000],
   keyRetryMs: 10_000,
   shutdownMs: 10_000,

@@ -37,9 +37,8 @@ export const takeContextSchema = z.object({
 })
 export type TakeContext = z.infer<typeof takeContextSchema>
 
-export const startMessageSchema = z.object({
-  type: z.literal("start"),
-  takeId: z.string().regex(/^take_[0-9a-z]{16,40}$/),
+/** What a text is tidied up with, besides what was said. */
+const tidyingSchema = z.object({
   context: takeContextSchema.prefault({}),
   /** The server can't open the account's settings, so the device sends them along. What is left out has its default. */
   settings: settingsSchema.partial().prefault({}),
@@ -55,6 +54,11 @@ export const startMessageSchema = z.object({
     )
     .max(SNIPPETS_MAX + 1)
     .default([]),
+})
+
+export const startMessageSchema = tidyingSchema.extend({
+  type: z.literal("start"),
+  takeId: z.string().regex(/^take_[0-9a-z]{16,40}$/),
   save: z.boolean().default(true),
 })
 export const clientMessageSchema = z.discriminatedUnion("type", [
@@ -76,6 +80,12 @@ export interface TakeResult {
   /** `failed` means some or all of `text` is the transcript as heard. */
   cleanup: CleanupOutcome
 }
+
+/** `POST /api/tidy-up`: what was heard once, tidied up with other settings. Nothing of it is saved. An hour of speech fits. */
+export const tidyUpSchema = tidyingSchema.extend({ raw: z.string().trim().min(1).max(100_000) })
+export type TidyUp = z.infer<typeof tidyUpSchema>
+export type TidyUpInput = z.input<typeof tidyUpSchema>
+export type TidyUpResult = Omit<TakeResult, "raw">
 
 export interface TidiedText {
   text: string

@@ -115,6 +115,9 @@ test("should stop tidying up for someone who makes it expensive, and still write
   expect(await result(stranger)).toMatchObject({ text: "zebra1", cleanup: "failed" })
   expect(server.openRouter.requests).toHaveLength(0)
   expect(await result(owner)).toMatchObject({ text: "ZEBRA1", cleanup: "cleaned" })
+  const again = (user: TestUser) => server.request("POST", "/api/tidy-up", user.token, { raw: "zebra1" })
+  expect((await again(stranger)).status).toBe(403)
+  expect((await again(owner)).status).toBe(200)
 })
 
 test("should delete an account with everything in it but what it cost", async () => {
