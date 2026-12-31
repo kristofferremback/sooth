@@ -186,6 +186,7 @@ export function Takes(props: {
         onEndReachedThreshold={1}
         header={
           <>
+            <Update step={state.update} />
             {state.signedIn && state.lateTakes > 0 && (
               <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
                 {recordings(state.lateTakes)} {state.lateTakes === 1 ? "is" : "are"} waiting to be sent.
@@ -270,6 +271,33 @@ function Empty({ shown }: { shown: boolean }) {
   )
 }
 
+function Update({ step }: { step: string }) {
+  const say = useNotice()
+  if (step === "NONE") return null
+  if (step === "COMING") {
+    return (
+      <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
+        Getting the new version.
+      </Words>
+    )
+  }
+  const restart = async () => {
+    if (!(await NativeSooth.finishUpdate())) say({ text: "Finish what you’re saying first", failed: true })
+  }
+  return (
+    <View style={[styles.line, styles.update]}>
+      <Words accessibilityLiveRegion="polite" style={styles.news}>
+        {step === "READY" ? "The new version is here." : "A new version of Sooth is out."}
+      </Words>
+      {step === "READY" ? (
+        <Button onPress={restart}>Restart to update</Button>
+      ) : (
+        <Button onPress={() => NativeSooth.startUpdate()}>Update</Button>
+      )}
+    </View>
+  )
+}
+
 /** The server doesn't take a recording as things are. The bubble has said the same. */
 function Refused({ refusal: { text, action, path }, choose }: { refusal: Refusal; choose: (tab: Tab) => void }) {
   const isHere = path === "/settings"
@@ -296,6 +324,8 @@ const styles = StyleSheet.create({
   end: { paddingHorizontal: 14, paddingBottom: 8 },
   day: { paddingTop: 12, paddingBottom: 4, paddingHorizontal: 14 },
   line: { paddingHorizontal: 14, paddingVertical: 8 },
+  update: { flexDirection: "row", alignItems: "center", gap: 12 },
+  news: { flex: 1 },
   why: { gap: 14 },
   mouth: { alignItems: "center", marginTop: 26 },
 })

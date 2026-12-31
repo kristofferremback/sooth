@@ -38,5 +38,6 @@ class MainActivity : ReactActivity() {
         super.onResume()
         // The person may have solved what kept a take from being sent.
         sooth.takes.retryHeld()
+        sooth.updates.look()
     }
 }

@@ -319,6 +319,19 @@ test("should open its settings from Android's, also when it is open already", as
   }
 })
 
+test("should get a new version from Google Play without leaving the app", async () => {
+  await signIn()
+  await phone.openApp()
+  await phone.see("History")
+  await phone.tell("release")
+  await phone.press("Update")
+  await phone.tell("accept-update")
+  await phone.see("Getting the new version.")
+  await phone.tell("download-update")
+  await phone.press("Restart to update")
+  await phone.until(({ updating }) => updating, "the new version to take its place")
+})
+
 test("should change words, settings and devices from the phone", async () => {
   await signIn()
   await phone.openApp()

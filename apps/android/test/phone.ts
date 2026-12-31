@@ -31,6 +31,8 @@ export interface Inside {
   said: string[]
   unsent: number
   recent: string[]
+  /** Google Play is putting the new version in its place. */
+  updating: boolean
 }
 
 /** Something on the screen, and the middle of it. */

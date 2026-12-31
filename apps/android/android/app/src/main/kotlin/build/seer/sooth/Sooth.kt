@@ -25,6 +25,7 @@ import build.seer.sooth.take.fillInToRead
 import build.seer.sooth.take.keepFailure
 import build.seer.sooth.take.logFailure
 import build.seer.sooth.take.runAgain
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -62,6 +63,8 @@ class Sooth(private val context: Context) {
         accountSettings, scope, { settings.pasteCopied },
         onChange = ::changed,
     ) { notifyReady(context, it) }
+
+    val updates = Updates(AppUpdateManagerFactory.create(context), ::changed)
 
     private val again = OneAtATime()
 

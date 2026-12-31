@@ -23,6 +23,8 @@ export interface SoothState {
   lateTakes: number
   /** Why the server doesn't take one of them. Null when it does. */
   refusal: Refusal | null
+  /** A newer version from Google Play: `NONE`, `AVAILABLE`, `COMING` while the phone gets it, or `READY`. */
+  update: string
   /** What was given to `skipStep`. */
   skippedSteps: string[]
 }
@@ -111,6 +113,10 @@ export interface Spec extends TurboModule {
   skipStep(step: string): void
   /** Android's list of services, at the bubble where the phone can do that. */
   openAccessibility(): void
+  /** Google Play asks whether to, and then gets it. */
+  startUpdate(): void
+  /** Closes the app and opens the new version. False when someone is dictating, and then nothing happens. */
+  finishUpdate(): Promise<boolean>
   copy(text: string): void
 
   /** Which moment of this flight the stage shows now. Zero before it has begun. */
