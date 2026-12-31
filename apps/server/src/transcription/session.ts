@@ -46,6 +46,8 @@ export interface Provider {
   readonly url: string
   /** How many times faster than real time the provider accepts audio. */
   readonly maxSpeed: number
+  /** How much audio it accepts at once on top of that, when it's more than the feed always sends ahead. */
+  readonly aheadMs?: number
   protocol(options: ProtocolOptions): RealtimeProtocol
 }
 

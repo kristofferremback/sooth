@@ -14,6 +14,9 @@ export const deepgram: Provider = {
       interim_results: "true",
       endpointing: "300",
       language: "multi",
+      punctuate: "true",
+      // Otherwise it may keep the audio and train on it.
+      mip_opt_out: "true",
     })
     // The limit is 500 tokens in total, which 1000 characters stay under.
     const keyterms = selectTerms(terms, { maxTerms: 100, maxLength: 1000, maxTotal: 1000 })

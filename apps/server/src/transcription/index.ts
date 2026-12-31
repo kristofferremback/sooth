@@ -24,6 +24,7 @@ const HOUR_MS = 60 * 60 * 1000
 /** A model that is ready to use, with its key and terms filled in. */
 export interface Upstream {
   maxSpeed: number
+  aheadMs?: number
   connect(events: SessionEvents): RealtimeSession
 }
 export type ProviderOverrides = Partial<Record<ProviderName, Partial<Pick<Provider, "url" | "maxSpeed">>>>
@@ -40,11 +41,12 @@ export function createTranscription(
     const { provider: name, model } = ROUTES[transcriptionModel]
     const apiKey = keys[name]
     if (!apiKey) return null
-    const { url, maxSpeed, protocol } = { ...PROVIDERS[name], ...overrides[name] }
+    const { url, maxSpeed, aheadMs, protocol } = { ...PROVIDERS[name], ...overrides[name] }
     const used = (audioMs: number, usdPerHour: number) =>
       meter({ kind: "speech", model: transcriptionModel, audioMs, costUsd: (audioMs / HOUR_MS) * usdPerHour })
     return {
       maxSpeed,
+      aheadMs,
       connect: (events) => new RealtimeSession(name, protocol({ url, apiKey, model, terms }), events, used, timing, log),
     }
   }

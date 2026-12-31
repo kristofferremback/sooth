@@ -77,7 +77,7 @@ export class Feed {
       const next = Math.min(this.sent + CHUNK_BYTES, available)
       if (next - this.sent < CHUNK_BYTES && this.end === null) return
       const now = performance.now()
-      const waitMs = this.paidUntil - now - FEED_AHEAD_MS
+      const waitMs = this.paidUntil - now - (this.upstream.aheadMs ?? FEED_AHEAD_MS)
       if (waitMs > 0) return this.pumpAfter(waitMs)
       const chunk = new Uint8Array(CHUNK_BYTES)
       chunk.set(this.audio.view(this.sent, next))

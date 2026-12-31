@@ -180,6 +180,8 @@ test.each([
 test("should speak Deepgram's protocol", async () => {
   const { provider, session, events } = await connect("deepgram", "deepgram/nova-3", TERMS)
   expect(provider.url.searchParams.get("model")).toBe("nova-3")
+  expect(provider.url.searchParams.get("punctuate")).toBe("true")
+  expect(provider.url.searchParams.get("mip_opt_out")).toBe("true")
   expect(provider.headers.get("authorization")).toBe("Token key")
   const keyterms = provider.url.searchParams.getAll("keyterm")
   expect(keyterms.join("").length).toBeLessThanOrEqual(1000)
@@ -288,5 +290,5 @@ test("should fail when a provider never confirms the end", async () => {
 
 test("should send each provider audio no faster than its limit", () => {
   const speeds = Object.fromEntries(Object.entries(PROVIDERS).map(([name, { maxSpeed }]) => [name, maxSpeed]))
-  expect(speeds).toEqual({ elevenlabs: 4, deepgram: 1.2, assemblyai: 1.25, soniox: 4 })
+  expect(speeds).toEqual({ elevenlabs: 4, deepgram: 1.2, assemblyai: 1.25, soniox: 1.1 })
 })
