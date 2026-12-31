@@ -8,7 +8,7 @@ import {
   type StartMessage,
   type TakeErrorCode,
 } from "@sooth/protocol"
-import { TakeCleanup, type CleanupService } from "./cleanup"
+import { cleanupOptions, TakeCleanup, type CleanupService } from "./cleanup"
 import type { Store } from "./db"
 import { describeError, type Log } from "./log"
 import type { Recordings } from "./recordings"
@@ -146,16 +146,14 @@ export class TakeSockets {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null
     }
-    const { cleanupLevel: level, cleanupModel: model, cleanupInstructions: instructions, words } = settings
-    const cleanupOptions = level === "off" ? null : { model, level, instructions }
     return new Take(
       { id: message.takeId, userId: user.id, settings, context, publicKey: message.save ? user.publicKey : null },
       {
         upstream,
         cleanup: new TakeCleanup(
           { ...cleanupService, meter, allowed: () => usage.mayTidyUp(user) },
-          cleanupOptions,
-          { words, phrases, context },
+          cleanupOptions(settings),
+          { words: settings.words, phrases, context },
           timing,
         ),
         save: (finished) => recordings.save(finished),

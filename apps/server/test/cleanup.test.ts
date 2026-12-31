@@ -132,6 +132,55 @@ test("should tidy up the way the user asked for", async () => {
   expect(JSON.stringify(server.logs)).not.toContain("pirate")
 })
 
+test("should tidy up what was heard before with other instructions, and save nothing", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  const raw = "First, um, the zebra. Then the rest."
+  const tidyUp = (body: object, token: string | null = user.token) => server.request("POST", "/api/tidy-up", token, body)
+  const settings = { words: ["Threa"], cleanupInstructions: "Write like a pirate.", cleanupModel: "anthropic/claude-haiku-5.5" }
+  const answer = await tidyUp({ raw, settings, context: { app: "Mail" } })
+  expect(await answer.json()).toEqual({ text: raw.toUpperCase(), cleanup: "cleaned" })
+  const request = server.openRouter.requests.at(-1)!
+  expect(request).toMatchObject({ model: "anthropic/claude-haiku-5.5", transcript: raw })
+  expect(request.system).toContain("\nWrite like a pirate.\n")
+  expect(request.user).toContain("<spelling_reference>\nThrea\n</spelling_reference>")
+
+  expect((await tidyUp({ raw }, null)).status).toBe(401)
+  expect((await tidyUp({ raw: " " })).status).toBe(400)
+  const recordings = await server.request("GET", "/api/recordings", user.token)
+  expect(await recordings.json()).toMatchObject({ recordings: [] })
+  expect(server.blobs()).toEqual([])
+  expect(JSON.stringify(server.logs)).not.toMatch(/zebra|pirate/i)
+  // It is paid for like any other.
+  const usage = await server.request("GET", `/api/usage?from=0&to=${Date.now() + 1_000}`, user.token)
+  expect(await usage.json()).toMatchObject([{ lines: [{ kind: "tidyUp", takes: 1 }] }])
+})
+
+test("should have time for a long text that was heard before, but not for many at once", async () => {
+  const server = new TestServer({ timing: { cleanupLiveMs: 50, cleanupFinalMs: 50 } })
+  const user = await server.createUser()
+  const held = Promise.withResolvers<void>()
+  server.openRouter.answer = async ({ transcript }) => {
+    await held.promise
+    return completion(transcript.toUpperCase())
+  }
+  const tidyUp = (raw: string) => server.request("POST", "/api/tidy-up", user.token, { raw })
+  const long = Array.from({ length: 300 }, (_, i) => `This is sentence ${i}.`).join(" ")
+  const going = Array.from({ length: 10 }, () => tidyUp(long))
+  while (server.openRouter.requests.length < 10) await Bun.sleep(5)
+  expect((await tidyUp("One more.")).status).toBe(429)
+  await Bun.sleep(100)
+  held.resolve()
+  for (const answer of await Promise.all(going)) {
+    expect(await answer.json()).toEqual({ text: long.toUpperCase(), cleanup: "cleaned" })
+  }
+
+  // A text of nothing but quotes doesn't keep everyone else waiting.
+  const startedAt = performance.now()
+  expect((await tidyUp(`Well.${'"'.repeat(99_000)}`)).status).toBe(200)
+  expect(performance.now() - startedAt).toBeLessThan(2_000)
+})
+
 test("should clean again when more is said after the speculative result", async () => {
   const server = new TestServer()
   const user = await server.createUser()

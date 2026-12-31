@@ -72,12 +72,13 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
   const pieces = new Pieces(store, live.publish)
   const recordings = new Recordings(store, blobs, timing.saveRetryDelaysMs, live.publish, log)
   const usage = new Usage(store, config.freeMonthlyUsd, log)
+  const cleanupService = { url: openRouterUrl, apiKey: config.openRouterKey, log }
   const takes = new TakeSockets({
     store,
     recordings,
     usage,
     findUpstream: createTranscription(config.providerKeys, providers, timing, log),
-    cleanupService: { url: openRouterUrl, apiKey: config.openRouterKey, log },
+    cleanupService,
     timing,
     log,
   })
@@ -116,7 +117,9 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       recordings,
       pieces,
       usage,
+      cleanupService,
       latestVersion,
+      keepOpen: (req, ms) => server.timeout(req, Math.ceil(ms / 1_000) + 5),
       timing,
       log,
       signedOut: (userId, deviceId) => live.signedOut(userId, deviceId),
