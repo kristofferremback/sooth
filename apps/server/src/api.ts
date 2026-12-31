@@ -64,7 +64,7 @@ export function createApiRoutes(deps: {
   recordings: Recordings
   pieces: Pieces
   usage: Usage
-  latestVersion(): Promise<string | null>
+  latestVersion(): Promise<LatestVersion>
   /** A device that was signed out must not hear any more. It is null for a browser. */
   signedOut(userId: string, deviceId: string | null): void
   /** Nothing of a deleted account may go on. */
@@ -127,7 +127,7 @@ export function createApiRoutes(deps: {
       }),
     },
     "/api/latest-version": {
-      GET: async () => Response.json({ version: await deps.latestVersion() } satisfies LatestVersion),
+      GET: async () => Response.json(await deps.latestVersion()),
     },
     "/api/sign-in": {
       POST: (req) => auth.enterCode(req),

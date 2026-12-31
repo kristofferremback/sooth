@@ -130,7 +130,9 @@ the names on your screen. That is Swift on a Mac (`helper/mac`) and C on Linux (
 lines. On Linux it needs X11, can't read the screen or what is selected, and doesn't notice that it is locked.
 
 Your token and recovery key are in a file that only the app can unlock, with a key in your Mac's keychain or your Linux
-desktop's keyring. Without a keyring, the file is only kept from other users of the computer.
+desktop's keyring. Without a keyring, the file is only kept from other users of the computer. When the Mac app updates
+itself, macOS doesn't let the new version use the old one's key. So until the new one starts, they are in the keychain
+themselves, where other programs of the same user could ask for them.
 
 You need Xcode's command line tools, or on Linux gcc with `libx11-dev`, `libxi-dev` and `libxtst-dev`. From
 `apps/desktop`:
@@ -144,9 +146,9 @@ bun run package     # after bun run build: out/ gets the app, and on Linux a .de
 also needs `xvfb`, `xfwm4` and `xdotool`, and `node node_modules/electron/install.js` in `apps/desktop` once. On a Mac
 it needs a packaged app that is allowed to use the microphone and to control the computer: see the workflow for how.
 
-The workflow "Signed desktop app", which every desktop release runs, makes `sooth.dmg` and `sooth.deb`. The Mac app is signed
-with a certificate of our own and Apple hasn't checked it, so macOS refuses to open it the first time. Allow it under
-System Settings, Privacy & Security, with Open Anyway.
+The workflow "Signed desktop app", which every desktop release runs, makes `sooth.dmg` and `sooth.deb`, and `sooth.zip` with the
+Mac app for its updates. The Mac app is signed with a certificate of our own and Apple hasn't checked it, so macOS
+refuses to open it the first time. Allow it under System Settings, Privacy & Security, with Open Anyway.
 
 ## Android
 
@@ -201,7 +203,9 @@ failed jobs again within a day, or all of them later.
 A desktop release stays a pre-release until its files are there, so that sooth.seer.build/download keeps offering the one
 before. For a Mac it offers `apps/web/src/public/install.sh`, which gets the newest one from GitHub: the app isn't
 notarized, and macOS stops it when a browser has downloaded it. The desktop app asks its server a few times a day whether
-there is a newer version, and says so once.
+there is a newer version, and says so once. On a Mac it has `sooth.zip` ready by then, and becomes it when someone
+restarts or quits Sooth. macOS only allows that when both are signed with the same certificate, so don't lose that one
+either.
 
 Publish an Android release as a pre-release and leave it one, because the download page and the desktop app follow
 GitHub's latest release. It needs a newer commit than the last one: Google Play takes each only once, so running all

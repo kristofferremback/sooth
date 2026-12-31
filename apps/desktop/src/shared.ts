@@ -85,6 +85,8 @@ export interface Prefs {
   place: { display: number; x: number; y: number } | null
   /** The newest version that a notification was about. */
   toldVersion: string | null
+  /** The version that someone restarted for. When this one is still here after that, it didn't work. */
+  triedVersion: string | null
 }
 
 export interface SignedIn {
@@ -97,11 +99,17 @@ export interface SignedIn {
 /** The list for that since macOS 27.3. Unlike those before, nothing puts Sooth in it but its user. */
 export const OVERRIDE = "System & App Protection Override"
 
+export interface NewVersion {
+  version: string
+  /** It is here already, and only needs Sooth to start again. Or else someone has to get it. */
+  ready: boolean
+}
+
 export interface DesktopState {
   platform: "mac" | "linux"
   version: string
   /** One that is newer than that. */
-  newVersion: string | null
+  newVersion: NewVersion | null
   server: string
   account: SignedIn | null
   /** Someone is letting this computer in. */
@@ -134,4 +142,6 @@ export interface WindowBridge {
   setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied">>): void
   setOpenAtLogin(on: boolean): void
   openWeb(path: string): void
+  /** Into the new version. */
+  restart(): void
 }

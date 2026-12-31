@@ -26,23 +26,26 @@ export class Computer {
   private readonly log = join(this.dir, "log")
   private readonly opened = join(this.dir, "opened")
   private readonly problems: string[] = []
+  private readonly expected: RegExp[] = []
   private app: Bun.Subprocess | null = null
   private debugger = ""
   private current: { id: string; page: Page } | null = null
   server!: TestServer
   stone!: Page
 
-  static async start(latestVersion: string | null = null): Promise<Computer> {
+  static async start(latestVersion: string | null = null, zip: string | null = null): Promise<Computer> {
     const computer = new Computer()
     // Before the server is made, which goes when this has.
     onTestFinished(async () => {
       await computer.quit()
       computer.problems.push(...(readFileSync(computer.log, "utf8").match(/^.* failed: .*$/gm) ?? []))
       rmSync(computer.dir, { recursive: true, force: true })
-      expect(computer.problems).toEqual([])
+      const isExpected = (problem: string) => computer.expected.some((expected) => expected.test(problem))
+      expect(computer.problems.filter((problem) => !isExpected(problem))).toEqual([])
     })
     computer.server = new TestServer()
     computer.server.releases.latest = latestVersion
+    computer.server.releases.zip = zip
     // Opus isn't exact, so the words can't be told from the sound.
     computer.server.provider.hears = 1
     computer.server.openRouter.answer = () => completion("Zebra1.")
@@ -157,7 +160,7 @@ export class Computer {
 
   /** What the test caused by itself. */
   forgive(expected: RegExp): void {
-    this.problems.splice(0, Infinity, ...this.problems.filter((problem) => !expected.test(problem)))
+    this.expected.push(expected)
   }
 
   /** Where something on the stone's page is on the screen, once it stands still. */

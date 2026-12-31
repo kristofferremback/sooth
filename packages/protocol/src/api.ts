@@ -178,6 +178,8 @@ export type NewPayload = z.infer<typeof newPayloadSchema>
 export interface LatestVersion {
   /** Such as "1.2.0". Null when nothing was released, or nobody knows. */
   version: string | null
+  /** The Mac app itself. This is the name that macOS's updater looks for, which asks here as well. */
+  url: string | null
 }
 
 export interface RecordingPage {

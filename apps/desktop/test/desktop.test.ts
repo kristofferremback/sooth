@@ -340,6 +340,8 @@ test("should not quit before the server has what someone said", async () => {
 
 test("should tell about a new version, and open the page that has it", async () => {
   const computer = await Computer.start("99.0.0")
+  // There is nothing for a Mac to update itself with.
+  computer.forgive(/^Getting the new version failed/)
   const window = await computer.window()
   await window.see("Sooth 99.0.0 is out")
   await shoot("new-version")
@@ -411,6 +413,7 @@ test.if(hasOwnMac)("should be installed by the script, over the one that is open
   const dir = mkdtempSync(join(tmpdir(), "sooth-install-"))
   onTestFinished(async () => {
     await Bun.$`pkill -TERM -x Sooth`.nothrow()
+    await until(async () => (await Bun.$`pgrep -x Sooth`.nothrow().quiet()).exitCode !== 0, "Sooth to close", 20_000)
     rmSync(dir, { recursive: true, force: true })
   })
   await Bun.$`ditto ${SOOTH_APP} ${dir}/disk/Sooth.app`

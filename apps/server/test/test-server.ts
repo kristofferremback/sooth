@@ -236,10 +236,13 @@ class FakeWorkOs {
 /** The page of the newest release, which sends whoever opens it to that release's own. */
 class FakeReleases {
   latest: string | null = null
+  /** The Mac app in it. */
+  zip: string | null = null
   asked = 0
   private readonly server = Bun.serve({
     port: 0,
-    fetch: () => {
+    fetch: ({ url }) => {
+      if (url.endsWith(".zip")) return this.zip ? new Response(Bun.file(this.zip)) : new Response(null, { status: 404 })
       this.asked++
       return Response.redirect(this.latest ? `/releases/tag/v${this.latest}` : "/releases")
     },
