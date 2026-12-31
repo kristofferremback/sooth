@@ -182,7 +182,7 @@ async function complete(
   const timeout = AbortSignal.timeout(timeoutMs)
   const report = (outcome: string, fields = {}) => {
     const ms = Math.round(performance.now() - startedAt)
-    service.log("cleanup_attempt", { outcome, task, model, level, ms, inputLength, ...fields })
+    service.log("cleanup_attempt", { outcome, task, model: service.model ?? model, level, ms, inputLength, ...fields })
   }
   if (!service.allowed()) {
     report("not_allowed")

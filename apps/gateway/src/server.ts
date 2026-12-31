@@ -76,7 +76,9 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
     findUpstream: createSpeech(config.speech, log),
     cleanupService: service,
     timing,
-    log,
+    // A take knows only which of Sooth's models it would have had.
+    log: (event, fields) =>
+      log(event, event === "take_result" ? { ...fields, transcriptionModel: config.speech.model } : fields),
   })
 
   const about: GatewayAbout = { speech: config.speech.model, text: config.text.model }
