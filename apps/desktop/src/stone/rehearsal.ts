@@ -14,6 +14,7 @@ const SCENES: [StoneView, StoneSize][] = [
   [talking("- Words\n\nWords"), "full"],
   [talking("- Words\n\nWords\n\nWords"), "minimal"],
   [{ kind: "waiting" }, "minimal"],
+  [{ kind: "notice", text: "Words", action: "Undo", learned: true }, "small"],
   [{ kind: "rest" }, "small"],
 ]
 /** Longer than changing from one into the next, and than new text fades in: that is drawn in another way too. */

@@ -44,7 +44,8 @@ function LetType() {
     <>
       <p>
         Without this, your shortcut does nothing and your text is only copied. Sooth uses it to notice the shortcut, to
-        put the text where your cursor is, and to read names on the screen while you dictate.
+        put the text where your cursor is, and to read names on the screen while you dictate. For up to three minutes
+        after typing something, it watches that text to learn the names you correct.
       </p>
       {typingList === OVERRIDE ? (
         <>

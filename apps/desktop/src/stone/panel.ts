@@ -138,6 +138,7 @@ export class Panel {
   private tell(view: StoneView): void {
     if (view.kind !== "notice") return this.notice.replaceChildren()
     this.notice.replaceChildren(view.text)
+    this.notice.classList.toggle("learned", view.learned)
     if (view.action) {
       const button = document.createElement("button")
       button.id = "action"
@@ -315,6 +316,7 @@ export class Panel {
 function expressionOf(view: StoneView, was: StoneView, eats: boolean) {
   if (view.kind === "recording") return "listening"
   if (view.kind === "waiting") return eats || was.kind === "recording" ? "eating" : "chewing"
+  if (view.kind === "notice" && view.learned) return "learning"
   return view.kind === "done" ? "written" : "rest"
 }
 

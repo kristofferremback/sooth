@@ -114,6 +114,37 @@ test("should write a snippet and what was copied where someone says so, if they 
   expect(requests).not.toContain("what was copied")
 })
 
+// Nothing on X11 tells what is in a field.
+test.if(isMac)("should learn the names that someone corrects, until they undo it", async () => {
+  const computer = await Computer.ready()
+  const { openRouter } = computer.server
+  openRouter.answer = () => completion("Post it in 3S and tell sore va.")
+  const written = (user: string) => /<written>\n(.*)\n/.exec(user)![1]
+  openRouter.lesson = (user) => `<meaning>A name.</meaning><word>${written(user)}</word>`
+  await desk.write("text")
+  await desk.holdShortcut()
+  await computer.hears()
+  await desk.letGoOfShortcut()
+  await until(async () => (await desk.read()) === "Post it in 3S and tell sore va.", "the text")
+  // Before that, it can't have seen what there was to correct.
+  await Bun.sleep(1_000)
+  // What they write around it is nobody's business.
+  await desk.page.locator("#text").fill("Hello Bo. Post it in 3S and tell sore va. Bye now.")
+  await Bun.sleep(3_000)
+  expect(openRouter.requests.filter(({ user }) => user.includes("<heard>"))).toEqual([])
+  await desk.page.locator("#text").fill("Hello Bo. Post it in Threa and tell Zorva. Bye now.")
+  await computer.stone.see("Learned “Threa” and “Zorva”")
+  await Bun.sleep(1_200)
+  await shoot("learned")
+  expect(openRouter.requests.at(-2)!.user).toContain("<heard>\n3S\n</heard>")
+  const window = await computer.window()
+  await window.press("Words")
+  await window.see("Threa")
+  await computer.click(desk, "#action")
+  const shown = () => window.run(() => document.body.innerText)
+  await until(async () => !/Threa|Zorva/.test(await shown()), "the words to go")
+})
+
 test("should leave the text on the clipboard for an app that is slow to take it", async () => {
   const computer = await Computer.ready()
   await desk.copy("what was copied")

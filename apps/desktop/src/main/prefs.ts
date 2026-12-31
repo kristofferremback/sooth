@@ -19,6 +19,7 @@ const schema = z.object({
   alwaysShown: z.boolean().default(true),
   readScreen: z.boolean().default(true),
   pasteCopied: z.boolean().default(false),
+  learns: z.boolean().default(true),
   place: z.object({ display: z.number(), x: z.number(), y: z.number() }).nullable().default(null),
   toldVersion: z.string().nullable().default(null),
   triedVersion: z.string().nullable().default(null),

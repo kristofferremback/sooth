@@ -17,7 +17,7 @@ const source = sourceVersion(process.env.COMMIT!)
 
 /** What isn't about the account, and works without the server. */
 function ThisComputer() {
-  const { prefs, openAtLogin } = useDesktop()
+  const { prefs, openAtLogin, platform } = useDesktop()
   return (
     <Group title="This computer">
       <ShortcutSetting />
@@ -35,6 +35,15 @@ function ThisComputer() {
         on={prefs.readScreen}
         change={(readScreen) => sooth.setPrefs({ readScreen })}
       />
+      {prefs.readScreen && platform === "mac" && (
+        <ToggleRow
+          icon="words"
+          name="Learn from your corrections"
+          about="When you correct a name or a rare word that Sooth wrote, it goes into your words."
+          on={prefs.learns}
+          change={(learns) => sooth.setPrefs({ learns })}
+        />
+      )}
       <ToggleRow
         icon="paste"
         name="Paste what you’ve copied"

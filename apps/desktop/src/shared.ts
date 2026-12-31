@@ -34,7 +34,8 @@ export type StoneView =
   | { kind: "recording"; take: number; words: Words; problem: string | null }
   | { kind: "waiting" }
   | { kind: "done" }
-  | { kind: "notice"; text: string; action: string | null }
+  /** `learned` makes him happy. */
+  | { kind: "notice"; text: string; action: string | null; learned: boolean }
 
 /** How much of the words is shown while someone talks. */
 export type StoneSize = "minimal" | "small" | "full"
@@ -81,6 +82,8 @@ export interface Prefs {
   readScreen: boolean
   /** "Paste here" puts what someone has copied in their text. It is only read then, and stays on this computer. */
   pasteCopied: boolean
+  /** Sooth learns the names that someone corrects after it typed them. Only when it may also read the screen. */
+  learns: boolean
   /** On which display the stone is, and where on it, both ways from 0 to 1. Null until someone has moved it. */
   place: { display: number; x: number; y: number } | null
   /** The newest version that a notification was about. */
@@ -139,7 +142,7 @@ export interface WindowBridge {
   addKey(recoveryKey: string): Promise<boolean>
   allow(what: "microphone" | "typing"): void
   capture(on: boolean): void
-  setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied">>): void
+  setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied" | "learns">>): void
   setOpenAtLogin(on: boolean): void
   openWeb(path: string): void
   /** Into the new version. */
