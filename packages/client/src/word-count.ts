@@ -19,6 +19,13 @@ export interface WordCount {
   countedAt: number
   /** By `monthOf`, where the device was. */
   months: Record<string, number>
+  /** How long it took to say them, for those whose recording was there to tell. Missing where nobody has looked yet. */
+  timed?: Record<string, Timed>
+}
+
+interface Timed {
+  words: number
+  ms: number
 }
 
 /** Adds the recordings that are new since the last time. Any device can go on where another one was. */
@@ -59,24 +66,36 @@ export class WordCounter {
   private async count(): Promise<void> {
     const before = this.settings.getWordCount()
     const from = before?.upTo ?? 0
-    const takes = await this.after(from)
-    if (before && !takes.length) return
+    const takes = await this.after(before?.timed ? from : 0)
+    if (before?.timed && !takes.length) return
     const months = { ...before?.months }
-    for (const { month, words } of takes) months[month] = (months[month] ?? 0) + words
-    const next = { upTo: takes[0]?.place ?? from, countedAt: Date.now(), months }
+    const timed = { ...before?.timed }
+    for (const { place, month, words, ms } of takes) {
+      if (place > from) months[month] = (months[month] ?? 0) + words
+      const so = timed[month] ?? { words: 0, ms: 0 }
+      if (words) timed[month] = { words: so.words + words, ms: so.ms + ms }
+    }
+    const next = { upTo: Math.max(from, takes[0]?.place ?? 0), countedAt: Date.now(), months, timed }
     // What another device has counted meanwhile has some of the same recordings.
     await this.settings.saveWordCount((now) => ((now?.upTo ?? 0) === from ? next : now))
   }
 
   /** The newest first. */
   private async after(place: number) {
-    const counted: { place: number; month: string; words: number }[] = []
+    const counted: { place: number; month: string; words: number; ms: number }[] = []
     let before: string | null = null
     do {
       const page = await this.api.recordingPage(place && !before ? FIRST_PAGE_SIZE : PAGE_SIZE, before)
       const added = page.recordings.filter((take) => take.place > place)
       const words = await Promise.all(added.map((take) => this.wordsIn(take)))
-      counted.push(...added.map((take, i) => ({ place: take.place, month: monthOf(take.createdAt), words: words[i]! })))
+      counted.push(
+        ...added.map(({ place, createdAt, durationMs: ms }, i) => ({
+          place,
+          month: monthOf(createdAt),
+          words: words[i]!,
+          ms,
+        })),
+      )
       before = added.length === page.recordings.length ? page.next : null
     } while (before)
     return counted
@@ -100,10 +119,46 @@ export const wordsIn = ({ months }: WordCount, month: string) => (months[month] 
 /** `count` is null while nothing was ever counted, and the answer while there is nothing to tell. */
 export function describeWordCount(count: WordCount | null): string | null {
   if (!count) return "Counting your words…"
-  const all = Object.values(count.months).reduce((sum, words) => sum + words, 0)
+  const all = sum(Object.values(count.months))
   if (!all) return null
   const now = count.months[monthOf(Date.now())] ?? 0
-  return now === all
-    ? `You’ve said ${inWords(all)}.`
-    : `You’ve said ${inWords(now)} this month, ${inWords(all)} in all.`
+  const said =
+    now === all ? `You’ve said ${inWords(all)}.` : `You’ve said ${inWords(now)} this month, ${inWords(all)} in all.`
+  const saved = describeSaved(Object.values(count.timed ?? {}))
+  return saved ? `${said} Not typing them saved you ${saved}.` : said
 }
+
+/** What people type in a minute on average, on a phone and on a computer, as studies of 37,000 and 168,000 found. */
+export const TYPED_A_MINUTE = { phone: 36, computer: 52 }
+
+/** How much longer it takes to type those of a month, or null when that isn't worth telling. */
+export const savedIn = ({ timed }: WordCount, month: string) => describeSaved(timed?.[month] ? [timed[month]] : [])
+
+function describeSaved(timed: Timed[]): string | null {
+  const [words, ms] = [sum(timed.map(({ words }) => words)), sum(timed.map(({ ms }) => ms))]
+  const least = words / TYPED_A_MINUTE.computer - ms / 60_000
+  const most = words / TYPED_A_MINUTE.phone - ms / 60_000
+  const [from, to] = [roughly(least), roughly(most)]
+  if (!to) return null
+  const inFull = ({ amount, unit }: Rough) => `${amount} ${unit}${amount === "1" ? "" : "s"}`
+  if (!from) return `up to ${inFull(to)}`
+  if (from.unit !== to.unit) return `${inFull(from)} to ${inFull(to)}`
+  return from.amount === to.amount ? `about ${inFull(to)}` : `${from.amount} to ${inFull(to)}`
+}
+
+interface Rough {
+  amount: string
+  unit: "minute" | "hour"
+}
+
+/** Null for less than a minute. */
+function roughly(minutes: number): Rough | null {
+  if (minutes < 1) return null
+  if (minutes < 59.5) return { amount: `${Math.round(minutes)}`, unit: "minute" }
+  const halves = Math.round(minutes / 30)
+  const hours = Math.floor(halves / 2)
+  const isHalf = hours < 10 && halves % 2
+  return { amount: isHalf ? `${hours}½` : hours.toLocaleString("en-GB"), unit: "hour" }
+}
+
+const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0)

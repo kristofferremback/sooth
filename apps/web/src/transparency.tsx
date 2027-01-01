@@ -12,7 +12,7 @@ export function Transparency() {
         <ul className="points">
           <li>Your recordings: the sound, what you said and what was written.</li>
           <li>Your words, your snippets, your instructions and your prompts.</li>
-          <li>How many words you’ve said, which your devices count.</li>
+          <li>How many words you’ve said and how long that took, which your devices count.</li>
           <li>Where your own models are and what lets your devices in there, if you connected any.</li>
         </ul>
         <p>
