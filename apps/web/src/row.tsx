@@ -122,7 +122,7 @@ export function ButtonRow({
   )
 }
 
-/** On or off, by a press anywhere on it. */
+/** On or off, by a press anywhere on it. It smiles while it is on. */
 export function ToggleRow({
   on,
   change,
@@ -139,7 +139,11 @@ export function ToggleRow({
         onChange={(event) => change(event.target.checked)}
       />
       <Content {...props} />
-      <span className="toggle" />
+      <span className="toggle">
+        <svg viewBox="0 0 23 24" aria-hidden="true">
+          <path d="M6.5 13.5q5 4.6 10 0" />
+        </svg>
+      </span>
     </label>
   )
 }
