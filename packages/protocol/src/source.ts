@@ -3,6 +3,9 @@ export const SOURCE_URL = "https://github.com/kristofferremback/sooth"
 /** Of the newest release that is finished, by the file's name. */
 export const downloadUrl = (file: string) => `${SOURCE_URL}/releases/latest/download/${file}`
 
+/** What is new in a version. The phone and the desktop app each have their own. */
+export const releaseUrl = (tag: string) => `${SOURCE_URL}/releases/tag/${tag}`
+
 export interface SourceVersion {
   short: string
   url: string

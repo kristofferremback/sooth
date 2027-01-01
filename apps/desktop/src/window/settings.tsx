@@ -1,5 +1,5 @@
 import type { LiveAccount } from "@sooth/client/live-account"
-import { SOURCE_URL, sourceVersion } from "@sooth/protocol"
+import { releaseUrl, SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import { useSession } from "@sooth/web/account"
 import { ButtonRow, Group, ToggleRow } from "@sooth/web/row"
 import { Choice, Choices, Devices, SettingsList, UsageRow } from "@sooth/web/settings"
@@ -115,9 +115,15 @@ export function SettingsScreen({ live }: { live: LiveAccount }) {
         <ButtonRow icon="eye" name="Who can see what" onClick={() => sooth.openWeb("/transparency")} />
         <ButtonRow icon="lock" name="Privacy policy" onClick={() => sooth.openWeb("/privacy")} />
         <ButtonRow
+          icon="version"
+          name="Version"
+          value={version}
+          onClick={() => sooth.openWeb(releaseUrl(`v${version}`))}
+        />
+        <ButtonRow
           icon="code"
           name="The code"
-          about={source ? `This is Sooth ${version}, made from ${source.short}.` : `This is Sooth ${version}.`}
+          value={source?.short}
           onClick={() => sooth.openWeb(source?.url ?? SOURCE_URL)}
         />
       </Group>

@@ -9,7 +9,7 @@ import { describeWordCount } from "@sooth/client/word-count"
 import type { SettingsPatch, TranscriptionModel } from "@sooth/protocol"
 import { describeLanguages, findLanguage, languagesOf } from "@sooth/protocol/languages"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
-import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
+import { releaseUrl, SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import {
   useEffect,
   useRef,
@@ -31,7 +31,7 @@ import { OwnModels } from "./own-models"
 import { WholePrompts } from "./prompts"
 import { Row, ToggleRow } from "./row"
 import { SaidText } from "./said-text"
-import { commit, explain, openWeb, server } from "./server"
+import { commit, explain, openWeb, server, version } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
 import { ConfirmButton, Failure, Input, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
@@ -152,8 +152,12 @@ export function SettingsScreen(props: {
     },
     { id: "privacy", row: () => <WebRow icon="lock" name="Privacy policy" url={`${server}/privacy`} /> },
     {
+      id: "version",
+      row: () => <WebRow icon="version" name="Version" value={version} url={releaseUrl(`android-v${version}`)} />,
+    },
+    {
       id: "code",
-      row: () => <WebRow icon="code" name="The code" value={version?.short} url={version?.url ?? SOURCE_URL} />,
+      row: () => <WebRow icon="code" name="The code" value={source?.short} url={source?.url ?? SOURCE_URL} />,
     },
     {
       id: "sign-out",
@@ -186,7 +190,7 @@ export function SettingsScreen(props: {
   )
 }
 
-const version = sourceVersion(commit)
+const source = sourceVersion(commit)
 
 export function SignOut({
   email,

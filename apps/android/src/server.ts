@@ -5,7 +5,7 @@ import { EXAMPLES_MAX } from "@sooth/protocol/models"
 import { Linking } from "react-native"
 import NativeSooth from "./NativeSooth"
 
-export const { server, commit } = NativeSooth.getConstants()
+export const { server, commit, version } = NativeSooth.getConstants()
 
 export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
