@@ -7,7 +7,7 @@ export function Privacy() {
   return (
     <Screen title="Privacy policy">
       <div className="inset prose">
-        <p>31 December 2026</p>
+        <p>1 January 2027</p>
         <p>
           Sooth turns what you say into text. It’s made and run by Kristoffer Remback in Sweden, who is responsible for
           your data. Questions or requests: <Email />.
@@ -73,8 +73,8 @@ export function Privacy() {
             choice of models, and how your devices reach your own models if you connected any.
           </li>
           <li>
-            How many words you’ve said each month. Your devices count them. What was counted stays when you delete a
-            recording, and goes when you delete your account.
+            How many words you’ve said each month and how long that took. Your devices count them. What was counted stays
+            when you delete a recording, and goes when you delete your account.
           </li>
         </ul>
         <p>

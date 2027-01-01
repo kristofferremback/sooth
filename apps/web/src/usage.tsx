@@ -1,7 +1,7 @@
 import type { LiveAccount } from "@sooth/client/live-account"
 import { count, duration, monthName, monthOf, monthPeriod } from "@sooth/client/time"
 import { CLEANUP_MODELS, OWN_MODEL, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
-import { wordsIn } from "@sooth/client/word-count"
+import { savedIn, TYPED_A_MINUTE, wordsIn } from "@sooth/client/word-count"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useSession } from "./account"
 import { Link, useLocation } from "./router"
@@ -76,6 +76,7 @@ function Month({ month, live }: { month: string; live: LiveAccount | null }) {
           key={person.email ?? ""}
           {...person}
           words={count && person.email === me.email ? wordsIn(count, month) : null}
+          saved={count && person.email === me.email ? savedIn(count, month) : null}
         />
       ))}
       <p className="inset quiet">
@@ -85,8 +86,8 @@ function Month({ month, live }: { month: string; live: LiveAccount | null }) {
   )
 }
 
-/** Only their own devices know the `words`. */
-function Person({ email, lines, words }: PersonUsage & { words: string | null }) {
+/** Only their own devices know the `words`, and how much time those `saved`. */
+function Person({ email, lines, words, saved }: PersonUsage & { words: string | null; saved: string | null }) {
   const name = email ?? "Deleted accounts"
   const speech = lines.filter(({ kind }) => kind === "speech")
   const recordings = count(
@@ -98,6 +99,12 @@ function Person({ email, lines, words }: PersonUsage & { words: string | null })
     <section className="usage inset" aria-label={name}>
       <h2>{name}</h2>
       <p>{[recordings, said, words, money(sum(lines, ({ costUsd }) => costUsd))].filter(Boolean).join(", ")}</p>
+      {saved && (
+        <p className="quiet">
+          Not typing them saved you {saved}, as people type {TYPED_A_MINUTE.phone} words a minute on a phone and{" "}
+          {TYPED_A_MINUTE.computer} on a computer.
+        </p>
+      )}
       <ul className="rows">
         {lines.map(({ kind, model, audioMs, inputTokens, outputTokens, costUsd }) => (
           <li key={model}>

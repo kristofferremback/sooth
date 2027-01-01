@@ -7,6 +7,7 @@ import { accountKeys } from "../src/link-device"
 import { LiveAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
 import { monthOf } from "../src/time"
+import { describeWordCount } from "../src/word-count"
 import { Proxy } from "./proxy"
 import { settingsOn } from "./settings"
 
@@ -283,6 +284,16 @@ test("should count each word once, whichever device counts, and keep the count w
   await record(6)
   await laptop.words.catchUp()
   expect(await saved()).toEqual({ [month]: 6 })
+  const timed = async () => (await settings()).getWordCount()!.timed
+  const all = await timed()
+  expect(all).toEqual({ [month]: { words: 6, ms: expect.any(Number) } })
+
+  // As it was before Sooth told how much time that saved. The recording that is gone can't tell any more.
+  await laptop.settings.saveWordCount((now) => ({ ...now!, timed: undefined }))
+  await laptop.words.catchUp()
+  expect(await saved()).toEqual({ [month]: 6 })
+  expect((await timed())![month]!.words).toBe(5)
+  expect((await timed())![month]!.ms).toBeLessThan(all![month]!.ms)
   // Nobody looks at it, so it waits for the next day.
   const stop = phone.listen()
   await record(7)
@@ -316,4 +327,22 @@ test("should try instructions on the recordings that are pinned, and on the late
   const refused = live.settings.addExample("take_5")
   expect(await refused.catch(({ code }) => code)).toBe("too_many_examples")
   expect(live.settings.getExamples()).toHaveLength(5)
+})
+
+test("should tell how much longer typing would have taken, for slow and fast typists", () => {
+  const tell = (words: number, minutes: number) => {
+    const month = monthOf(Date.now())
+    const timed = { [month]: { words, ms: minutes * 60_000 } }
+    return describeWordCount({ upTo: 1, countedAt: 0, months: { [month]: words }, timed })
+  }
+  const said = (words: string, saved: string) => `You’ve said ${words} words. Not typing them saved you ${saved}.`
+  expect(tell(10_000, 70)).toBe(said("10,000", "2 to 3½ hours"))
+  expect(tell(2_000, 15)).toBe(said("2,000", "23 to 41 minutes"))
+  expect(tell(4_000, 30)).toBe(said("4,000", "47 minutes to 1½ hours"))
+  expect(tell(450, 7)).toBe(said("450", "2 to 6 minutes"))
+  expect(tell(10_000_000, 500)).toBe(said("10,000,000", "3,197 to 4,621 hours"))
+  expect(tell(1_000_000, 7_000)).toBe(said("1,000,000", "204 to 346 hours"))
+  // Whoever takes their time may have been slower than someone who types well.
+  expect(tell(400, 9)).toBe(said("400", "up to 2 minutes"))
+  expect(tell(20, 0.2)).toBe("You’ve said 20 words.")
 })

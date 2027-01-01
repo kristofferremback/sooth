@@ -1352,9 +1352,10 @@ test("should show an owner what everyone used, and anyone else their own", async
   await owner.finish()
 
   await friend.page.goto("/settings")
-  await friend.see("You’ve said 1,200 words.")
+  await friend.see(/^You’ve said 1,200 words\. Not typing them saved you \d\d to \d\d minutes\.$/)
   await friend.page.goto("/usage")
   await friend.see("2 recordings, 2 minutes, 1,200 words")
+  await friend.see(/^Not typing them saved you \d\d to \d\d minutes, as people type/)
   expect(await people(friend)).toEqual([email])
   await friend.finish()
 }, 20_000)

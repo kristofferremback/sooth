@@ -25,9 +25,9 @@ When a dictation is done, the server locks its audio and text with your public k
 Reading and searching recordings happens on your own device.
 
 Your custom words, your snippets, your instructions and prompts for the cleanup, which recordings you pinned, your choice
-of models, how to reach your own ones and how many words you've said each month are locked by your devices before the
-server gets them, each as a piece of its own. When one changes, your other devices get that piece and not the rest. A
-device without the recovery key can dictate, but without your words, snippets and settings.
+of models, how to reach your own ones and how many words you've said each month, with how long that took, are locked by
+your devices before the server gets them, each as a piece of its own. When one changes, your other devices get that piece
+and not the rest. A device without the recovery key can dictate, but without your words, snippets and settings.
 
 A snippet is a phrase you say and a text that takes its place, such as "my email address". The server and the models only
 get the phrases. They leave a mark where you said one, and your device puts the text there. "Paste here" works the same
