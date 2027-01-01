@@ -22,10 +22,13 @@ export const SEARCH = "/#search"
 export function Frame({
   pathname,
   hasNav,
+  update,
   children,
 }: {
   pathname: string
   hasNav: boolean | null
+  /** Tells about a newer version of an app. */
+  update?: ReactNode
   children: ReactNode
 }) {
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -59,6 +62,7 @@ export function Frame({
                 <span className="unseen">Search</span>
               </Link>
             )}
+            {update}
             <Perch />
           </nav>
         )}
@@ -67,6 +71,7 @@ export function Frame({
             <Link className="brand" href="/">
               Sooth
             </Link>
+            {update}
             <Perch />
           </header>
         )}

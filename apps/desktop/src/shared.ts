@@ -137,6 +137,9 @@ export const GATEWAY_PATH = "/gateway"
 /** An error doesn't get from one process to the other in one piece. */
 export type HearAnswer = { result: Heard } | { error: Pick<TakeError, "code" | "message" | "gateway"> }
 
+/** What a click does about it. */
+export const describeUpdate = ({ version, ready }: NewVersion) => (ready ? "Restart to update" : `Get Sooth ${version}`)
+
 export interface WindowBridge {
   state(): Promise<DesktopState>
   onState(listener: (state: DesktopState) => void): void
@@ -157,6 +160,6 @@ export interface WindowBridge {
   /** Writes a recording out without saving it, one at a time. */
   hear(pcm: Uint8Array, options: HearOptions): Promise<HearAnswer>
   stopHearing(): void
-  /** Into the new version. */
-  restart(): void
+  /** Into the new version, or to where it is when this one can’t do that itself. */
+  update(): void
 }

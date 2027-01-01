@@ -50,8 +50,7 @@ export function App() {
   const { account } = useDesktop()
   const recoveryKey = account?.recoveryKey
   return (
-    <Frame pathname={pathname} hasNav={Boolean(recoveryKey)}>
-      <NewVersion />
+    <Frame pathname={pathname} hasNav={Boolean(recoveryKey)} update={<NewVersion />}>
       {!account ? (
         <SignIn />
       ) : !recoveryKey ? (

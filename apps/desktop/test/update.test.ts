@@ -22,7 +22,7 @@ test.if(!!NEWER_SOOTH).each(["restarts", "quits"])(
     await until(async () => (await computer.state()).newVersion, "the newer version to be here", 60_000)
     expect(await computer.state()).toMatchObject({ version: older, newVersion: { version: "99.0.0", ready: true } })
     expect((await computer.state()).allowed.typing).toBe(true)
-    await window.see("Sooth 99.0.0 is out")
+    await window.see("Restart to update")
     if (how === "restarts") await window.press("Restart to update")
     else await computer.quit()
     await until(async () => (await installed()) === "99.0.0", "the newer version to be in its place", 60_000)

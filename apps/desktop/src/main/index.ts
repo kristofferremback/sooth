@@ -15,7 +15,7 @@ import {
   systemPreferences,
   Tray,
 } from "electron"
-import { OVERRIDE, type DesktopState, type NewVersion, type StoneBridge, type StoneSize } from "../shared"
+import { describeUpdate, OVERRIDE, type DesktopState, type NewVersion, type StoneBridge, type StoneSize } from "../shared"
 import { Account } from "./account"
 import { Dictation } from "./dictation"
 import { Helper } from "./helper"
@@ -142,7 +142,7 @@ function start(): void {
         }
       },
       stopHearing: () => hearing?.abort(),
-      restart,
+      update,
     },
     // Someone may come back from the system's settings.
     changed,
@@ -232,9 +232,7 @@ function start(): void {
   const showMenu = () =>
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        ...(newVersion
-          ? [{ label: newVersion.ready ? "Restart to update" : `Get Sooth ${newVersion.version}`, click: update }]
-          : []),
+        ...(newVersion ? [{ label: describeUpdate(newVersion), click: update }] : []),
         { label: "History", click: () => main.open("/") },
         { label: "Words", click: () => main.open("/words") },
         { label: "Settings", click: () => main.open("/settings") },
