@@ -391,7 +391,7 @@ class TakeClient(
 
     private fun showLive(partial: String) {
         this.partial = partial
-        if (!hasResult && !cancelled) emit(TakeEvent.Live(Words(settled.joinToString(" "), partial, tidied)))
+        if (!hasResult && !cancelled) emit(TakeEvent.Live(Words(joinPieces(settled), partial, tidied)))
     }
 
     private fun sendAudio() {

@@ -1,4 +1,5 @@
 import { mix } from "@sooth/client/one-stone"
+import { isRightToLeft } from "@sooth/protocol/writing"
 import type { Rect, StoneSize, StoneState, StoneView } from "../shared"
 import { lineWords } from "./line-words"
 import { BEND, LONG, moves, RIM, STONE, StoneMotion } from "@sooth/web/stone-motion"
@@ -131,8 +132,9 @@ export class Panel {
     this.card.hidden = false
     this.problem.hidden = problem === null
     if (problem) this.problem.textContent = problem
-    this.line.show(lineWords(words))
-    this.pane.show(words.tidied?.text ?? words.settled)
+    const written = words.tidied?.text ?? words.settled
+    this.line.show(lineWords(words), isRightToLeft(written + words.partial))
+    this.pane.show(written)
   }
 
   private tell(view: StoneView): void {

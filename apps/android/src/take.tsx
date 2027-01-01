@@ -8,7 +8,19 @@ import { StyleSheet, useWindowDimensions, View } from "react-native"
 import { colors, ColorsProvider, onStone, useWide } from "./look"
 import { SaidText } from "./said-text"
 import { Held, Tall } from "./one-stone"
-import { Button, ConfirmButton, FOOT, IconButton, MAY_MOVE, pebble, Press, StoneFoot, Switch, Words } from "./ui"
+import {
+  alignment,
+  Button,
+  ConfirmButton,
+  FOOT,
+  IconButton,
+  MAY_MOVE,
+  pebble,
+  Press,
+  StoneFoot,
+  Switch,
+  Words,
+} from "./ui"
 
 /** Beyond this the stone sets a text smaller. */
 const LONG = 280
@@ -83,7 +95,7 @@ function Preview({ text, raw, query }: { text: string; raw: string; query: strin
   const found = query ? findInRecording({ text, raw }, query) : null
   if (!found) {
     return (
-      <Words voice="written" numberOfLines={2} style={styles.text}>
+      <Words voice="written" numberOfLines={2} style={[styles.text, alignment(text)]}>
         {text.slice(0, PREVIEW_LENGTH)}
       </Words>
     )
@@ -91,7 +103,7 @@ function Preview({ text, raw, query }: { text: string; raw: string; query: strin
   const { before, match, after } = excerpt(found, query, PREVIEW_LENGTH)
   const voice = found.voice === "said" ? ({ voice: "said", color: "voice" } as const) : ({ voice: "written" } as const)
   return (
-    <Words {...voice} numberOfLines={2} style={styles.text}>
+    <Words {...voice} numberOfLines={2} style={[styles.text, alignment(before + match)]}>
       {before}
       <Words {...voice} style={styles.match}>
         {match}
@@ -170,7 +182,7 @@ export function HeldTake(props: HeldProps) {
   const texts = (
     <>
       {shown && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
-      <Words size={written.length > LONG ? "reading" : "held"} voice="written" selectable>
+      <Words size={written.length > LONG ? "reading" : "held"} voice="written" selectable style={alignment(written)}>
         {written}
       </Words>
       {shown?.cleanup === "failed" && (

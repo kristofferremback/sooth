@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { DEFAULT_SETTINGS, PASTE_HERE, takeContextSchema, type ServerMessage } from "@sooth/protocol"
 import { cleanupOptions, OPENROUTER, TakeCleanup } from "../src/cleanup"
-import { tidyMarks } from "../src/phrases"
+import { markAlone, markPhrases, tidyMarks } from "../src/phrases"
 import { DEFAULT_TIMING } from "../src/timing"
 import { completion, FakeOpenRouter, joinAudio, newTakeId, PAUSE, range, said, speak, TestServer } from "./harness"
 
@@ -393,4 +393,10 @@ test("should only clean again what comes after the first change to what was hear
   expect(await cleanup.finish()).toEqual({ text, outcome: "cleaned" })
   expect(openRouter.requests.map(({ transcript }) => transcript)).toEqual(["And a lamp."])
   openRouter.stop()
+})
+
+test("should find a phrase in a sentence without spaces, and only as a whole word in others", () => {
+  expect(markPhrases("署名は私の住所です。", ["私の住所"])).toBe("署名は⟦私の住所⟧です。")
+  expect(markAlone("私の住所。", ["私の住所"])).toBe("⟦私の住所⟧")
+  expect(markPhrases("my addresses", ["my address"])).toBe("my addresses")
 })

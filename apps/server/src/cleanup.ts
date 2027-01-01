@@ -13,6 +13,7 @@ import {
   type TidyUp,
   type TidyUpResult,
 } from "@sooth/protocol"
+import { joinPieces } from "@sooth/protocol/writing"
 import {
   changePrompt,
   cleanupPrompt,
@@ -38,6 +39,7 @@ const TEMPERATURE = 0.2
 /** Stands for what will be said, so that everything before it is read already. */
 const NOT_YET_SAID = "."
 const REQUEST_MAX_MS = 60_000
+const SENTENCE_END = /(?<=[.!?…]["'”’)]{0,3})\s+|(?<=[。！？]["'”’)」』]{0,3})(?!["'”’)」』])\s*/
 /** Longer than anything that a prompt and a text would share by chance. */
 const RECITED_CHARS = 40
 
@@ -123,7 +125,7 @@ export function tidyAgain(service: CleanupService, asked: TidyUp, timing: Timing
     { ...timing, cleanupLiveMs: timing.cleanupAgainMs, cleanupFinalMs: timing.cleanupAgainMs },
   )
   // Without an end to the number of quotes, a text of nothing else takes minutes.
-  for (const sentence of raw.split(/(?<=[.!?。！？…]["'”’)]{0,3})\s+/)) cleanup.add(sentence)
+  for (const sentence of raw.split(SENTENCE_END)) cleanup.add(sentence)
   return cleanup.finish().then(({ text, outcome }) => ({ text, cleanup: outcome }))
 }
 
@@ -389,7 +391,7 @@ export class TakeCleanup {
     const last = this.windows.at(-1)
     const open = last && !isFull(last) ? this.windows.pop()! : null
     open?.abort.abort()
-    const raw = open ? `${open.raw} ${final}` : final
+    const raw = open ? joinPieces([open.raw, final]) : final
     const window: Window = { raw, attempt: null, cleaned: null, abort: new AbortController() }
     this.windows.push(window)
     if (!this.options) return
@@ -405,8 +407,8 @@ export class TakeCleanup {
     let kept = 0
     for (const window of this.windows) {
       let count = 1
-      while (count < rest.length && rest.slice(0, count).join(" ").length < window.raw.length) count++
-      if (!isFull(window) || rest.slice(0, count).join(" ") !== window.raw) break
+      while (count < rest.length && joinPieces(rest.slice(0, count)).length < window.raw.length) count++
+      if (!isFull(window) || joinPieces(rest.slice(0, count)) !== window.raw) break
       rest = rest.slice(count)
       kept++
     }
@@ -420,7 +422,7 @@ export class TakeCleanup {
   /** Reuses what is already cleaned and gives the rest, and what failed, one last attempt within one deadline. */
   async finish(): Promise<{ text: string; outcome: CleanupOutcome }> {
     clearTimeout(this.timer)
-    if (!this.options) return { text: this.asHeard(this.windows.map(({ raw }) => raw).join(" ")), outcome: "off" }
+    if (!this.options) return { text: this.asHeard(joinPieces(this.windows.map(({ raw }) => raw))), outcome: "off" }
     const deadline = performance.now() + this.timing.cleanupFinalMs
     const cleaned = await Promise.all(
       this.windows.map(async (window) => {
@@ -458,7 +460,7 @@ export class TakeCleanup {
     const windows = this.windows.slice(0, this.windows.indexOf(window) + 1)
     this.tidied = {
       text: windows.map(({ cleaned, raw }) => cleaned ?? this.asHeard(raw)).reduce(joinTexts),
-      covers: windows.map(({ raw }) => raw).join(" ").length,
+      covers: joinPieces(windows.map(({ raw }) => raw)).length,
     }
     this.onTidied(this.tidied)
   }
@@ -488,9 +490,9 @@ export class TakeCleanup {
 }
 
 function isFull({ raw }: Window): boolean {
-  return raw.length > MAX_WINDOW_CHARS || (raw.length > WINDOW_CHARS && /[.!?。！？…]["'”’)]*$/.test(raw))
+  return raw.length > MAX_WINDOW_CHARS || (raw.length > WINDOW_CHARS && /[.!?。！？…]["'”’)」』]*$/.test(raw))
 }
 
 function joinTexts(text: string, next: string): string {
-  return text + (/^(- |\d+\. )/.test(next) ? "\n" : " ") + next
+  return /^(- |\d+\. )/.test(next) ? `${text}\n${next}` : joinPieces([text, next])
 }

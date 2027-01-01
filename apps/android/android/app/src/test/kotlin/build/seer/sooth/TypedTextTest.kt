@@ -90,6 +90,9 @@ class TypedTextTest {
         for (at in 1 until 40) {
             assertEquals(nothing, follow(long, read(long.length), times(5, read(long.length - at))))
         }
+        val rest = " and then some more of it".repeat(100)
+        val middle = times(5, "Post it to| Bo today.$rest")
+        assertEquals(nothing, follow("Post it to Bo today.", "Post it to Bo today.|$rest", middle))
         // Nor right behind or in front of the word that they correct.
         val found = listOf("3S > Threa")
         for (more in listOf(" Bye now.|", " Bye now, and see you there|", " and more|", "\nBye|")) {

@@ -1,4 +1,5 @@
 import { isSamePhrase, markOf, PASTE_HERE, replaceMarks, type Mishearing } from "@sooth/protocol"
+import { UNSPACED } from "@sooth/protocol/writing"
 
 /** Said to have what was copied put there: in English, the Nordic languages, German, Dutch, French, Spanish, and so on. */
 const PASTING =
@@ -20,6 +21,8 @@ export function findPossible(transcript: string, phrases: readonly string[]): st
   })
 }
 
+const SPACED = `(?:(?![${UNSPACED}])[\\p{L}\\p{N}])`
+
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
 
 /** Those whose words are in a transcript again. A model isn't told about the others either. */
@@ -27,10 +30,10 @@ export function findMisheard(transcript: string, mishearings: readonly Mishearin
   return mishearings.filter(({ heard }) => saying([heard]).test(transcript))
 }
 
-/** Finds any of them as whole words. */
+/** Finds any of them as whole words. Without spaces between them, nothing tells where a word ends. */
 function saying(phrases: readonly string[]): RegExp {
   const any = phrases.map((phrase) => phrase.split(/\s+/).map(RegExp.escape).join("\\s+")).join("|")
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, "giu")
+  return new RegExp(`(?<!${SPACED})(?:${any})(?!${SPACED})`, "giu")
 }
 
 /** Marks the phrases in a transcript that no model tidied up, where every one that was said counts. */
@@ -43,7 +46,7 @@ export function markPhrases(transcript: string, phrases: readonly string[]): str
 
 /** The mark for a transcript that is a phrase and nothing else. */
 export function markAlone(transcript: string, phrases: readonly string[]): string | null {
-  return markFor(transcript.replace(/[.,!?…\s]+$/, ""), phrases)
+  return markFor(transcript.replace(/[.,!?…。、！？\s]+$/, ""), phrases)
 }
 
 /** Corrects the marks that a model wrote, and leaves only the words of those that it made up. */

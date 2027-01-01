@@ -226,8 +226,12 @@ function SnippetRow(props: { snippet?: Snippet; settings: LiveSettings; keep: (k
       <button {...button}>
         {snippet ? (
           <>
-            <span className="name">{snippet.phrase}</span>
-            <span className="value">{snippet.text}</span>
+            <span className="name" dir="auto">
+              {snippet.phrase}
+            </span>
+            <span className="value" dir="auto">
+              {snippet.text}
+            </span>
           </>
         ) : (
           <>
@@ -364,6 +368,7 @@ function AddWord(props: {
     <div className="add-word">
       <form onSubmit={add}>
         <textarea
+          dir="auto"
           rows={1}
           aria-label="Add a name or term"
           aria-invalid={problem !== null}

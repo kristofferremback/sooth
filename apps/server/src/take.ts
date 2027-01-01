@@ -7,6 +7,7 @@ import {
   type TakeErrorCode,
   type TakeResult,
 } from "@sooth/protocol"
+import { joinPieces } from "@sooth/protocol/writing"
 import type { TakeCleanup } from "./cleanup"
 import { describeError, type Log } from "./log"
 import { PcmBuffer } from "./pcm"
@@ -102,14 +103,14 @@ export class Take {
     this.client?.close()
     this.client = client
     if (this.phase === "recording") this.expireWhenIdle()
-    this.send({ type: "ready", received: this.audio.length, settled: this.settled.join(" ") })
+    this.send({ type: "ready", received: this.audio.length, settled: joinPieces(this.settled) })
     if (this.limited) this.send({ type: "limit" })
     if (!this.result) {
       const { tidied } = this.deps.cleanup
       if (tidied) this.send({ type: "tidied", ...tidied })
       // What the client has tidied may have been taken back while it was away.
       else if (this.options.onlyMyVoice && this.settled.length)
-        this.send({ type: "changed", settled: this.settled.join(" ") })
+        this.send({ type: "changed", settled: joinPieces(this.settled) })
       return
     }
     this.send({ type: "result", ...this.result })
@@ -188,7 +189,7 @@ export class Take {
   private resettle(finals: string[]): void {
     this.settled = finals
     this.shownPartial = ""
-    this.send({ type: "changed", settled: finals.join(" ") })
+    this.send({ type: "changed", settled: joinPieces(finals) })
     this.deps.cleanup.replace(finals)
   }
 
@@ -201,7 +202,7 @@ export class Take {
     if (this.gone) return
     const transcribedAt = performance.now()
 
-    const raw = this.settled.join(" ")
+    const raw = joinPieces(this.settled)
     if (!raw) {
       this.send({ type: "result", text: "", raw: "", cleanup: "off" })
       const { client } = this

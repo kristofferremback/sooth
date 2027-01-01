@@ -29,6 +29,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from "react-native"
+import { isRightToLeft } from "@sooth/protocol/writing"
 import { Icon, type AndroidIcon } from "./icon"
 import { colors, sizes, useColors, useWide, voices, type Color } from "./look"
 import { Mark, type Expression } from "./mark"
@@ -353,6 +354,9 @@ export function Switch<T extends string>(props: {
     </View>
   )
 }
+
+/** React Native keeps every text at the left. */
+export const alignment = (text: string) => isRightToLeft(text) && ({ textAlign: "right" } as const)
 
 export function Input({ style, ...props }: TextInputProps & { ref?: Ref<ComponentRef<typeof TextInput>> }) {
   const [focused, setFocused] = useState(false)

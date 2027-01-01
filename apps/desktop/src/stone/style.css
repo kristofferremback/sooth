@@ -130,6 +130,12 @@ button {
   mask: none;
 }
 
+/* The line begins at the right, and its words still read as they should. */
+#line.mirrored,
+.mirrored .track span {
+  scale: -1 1;
+}
+
 .hint {
   color: var(--quiet);
 }
@@ -147,6 +153,7 @@ button {
 
 .track span {
   position: absolute;
+  unicode-bidi: plaintext;
   color: var(--quiet);
   transition:
     left 0.3s cubic-bezier(0.3, 0, 0.2, 1),
@@ -200,13 +207,13 @@ button {
 }
 
 .lines p:not([data-marker=""]) {
-  padding-left: 24px;
+  padding-inline-start: 24px;
 }
 
 .lines p::before {
   content: attr(data-marker);
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   color: var(--quiet);
 }
 

@@ -60,10 +60,15 @@ export function TakeRow(props: TakeRowProps & { row: Ref<HTMLButtonElement> }) {
 /** The start of the take, or the part that was searched for in the voice it was found in. */
 function Preview({ raw, text, query }: { raw: string; text: string; query: string }) {
   const match = query && findInRecording({ raw, text }, query)
-  if (!match) return <span className="lines">{text.slice(0, PREVIEW_LENGTH)}</span>
+  if (!match)
+    return (
+      <span className="lines" dir="auto">
+        {text.slice(0, PREVIEW_LENGTH)}
+      </span>
+    )
   const part = excerpt(match, query, PREVIEW_LENGTH)
   return (
-    <span className={match.voice === "said" ? "lines said" : "lines"}>
+    <span className={match.voice === "said" ? "lines said" : "lines"} dir="auto">
       {part.before}
       <mark>{part.match}</mark>
       {part.after}

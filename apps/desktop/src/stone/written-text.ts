@@ -35,6 +35,7 @@ export class WrittenText {
     const written = [...parts.keys()].filter((at) => parts[at]!.trim())
     for (const [i, at] of written.entries()) {
       const line = (this.lines.children[i] as HTMLElement | undefined) ?? document.createElement("p")
+      line.dir = "auto"
       line.classList.toggle("apart", i > 0 && written[i - 1] !== at - 1)
       write(line, parts[at]!)
       if (!line.parentElement) this.lines.append(line)

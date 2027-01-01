@@ -13,6 +13,8 @@ interface Word {
   span: HTMLSpanElement
   left: number
   width: number
+  /** Between it and the next one. */
+  space: number
 }
 
 /** One line of words that glides along as they come. The style sheet makes them appear and change. */
@@ -27,7 +29,8 @@ export class WordLine {
     element.append(this.track)
   }
 
-  show(next: LineWord[]): void {
+  show(next: LineWord[], rightToLeft = false): void {
+    this.element.classList.toggle("mirrored", rightToLeft)
     const shown = this.words
     const places = takePlaces(
       shown.map(({ span }) => span.textContent),
@@ -38,9 +41,10 @@ export class WordLine {
     const stoodAt = stays?.left ?? 0
     const start = shown[0]?.left ?? 0
     const changed: Word[] = []
-    this.words = next.map(({ text, settled, above }, i) => {
+    this.words = next.map(({ text, settled, above, spaced }, i) => {
       const place = places[i] ?? null
-      const word = place === null ? { span: document.createElement("span"), left: 0, width: 0 } : shown[place]!
+      const word =
+        place === null ? { span: document.createElement("span"), left: 0, width: 0, space: 0 } : shown[place]!
       if (place === null) {
         const turn = Math.max(0, i - Math.max(known + 1, next.length - STAGGERED))
         word.span.style.animationDelay = `${turn * STAGGER_MS}ms`
@@ -50,13 +54,14 @@ export class WordLine {
         word.span.textContent = text
         changed.push(word)
       }
+      word.space = spaced ? SPACE : 0
       word.span.classList.toggle("settled", settled)
       word.span.classList.toggle("above", above)
       return word
     })
     for (const word of shown) if (!this.words.includes(word)) word.span.remove()
     for (const word of changed) word.width = word.span.offsetWidth
-    const widthOf = (words: Word[]) => words.reduce((sum, { width }) => sum + width + SPACE, 0)
+    const widthOf = (words: Word[]) => words.reduce((sum, { width, space }) => sum + width + space, 0)
     let left = start
     // Once the start can't be seen any more, the last word that was there already stays where it is, so that changing
     // the ones before it doesn't move what someone reads. Unless too little is left to read.
@@ -70,7 +75,7 @@ export class WordLine {
     for (const word of this.words) {
       if (word.left !== left || !word.span.style.left) word.span.style.left = `${left}px`
       word.left = left
-      left += word.width + SPACE
+      left += word.width + word.space
     }
     this.element.classList.toggle("empty", !this.words.length)
     // Many at once, as after a lost connection: only the last of them glide in.

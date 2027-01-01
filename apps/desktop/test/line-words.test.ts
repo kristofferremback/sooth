@@ -1,15 +1,16 @@
 import { expect, test } from "bun:test"
+import type { Words } from "../src/shared"
 import { lineWords, takePlaces } from "../src/stone/line-words"
 
 test("should show what is tidied up as it would be typed, and the rest as it was heard", () => {
   const settled = "so um hello\nthere now"
   const tidied = { text: "Hello\nthere.", covers: "so um hello\nthere".length }
   expect(lineWords({ settled, partial: "what comes", tidied })).toEqual([
-    { text: "Hello", settled: true, above: true },
-    { text: "there.", settled: true, above: true },
-    { text: "now", settled: true, above: false },
-    { text: "what", settled: false, above: false },
-    { text: "comes", settled: false, above: false },
+    { text: "Hello", settled: true, above: true, spaced: true },
+    { text: "there.", settled: true, above: true, spaced: true },
+    { text: "now", settled: true, above: false, spaced: true },
+    { text: "what", settled: false, above: false, spaced: true },
+    { text: "comes", settled: false, above: false, spaced: true },
   ])
 })
 
@@ -31,4 +32,14 @@ test.each([
   ["nothing yet", "", "hello", [null]],
 ])("should give words the places of those that were there: %s", (_, shown, next, places) => {
   expect(takePlaces(shown.split(" ").filter(Boolean), next.split(" "))).toEqual(places)
+})
+
+test("should have a space between words only where their language has one", () => {
+  const line = (words: Partial<Words>) =>
+    lineWords({ settled: "", partial: "", tidied: null, ...words }).map(({ text, spaced }) =>
+      spaced ? `${text}_` : text,
+    )
+  expect(line({ settled: "明日 Threa で", partial: "会議を" }).join("")).toBe("明日_Threa_で会議を")
+  expect(line({ settled: "明日。" }).length).toBe(1)
+  expect(line({ settled: "send it", partial: "to Bo" }).join("")).toBe("send_it_to_Bo_")
 })

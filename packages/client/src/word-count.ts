@@ -1,3 +1,4 @@
+import { splitWords } from "@sooth/protocol/writing"
 import type { OpenedRecording, RecordingSummary } from "@sooth/protocol"
 import type { Api } from "./api"
 import type { LiveSettings } from "./live-settings"
@@ -89,7 +90,7 @@ export class WordCounter {
 }
 
 /** A dash by itself isn't one. */
-const countWords = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length
+const countWords = (text: string) => splitWords(text).filter((word) => /[\p{L}\p{N}]/u.test(word)).length
 
 const inWords = (n: number) => `${n.toLocaleString("en-GB")} word${n === 1 ? "" : "s"}`
 

@@ -14,6 +14,7 @@ import build.seer.sooth.take.FAILED
 import build.seer.sooth.take.Part
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.logFailure
+import build.seer.sooth.take.segments
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
@@ -21,6 +22,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
@@ -98,6 +100,8 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
         sooth.recent.change(id, text)
         null
     }
+
+    override fun segmentsOf(text: String): WritableArray = Arguments.fromList(segments(text))
 
     override fun refuseToken(token: String) {
         sooth.scope.launch { sooth.refuse(token) }

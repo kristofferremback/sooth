@@ -77,6 +77,10 @@ test("should never find anything in what is written around the text", () => {
   const read = (at: number) => `${long.slice(Math.max(0, at - 2_000), at)}|${long.slice(at, at + 2_000)}`
   for (let at = 1; at < 40; at++)
     expect(follow(long, read(long.length), ...times(5, read(long.length - at)))).toEqual([])
+  const more = " and then some more of it".repeat(100)
+  expect(
+    follow("Post it to Bo today.", `Post it to Bo today.|${more}`, ...times(5, `Post it to| Bo today.${more}`)),
+  ).toEqual([])
   // Nor right behind or in front of the word that they correct.
   for (const more of [" Bye now.|", " Bye now, and see you there|", " and more|", "\nBye|"]) {
     expect(follow("Post it in 3S.", "Post it in 3S.|", ...times(5, `Post it in Threa.${more}`))).toEqual(["3S > Threa"])
@@ -100,4 +104,9 @@ test("should give the sentence that Sooth typed, and nothing from around it", ()
   const changed = field("my secret Can you post it in Threa? The door is open.|more of it")
   text.look(changed, 0)
   expect(text.look(changed, 2_000)).toEqual([{ heard: "3S", written: "Threa", sentence: "Can you post it in Threa?" }])
+})
+
+test("should find a word in a sentence without spaces", () => {
+  const said = "明日スリアで会議をします。"
+  expect(follow(said, `${said}|`, ...times(5, "明日Threaで会議を|します。"))).toEqual(["スリア > Threa"])
 })

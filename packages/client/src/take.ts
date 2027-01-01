@@ -8,6 +8,7 @@ import {
   type TakeResult,
   type TidiedText,
 } from "@sooth/protocol"
+import { joinPieces } from "@sooth/protocol/writing"
 import { ApiRequestError, type Api } from "./api"
 import type { Models, OwnModels } from "./gateway"
 import { TakeError } from "./take-error"
@@ -331,7 +332,7 @@ export class TakeClient {
   }
 
   private noteProgress(received = 0): void {
-    const settled = this.settled.join(" ").length
+    const settled = joinPieces(this.settled).length
     if (received <= this.furthestReceived && settled <= this.furthestSettled) return
     this.attempt = 0
     this.furthestReceived = Math.max(this.furthestReceived, received)
@@ -339,7 +340,7 @@ export class TakeClient {
   }
 
   private showLive(partial: string): void {
-    if (!this.hasResult && !this.cancelled) this.events.live?.(this.settled.join(" "), partial)
+    if (!this.hasResult && !this.cancelled) this.events.live?.(joinPieces(this.settled), partial)
   }
 
   private sendAudio(): void {

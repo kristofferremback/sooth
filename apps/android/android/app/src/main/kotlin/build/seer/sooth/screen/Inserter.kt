@@ -3,6 +3,7 @@ package build.seer.sooth.screen
 import android.accessibilityservice.InputMethod
 import android.view.inputmethod.SurroundingText
 import build.seer.sooth.take.PASTE_MARK
+import build.seer.sooth.take.areUnspaced
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -14,7 +15,7 @@ private const val PASTE_WITHIN_MS = 1_500L
 private const val CHECK_EVERY_MS = 25L
 private const val COMPARED_LENGTH = 2_000
 private const val OPENING = "([{<\"'“‘«„/@#$€£_-–—"
-private const val CLOSING = ".,:;!?…)]}>%’”»"
+private const val CLOSING = ".,:;!?…)]}>%’”»،؛؟।"
 
 enum class Typed { YES, NO, WITHOUT_PASTE }
 
@@ -81,6 +82,6 @@ fun fitted(text: String, before: String, selected: String): String {
 private fun needsSpace(before: String, text: String): Boolean {
     val last = before.lastOrNull() ?: return false
     val first = text.firstOrNull() ?: return false
-    if (last.isWhitespace() || last in OPENING) return false
+    if (last.isWhitespace() || last in OPENING || areUnspaced(before, text)) return false
     return !first.isWhitespace() && first !in CLOSING
 }
