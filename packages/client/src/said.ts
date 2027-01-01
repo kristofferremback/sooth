@@ -1,3 +1,4 @@
+import { splitWords } from "@sooth/protocol/writing"
 import { matchWords } from "./diff"
 
 /** A stretch that is in both, or only in what was said (`written` is empty), or only in what was written. */
@@ -8,8 +9,8 @@ export interface Segment {
 
 /** Lines up a transcript with what was made of it, where "get user by ID" and "getUserById" are the same words. */
 export function lineUp(raw: string, text: string): Segment[] {
-  const said = raw.match(/\S+\s*/g) ?? []
-  const written = text.match(/\S+\s*/g) ?? []
+  const said = splitWords(raw)
+  const written = splitWords(text)
   const a = pieces(said)
   const b = pieces(written)
   const segments: Segment[] = []

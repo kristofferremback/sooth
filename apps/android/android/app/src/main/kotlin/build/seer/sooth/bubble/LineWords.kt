@@ -1,33 +1,33 @@
 package build.seer.sooth.bubble
 
 import build.seer.sooth.take.Words
+import build.seer.sooth.take.areUnspaced
+import build.seer.sooth.take.splitWords
 
 /** More than fit on any line. */
 private const val MOST = 60
 
-/** [above] is when it is in the text above the line. */
-data class LineWord(val text: String, val settled: Boolean, val above: Boolean)
+/** Of each text, as a take can be an hour long. */
+private const val MOST_LENGTH = 2_000
+
+/** [above] is when it is in the text above the line, and [spaced] when there is a space behind it. */
+data class LineWord(val text: String, val settled: Boolean, val above: Boolean, val spaced: Boolean = true)
 
 /** The last words of the take: as they would be typed, and after those the ones that nobody tidied up yet. */
 fun lineWords(words: Words): List<LineWord> {
     val (settled, partial, tidied) = words
-    val line = ArrayDeque<LineWord>()
-    line.addWordsBefore(partial, settled = false, above = false)
-    if (tidied != null) line.addWordsBefore(settled.drop(tidied.covers), settled = true, above = false)
-    line.addWordsBefore(tidied?.text ?: settled, settled = true, above = true)
-    return line
+    return (
+        wordsOf(tidied?.text ?: settled, settled = true, above = true) +
+            wordsOf(if (tidied == null) "" else settled.drop(tidied.covers), settled = true, above = false) +
+            wordsOf(partial, settled = false, above = false)
+        ).takeLast(MOST)
 }
 
-/** From the end, as a take can be an hour long. */
-private fun ArrayDeque<LineWord>.addWordsBefore(text: String, settled: Boolean, above: Boolean) {
-    var to = text.length
-    while (size < MOST) {
-        while (to > 0 && text[to - 1].isWhitespace()) to--
-        if (to == 0) return
-        var from = to
-        while (from > 0 && !text[from - 1].isWhitespace()) from--
-        addFirst(LineWord(text.substring(from, to), settled, above))
-        to = from
+private fun wordsOf(text: String, settled: Boolean, above: Boolean): List<LineWord> {
+    val words = splitWords(text.takeLast(MOST_LENGTH))
+    return words.mapIndexed { i, word ->
+        val spaced = word.last().isWhitespace() || i == words.lastIndex && !areUnspaced(word, "")
+        LineWord(word.trimEnd(), settled, above, spaced)
     }
 }
 

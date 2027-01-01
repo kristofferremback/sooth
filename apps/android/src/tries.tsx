@@ -7,7 +7,7 @@ import { Keyboard, StyleSheet, View } from "react-native"
 import { useNotice } from "./notice"
 import { BeforeText } from "./said-text"
 import { explain } from "./server"
-import { Button, IconButton, Words } from "./ui"
+import { alignment, Button, IconButton, Words } from "./ui"
 
 /** What a change to the tidy-up does to someone's own recordings, before they save it. */
 export function useTries({ settings, tries }: LiveAccount, change: TriedChange) {
@@ -57,7 +57,7 @@ function Tried({ one: { id, createdAt, before, after, failed }, settings }: { on
       </View>
       {after !== before && <BeforeText before={before} after={after} />}
       {after !== null && (
-        <Words size="reading" voice="written" selectable accessibilityLiveRegion="polite">
+        <Words size="reading" voice="written" selectable style={alignment(after)} accessibilityLiveRegion="polite">
           {after}
         </Words>
       )}

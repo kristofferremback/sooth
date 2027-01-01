@@ -31,6 +31,14 @@ class LineWordsTest {
     }
 
     @Test
+    fun `should have a space between words only where their language has one`() {
+        fun line(settled: String, partial: String = "") =
+            lineWords(Words(settled, partial)).joinToString("") { if (it.spaced) "${it.text}_" else it.text }
+        assertEquals("明日_Threa_で会議を", line("明日 Threa で", "会議を"))
+        assertEquals("send_it_to_Bo_", line("send it", "to Bo"))
+    }
+
+    @Test
     fun `should have no words before anything was heard`() {
         assertEquals(emptyList<LineWord>(), lineWords(Words()))
     }

@@ -14,22 +14,22 @@ private const val SENTENCE_LENGTH_MAX = 500
 private const val WORD_LENGTH_MAX = 50
 
 private val SPACE = Regex("\\s+")
-private const val PUNCTUATION = "\\s.,:;!?…\"'“”„‘’«»()\\[\\]*_"
+private const val PUNCTUATION = "\\s.,:;!?…\"'“”„‘’«»()\\[\\]*_\u3001-\u3003\u3008-\u3011・\uff01-\uff0f\uff1a-\uff20،؛؟।"
 private val AROUND = Regex("^[$PUNCTUATION]+|[$PUNCTUATION]+$")
 private val ENDS_IN_WORD = Regex("[^$PUNCTUATION]\\z")
-private val ENDS_SENTENCE = Regex("[.!?…][\"'”’)]*$")
-
-private fun wordsOf(text: String) = text.split(SPACE).filter(String::isNotEmpty)
+private val ENDS_SENTENCE = Regex("[.!?…。！？؟।][\"'”’)」』]*\\s*$")
 
 private val LETTER = Regex("\\p{L}")
-private val CUT_START = Regex("^\\S+")
-private val CUT_END = Regex("\\S+$")
 
 /** Devices read only so much of a long field, which may start and end in the middle of a word. */
 private fun Field.whole() = Field(
-    if (before.length < CONTEXT_TEXT_MAX) before else before.replace(CUT_START, ""),
-    if (after.length < CONTEXT_TEXT_MAX) after else after.replace(CUT_END, ""),
+    if (before.length < CONTEXT_TEXT_MAX || before.first().isWhitespace()) before
+    else before.drop(splitWords(before).first().length),
+    if (after.length < CONTEXT_TEXT_MAX || after.last().isWhitespace()) after
+    else after.dropLast(splitWords(after).last().length),
 )
+
+private fun joined(words: List<String>) = words.joinToString("").trim().replace(SPACE, " ")
 
 private fun bare(text: String) = AROUND.replace(text, "")
 
@@ -60,13 +60,13 @@ class TypedText private constructor(
     /** What was changed and is done, once each. Null when the text is gone: then [left] has the rest. */
     fun look(read: Field, now: Long): List<Change>? {
         val field = read.whole()
-        val next = wordsOf(field.before + field.after)
+        val next = splitWords(field.before + field.after)
         val pairs = match(words, next)
         val kept = pairs.filter { (i) -> i in from until to }
         if (kept.isEmpty() || kept.size * 2 < to - from) return null
         val text = kept.first().second..kept.last().second
         // Behind a full stop, the word before it is done.
-        val cursor = if (ENDS_IN_WORD.containsMatchIn(field.before)) wordsOf(field.before).size else -1
+        val cursor = if (ENDS_IN_WORD.containsMatchIn(field.before)) splitWords(field.before).size else -1
 
         val seen = mutableMapOf<Pair<String, String>, Seen>()
         val done = mutableListOf<Change>()
@@ -112,8 +112,8 @@ class TypedText private constructor(
 
     private fun changeOf(old: List<String>, next: List<String>, j: Int, endJ: Int, text: IntRange): Change? {
         if (old.size > CHANGED_WORDS_MAX || endJ - j > CHANGED_WORDS_MAX) return null
-        val heard = bare(old.joinToString(" "))
-        val written = bare(next.subList(j, endJ).joinToString(" "))
+        val heard = bare(joined(old))
+        val written = bare(joined(next.subList(j, endJ)))
         if (heard.isEmpty() || written.isEmpty()) return null
         if (maxOf(heard.length, written.length) > WORD_LENGTH_MAX) return null
         // Nothing that was in the field already.
@@ -121,21 +121,21 @@ class TypedText private constructor(
         while (start > maxOf(text.first, j - SENTENCE_WORDS_MAX) && !next[start - 1].endsSentence()) start--
         var end = endJ
         while (end < minOf(text.last + 1, endJ + SENTENCE_WORDS_MAX) && !next[end - 1].endsSentence()) end++
-        return Change(heard, written, next.subList(start, end).joinToString(" ").take(SENTENCE_LENGTH_MAX))
+        return Change(heard, written, joined(next.subList(start, end)).take(SENTENCE_LENGTH_MAX))
     }
 
     companion object {
         /** Right after typing, with the cursor behind the text. Null when it isn't there. */
         fun find(text: String, read: Field): TypedText? {
             val field = read.whole()
-            val typed = wordsOf(text)
-            val words = wordsOf(field.before)
+            val typed = splitWords(text)
+            val words = splitWords(field.before)
             // Backwards, or what was there already could pass for the beginning of it.
             val spoken = typed.filter(LETTER::containsMatchIn)
             val there = match(spoken.reversed(), words.takeLast(typed.size).reversed())
             // Some apps make something else of a list or a link.
             if (there.isEmpty() || there.size * 2 < minOf(spoken.size, words.size)) return null
-            return TypedText(words + wordsOf(field.after), words.size - 1 - there.last().second, words.size)
+            return TypedText(words + splitWords(field.after), words.size - 1 - there.last().second, words.size)
         }
     }
 }

@@ -10,6 +10,7 @@ import {
   type StartMessageInput,
   type TakeResult,
 } from "@sooth/protocol"
+import { joinPieces } from "@sooth/protocol/writing"
 import { parseSetting } from "./account"
 import { decodeFile, decodeRecording } from "./audio"
 import { CliError, command, UsageError } from "./command"
@@ -200,7 +201,7 @@ async function runTake(
   live?: (text: string) => void,
 ): Promise<FinishedTake> {
   const take = new TakeClient(models, options, {
-    live: (settled, partial) => live?.(`${settled} ${partial}`.trim()),
+    live: (settled, partial) => live?.(joinPieces([settled, partial])),
     interrupted: (attempt, error) => {
       if (attempt > MAX_ATTEMPTS || error.code === "not_linked") return take.giveUp()
       if (attempt === 1) progress(`${error.message}. Trying again...`)

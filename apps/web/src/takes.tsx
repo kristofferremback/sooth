@@ -204,6 +204,7 @@ function Search(props: { field: RefObject<HTMLInputElement | null>; typed: strin
       <input
         ref={field}
         type="search"
+        dir="auto"
         aria-label="Search what you’ve said"
         aria-keyshortcuts="/"
         placeholder="Search"

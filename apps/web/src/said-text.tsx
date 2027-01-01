@@ -28,7 +28,8 @@ function LeftOut({ from, to }: { from: string; to: string }) {
       said
     ) : (
       <Fragment key={i}>
-        <del>{said.trimEnd()}</del>{" "}
+        <del>{said.trimEnd()}</del>
+        {said.slice(said.trimEnd().length)}
       </Fragment>
     ),
   )

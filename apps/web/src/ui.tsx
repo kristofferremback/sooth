@@ -401,13 +401,13 @@ export function Field({
 }: {
   label: string
   problem: string | null
-  children: (props: { id: string; "aria-invalid": boolean; "aria-describedby": string }) => ReactNode
+  children: (props: { id: string; dir: "auto"; "aria-invalid": boolean; "aria-describedby": string }) => ReactNode
 }) {
   const id = label.toLowerCase().replaceAll(/\W+/g, "-")
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {children({ id, "aria-invalid": problem !== null, "aria-describedby": `${id}-problem` })}
+      {children({ id, dir: "auto", "aria-invalid": problem !== null, "aria-describedby": `${id}-problem` })}
       <p id={`${id}-problem`} className="problem" role="alert">
         {problem}
       </p>

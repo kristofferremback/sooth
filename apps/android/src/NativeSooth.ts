@@ -137,6 +137,8 @@ export interface Spec extends TurboModule {
   /** Closes the app and opens the new version. False when someone is dictating, and then nothing happens. */
   finishUpdate(): Promise<boolean>
   copy(text: string): void
+  /** The text in pieces, at every place where a word can begin or end. */
+  segmentsOf(text: string): string[]
 
   /** Which moment of this flight the stage shows now. Zero before it has begun. */
   getFlightMoment(flight: number): number

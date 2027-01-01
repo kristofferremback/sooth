@@ -370,7 +370,7 @@ nav > .perch {
   min-height: 46px;
   padding: 10px 14px;
   border-radius: 22px;
-  text-align: left;
+  text-align: start;
   text-decoration: none;
 }
 
@@ -806,6 +806,8 @@ h2 {
 }
 
 .text {
+  /* Each paragraph goes the way of its own language. */
+  unicode-bidi: plaintext;
   white-space: pre-wrap;
   text-wrap: pretty;
 }

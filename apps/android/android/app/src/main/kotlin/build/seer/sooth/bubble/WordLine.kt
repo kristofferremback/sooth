@@ -27,6 +27,9 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         var text = ""
         var width = 0f
         var left = 0f
+
+        /** Between it and the next one. */
+        var space = 0f
         var settled = false
         var above = false
 
@@ -44,6 +47,7 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         textSize = look.sp(16.5f)
     }
     private val space = paint.measureText(" ")
+    private var rightToLeft = false
     private val listening = context.getString(R.string.listening)
     private val words = ArrayList<Word>()
     private var glided = 0f
@@ -72,11 +76,16 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun getLeftFadingEdgeStrength() = ((glided - start()) / look.px(FADE_DP)).coerceIn(0f, 1f)
+    override fun getLeftFadingEdgeStrength() = if (rightToLeft) fadeAtEnd() else fadeAtStart()
 
-    override fun getRightFadingEdgeStrength() = if (words.isEmpty()) 0f else FADE_AT_END
+    override fun getRightFadingEdgeStrength() = if (rightToLeft) fadeAtStart() else fadeAtEnd()
 
-    fun show(next: List<LineWord>) {
+    private fun fadeAtStart() = ((glided - start()) / look.px(FADE_DP)).coerceIn(0f, 1f)
+
+    private fun fadeAtEnd() = if (words.isEmpty()) 0f else FADE_AT_END
+
+    fun show(next: List<LineWord>, rightToLeft: Boolean) {
+        this.rightToLeft = rightToLeft
         val shown = words.toList()
         val start = start()
         val places = takePlaces(shown.map { it.text }, next.map { it.text })
@@ -93,11 +102,12 @@ class WordLine(context: Context, private val look: Look) : View(context) {
                 word.text = new.text
                 word.width = paint.measureText(new.text)
             }
+            word.space = if (new.spaced) space else 0f
             word.settled = new.settled
             word.above = new.above
             words += word
         }
-        fun widthOf(words: List<Word>) = words.fold(0f) { sum, word -> sum + word.width + space }
+        fun widthOf(words: List<Word>) = words.fold(0f) { sum, word -> sum + word.width + word.space }
         var left = start
         // Once the start can't be seen any more, the last word that was there already stays where it is, so that changing
         // the ones before it doesn't move what someone reads. Unless too little is left to read.
@@ -114,7 +124,7 @@ class WordLine(context: Context, private val look: Look) : View(context) {
         for ((i, word) in words.withIndex()) {
             if (places[i] != null) word.away += word.left - left
             word.left = left
-            left += word.width + space
+            left += word.width + word.space
         }
         // Many at once, as after a lost connection: only the last of them glide in.
         if (width > 0) glided = maxOf(glided, goal() - width)
@@ -173,7 +183,7 @@ class WordLine(context: Context, private val look: Look) : View(context) {
             if (left + word.width < 0 || left > width) continue
             paint.color = ColorUtils.blendARGB(look.quiet, look.ink, word.sure)
             paint.alpha = (255 * MORPH.getInterpolation(word.shown.coerceIn(0f, 1f)) * (1 - word.gone)).toInt()
-            canvas.drawText(word.text, left, base, paint)
+            canvas.drawText(word.text, if (rightToLeft) width - left - word.width else left, base, paint)
         }
         if (moving) postInvalidateOnAnimation()
     }

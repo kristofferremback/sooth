@@ -20,7 +20,7 @@ import android.widget.LinearLayout
 import androidx.core.graphics.PathParser
 import build.seer.sooth.R
 import build.seer.sooth.Size
-import build.seer.sooth.take.Tidied
+import build.seer.sooth.take.isRightToLeft
 import kotlin.math.roundToInt
 
 private const val CORNER_DP = 24f
@@ -209,8 +209,9 @@ class LivePanel(
     fun show(state: BubbleState.Recording) {
         val words = state.words
         line.hint = state.problem == null
-        line.show(lineWords(words))
-        pane.show((words.tidied ?: Tidied(words.settled, words.settled.length)).text)
+        val written = words.tidied?.text ?: words.settled
+        line.show(lineWords(words), isRightToLeft(written + words.partial))
+        pane.show(written)
         if (state.problem != null) note.text = state.problem
         val visibility = if (state.problem == null) INVISIBLE else VISIBLE
         if (note.visibility != visibility) {
