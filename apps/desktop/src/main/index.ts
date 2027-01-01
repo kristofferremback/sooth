@@ -15,7 +15,16 @@ import {
   systemPreferences,
   Tray,
 } from "electron"
-import { describeUpdate, OVERRIDE, type DesktopState, type NewVersion, type StoneBridge, type StoneSize } from "../shared"
+import {
+  describeUpdate,
+  microphoneOptions,
+  OVERRIDE,
+  type DesktopState,
+  type Microphones,
+  type NewVersion,
+  type StoneBridge,
+  type StoneSize,
+} from "../shared"
 import { Account } from "./account"
 import { Dictation } from "./dictation"
 import { Helper } from "./helper"
@@ -53,6 +62,7 @@ function start(): void {
 
   const prefs = new PrefsFile(file("prefs.json"), () => {
     stone.update()
+    showMenu()
     changed()
   })
   const account = new Account(SERVER, file("account"), changed, (url) => void shell.openExternal(url))
@@ -70,6 +80,7 @@ function start(): void {
   })
 
   let newVersion: NewVersion | null = null
+  let microphones: Microphones = { names: [], usual: null }
   let typing = false
   const typingList = typingListOf(process.getSystemVersion())
   let capturing = false
@@ -85,6 +96,7 @@ function start(): void {
     allowed: { microphone: microphone() === "granted", typing },
     typingList,
     prefs: prefs.get(),
+    microphones,
     openAtLogin: opensAtLogin(),
     capturing,
   })
@@ -166,7 +178,7 @@ function start(): void {
   }
   const dictation: Dictation = new Dictation({
     show: (view) => stone.show(view),
-    microphone: (take) => page.send("microphone", take),
+    microphone: (take) => page.send("microphone", take, prefs.get().microphone),
     microphoneAllowed: () => (microphone() === "not-determined" ? "ask" : microphone() === "granted"),
     askForMicrophone: () => void allow("microphone"),
     account: () => account.live,
@@ -214,6 +226,12 @@ function start(): void {
   page.ipc.on("audio", (_, take: number, pcm: ArrayBuffer) => dictation.audio(take, new Uint8Array(pcm)))
   page.ipc.on("audioEnded", (_, take: number, error: string | null) => dictation.audioEnded(take, error))
   page.ipc.on("silenced", (_, take: number, silenced: boolean) => dictation.silenced(take, silenced))
+  page.ipc.on("missing", (_, take: number, isMissing: boolean) => dictation.missing(take, isMissing))
+  page.ipc.on("microphones", (_, found: Microphones) => {
+    microphones = found
+    showMenu()
+    changed()
+  })
   page.ipc.on("keepNotice", (_, keep: boolean) => dictation.keepNotice(keep))
   page.on("render-process-gone", (_, { reason }) => {
     log("The stone", { code: reason })
@@ -235,6 +253,15 @@ function start(): void {
         ...(newVersion ? [{ label: describeUpdate(newVersion), click: update }] : []),
         { label: "History", click: () => main.open("/") },
         { label: "Words", click: () => main.open("/words") },
+        {
+          label: "Microphone",
+          submenu: microphoneOptions(prefs.get().microphone, microphones).map(({ id, name, description }) => ({
+            label: description ? `${name} (${description})` : name,
+            type: "radio",
+            checked: id === (prefs.get().microphone ?? ""),
+            click: () => prefs.set({ microphone: id || null }),
+          })),
+        },
         { label: "Settings", click: () => main.open("/settings") },
         { type: "separator" },
         { label: "Quit Sooth", click: () => app.quit() },

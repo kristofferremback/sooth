@@ -347,6 +347,61 @@ test("should change its size under a pointer that stays where it is", async () =
   await computer.click(desk, "#cancel")
 })
 
+test("should record with the microphone that someone chose, or say that it isn't connected", async () => {
+  const computer = await Computer.ready()
+  const { stone } = computer
+  // What is plugged in, and which of it records.
+  await stone.run(() => {
+    const { mediaDevices } = navigator
+    const [ask, list] = [mediaDevices.getUserMedia.bind(mediaDevices), mediaDevices.enumerateDevices.bind(mediaDevices)]
+    mediaDevices.getUserMedia = async (wanted) => {
+      const stream = await ask(wanted)
+      document.body.dataset.records = stream.getAudioTracks()[0]!.label
+      return stream
+    }
+    mediaDevices.enumerateDevices = async () =>
+      (await list()).filter(({ label }) => label !== document.body.dataset.unplugged)
+  })
+  const records = () => stone.run(() => document.body.dataset.records)
+  const plug = (unplugged: string) =>
+    stone.run((unplugged) => {
+      document.body.dataset.unplugged = unplugged
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"))
+    }, unplugged)
+  const dictate = async (problem: string | null) => {
+    await desk.write("text")
+    await desk.holdShortcut()
+    await computer.hears()
+    if (problem) await stone.see(problem)
+    else expect(await stone.shows("#problem")).toBe(false)
+    await desk.letGoOfShortcut()
+    await typed()
+  }
+
+  await dictate(null)
+  const { names } = (await computer.state()).microphones
+  const other = names.find((name) => !name.includes("Default"))!
+  const window = await computer.window()
+  await window.press("Settings")
+  await window.press("Microphone")
+  await shoot("microphones")
+  await window.choose(other)
+  await until(async () => (await computer.state()).prefs.microphone === other, "the choice")
+  await dictate(null)
+  expect(await records()).toBe(other)
+
+  await plug(other)
+  await window.see("Not connected")
+  await dictate(`${other} isn’t connected. Recording with the system’s microphone.`)
+  await shoot("missing")
+  expect(await records()).not.toBe(other)
+  // They know by now.
+  await dictate(null)
+  await plug("")
+  await dictate(null)
+  expect(await records()).toBe(other)
+})
+
 test("should stay where someone drags it, also after a restart", async () => {
   const computer = await Computer.ready()
   const from = await computer.middleOf("#pebble")

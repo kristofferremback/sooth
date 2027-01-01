@@ -1,3 +1,4 @@
+import type { Microphones } from "../shared"
 import { Voice } from "./voice"
 
 const RATE = 16_000
@@ -14,6 +15,22 @@ interface Ears {
   /** With the name of an error when it stopped by itself. */
   ended(error: string | null): void
   silenced(silenced: boolean): void
+  /** Whether the chosen microphone isn't connected. */
+  missing(isMissing: boolean): void
+}
+
+/** With the system's choice once more, as "default". */
+const findInputs = async () =>
+  (await navigator.mediaDevices.enumerateDevices()).filter(({ kind, label }) => kind === "audioinput" && label)
+
+export async function findMicrophones(): Promise<Microphones> {
+  const inputs = await findInputs()
+  const own = inputs.filter(({ deviceId }) => deviceId !== "default")
+  const usual = inputs.find(({ deviceId }) => deviceId === "default")
+  return {
+    names: [...new Set(own.map(({ label }) => label))],
+    usual: own.find(({ groupId }) => groupId === usual?.groupId)?.label ?? null,
+  }
 }
 
 /** Made once and ahead of time: it takes a while, and the first words shouldn't have to wait for it. */
@@ -33,7 +50,11 @@ export class Recording {
   private filled = 0
   private readonly voice = new Voice()
 
-  constructor(private readonly ears: Ears) {
+  constructor(
+    /** Of the microphone. Without one, or while that isn't connected, the system chooses. */
+    private readonly name: string | null,
+    private readonly ears: Ears,
+  ) {
     recordings++
     this.start().catch((error: unknown) => this.end(error instanceof Error ? error.name : "unknown"))
   }
@@ -46,7 +67,10 @@ export class Recording {
   private async start(): Promise<void> {
     const audio = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
     const running = isReady.then(() => context.resume())
-    const [stream] = await Promise.all([navigator.mediaDevices.getUserMedia({ audio }), running])
+    const [stream] = await Promise.all([
+      this.choose().then((chosen) => navigator.mediaDevices.getUserMedia({ audio: { ...audio, ...chosen } })),
+      running,
+    ])
     this.stream = stream
     const [track] = stream.getAudioTracks()
     track!.addEventListener("ended", () => this.end("ended"))
@@ -57,6 +81,13 @@ export class Recording {
     this.node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => this.hear(data)
     this.source.connect(this.node)
     if (this.stopped) this.stop()
+  }
+
+  private async choose(): Promise<MediaTrackConstraints> {
+    if (this.name === null) return {}
+    const chosen = (await findInputs()).find(({ label }) => label === this.name)
+    this.ears.missing(!chosen)
+    return chosen ? { deviceId: { exact: chosen.deviceId } } : {}
   }
 
   private hear(samples: Float32Array): void {

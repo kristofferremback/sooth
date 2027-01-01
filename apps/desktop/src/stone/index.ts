@@ -1,5 +1,5 @@
 import type { Point, Rect, StoneBridge, StoneState } from "../shared"
-import { Recording } from "./microphone"
+import { findMicrophones, Recording } from "./microphone"
 import { Panel } from "./panel"
 import { rehearse } from "./rehearsal"
 
@@ -56,13 +56,13 @@ sooth.onState((state) => {
 
 let take: number | null = null
 let recording: Recording | null = null
-sooth.onMicrophone((next) => {
+sooth.onMicrophone((next, name) => {
   take = next
   recording?.stop()
   recording =
     next === null
       ? null
-      : new Recording({
+      : new Recording(name, {
           level(level) {
             if (take !== next && take !== null) return
             panel.motion.level = level
@@ -71,8 +71,12 @@ sooth.onMicrophone((next) => {
           audio: (pcm) => sooth.audio(next, pcm),
           ended: (error) => sooth.audioEnded(next, error),
           silenced: (silenced) => sooth.silenced(next, silenced),
+          missing: (isMissing) => sooth.missing(next, isMissing),
         })
 })
+const tellMicrophones = () => void findMicrophones().then(sooth.microphones)
+navigator.mediaDevices.addEventListener("devicechange", tellMicrophones)
+tellMicrophones()
 
 const on = (id: string, run: (event: MouseEvent) => void) => document.getElementById(id)!.addEventListener("click", run)
 on("pebble", () => sooth.press("start"))
