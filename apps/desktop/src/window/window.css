@@ -29,6 +29,72 @@
   margin-bottom: 12px;
 }
 
+.update {
+  height: 30px;
+  padding: 0 14px 1px;
+  border-radius: 15px 17px 14px 16px / 17px 16px 12px 13px;
+  background: var(--stone);
+  color: var(--on-stone);
+  font-size: var(--text-small);
+  font-weight: 360;
+  white-space: nowrap;
+}
+
+/* A Mac's window has no bar of its own. Its three buttons are on the page, and the room around them moves it. */
+[data-platform="mac"] {
+  .title-bar {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 44px;
+    app-region: drag;
+  }
+
+  a,
+  button,
+  input,
+  textarea,
+  label {
+    app-region: no-drag;
+  }
+
+  header {
+    padding-left: 92px;
+  }
+}
+
+@media (max-width: 759px) {
+  nav > .update {
+    position: fixed;
+    top: 10px;
+    right: 12px;
+    pointer-events: auto;
+  }
+
+  [data-platform="mac"] .has-nav > .page,
+  .has-nav:has(.update) > .page {
+    padding-top: 44px;
+  }
+}
+
+@media (min-width: 760px) {
+  nav > .update {
+    margin: auto 0 14px;
+
+    & + .perch {
+      margin-top: 0;
+    }
+  }
+
+  [data-platform="mac"] nav {
+    padding-top: 50px;
+    app-region: drag;
+
+    > .brand {
+      display: none;
+    }
+  }
+}
+
 .code {
   font-size: var(--text-title);
   font-weight: 280;

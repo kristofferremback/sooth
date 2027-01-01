@@ -7,6 +7,7 @@ import { Desktop } from "./desktop"
 createRoot(document.getElementById("root")!).render(
   <CrashGuard>
     <Desktop>
+      <div className="title-bar" />
       <App />
     </Desktop>
   </CrashGuard>,

@@ -4,6 +4,7 @@ import type { DesktopState, Modifier, Shortcut, WindowBridge } from "../shared"
 export const sooth = (window as unknown as { sooth: WindowBridge }).sooth
 
 let state = await sooth.state()
+document.documentElement.dataset.platform = state.platform
 const listeners = new Set<() => void>()
 sooth.onState((latest) => {
   state = latest
