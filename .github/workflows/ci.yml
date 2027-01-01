@@ -26,20 +26,22 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: ./.github/actions/postgres
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test apps/server apps/gateway apps/android packages
+      - run: bun test apps/server apps/backup apps/gateway apps/android packages
       - run: bun test apps/cli
       # With the Chrome that the runner has.
       - run: bun test apps/web
 
   image:
-    name: Server image
+    name: Images
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: docker build --build-arg "RAILWAY_GIT_COMMIT_SHA=$GITHUB_SHA" .
+      - run: docker build --file apps/backup/Dockerfile .
 
   desktop:
     name: Desktop app (${{ matrix.system }})
@@ -66,6 +68,7 @@ jobs:
             imagemagick
       - if: runner.os == 'macOS'
         run: brew install --quiet ffmpeg
+      - uses: ./.github/actions/postgres
       - run: bun install --frozen-lockfile
       - run: bun run build && bun run package
         working-directory: apps/desktop
@@ -133,6 +136,7 @@ jobs:
           cache: gradle
       # The unit tests talk to the real server, which needs it.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: ./.github/actions/postgres
       - run: bun install --frozen-lockfile
       - run: ./gradlew testDebugUnitTest assembleRelease -PreactNativeArchitectures=arm64-v8a
         working-directory: apps/android/android

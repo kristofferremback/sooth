@@ -69,8 +69,9 @@ What the server can see:
 
 The server also encrypts everything personal in its database with keys of its own, such as your email address, the names of
 your devices and the date of each recording. Only what it counted for usage is stored in the open, by account. Every
-account and every recording has its own key. The backups of the database don't have these keys, so when deleting a
-recording or an account destroys its key, every copy in a backup becomes unreadable too.
+account and every recording has its own key. The backups have one copy of the keys, which each new backup replaces. So when
+deleting a recording or an account deletes its key, every copy in a backup becomes unreadable too, within about ten
+minutes. On the database's own disk, traces of a deleted key can stay until Postgres writes over them.
 
 The transcription provider you choose hears the audio and gets your words list. OpenRouter and the cleanup model get the
 text, your words list and the screen text, unless cleanup is off. What they keep is up to them.
@@ -86,16 +87,21 @@ through it.
 
 ## Local development
 
-You need [Bun](https://bun.sh) 1.3 and ffmpeg.
+You need [Bun](https://bun.sh) 1.3, ffmpeg and Postgres 18, which `compose.yaml` runs in Docker.
 
 ```sh
 bun install
+docker compose up -d
 cp .env.example .env    # then fill in OPENROUTER_API_KEY and at least one transcription key
 bun run dev
 ```
 
 Then open http://localhost:3000. There is no sign-in here, and reloading the page picks up changes to the web
-app. In production the server serves what `bun run build` made. The tests need no keys, but they need Google Chrome:
+app. In production the server serves what `bun run build` made.
+
+The tests need no keys. They need Google Chrome, and `pg_dump` and `pg_restore` of Postgres 18 for those of the backup.
+Each makes a database of its own in the Postgres from `compose.yaml`, or the one in `TEST_DATABASE_URL`, and drops it
+again:
 
 ```sh
 bun test
@@ -265,33 +271,35 @@ to keep.
 
 ## Deployment
 
-The Dockerfile runs the server with Litestream, which copies the database to the S3 bucket that holds the audio.
-`.env.example` describes every variable. The server needs one instance with a volume at `DATA_DIR`, a health check on `/healthz`
-and 30 seconds to stop: takes that are finished get 10 to be saved, and then Litestream copies the database once more.
+Three things run next to each other, and `.env.example` describes their variables:
 
-The server uses its keys from `local.db` on the volume, and keeps one copy of each under `keys/` in the bucket. On an
-empty volume it gets the database from the backup and the keys from there. Deleting only works for good if nothing else
-keeps them: don't back up the volume, and use a bucket that doesn't keep old versions. A lost key can't be replaced.
+- **Postgres 18.** It has everything but the audio, which is in an S3 bucket. It also has the keys, so don't let anything
+  else back up its volume, and use a bucket that doesn't keep old versions. Otherwise deleting isn't for good.
+- **The server**, from the Dockerfile. It stores nothing itself, so several can run at once, and a new one can start before
+  the old one stops. It needs a health check on `/healthz` and 30 seconds to stop: takes that are finished get 10 to be
+  saved.
+- **The backup**, from `apps/backup/Dockerfile`: a job for every ten minutes, with `DATABASE_URL` and the bucket's
+  variables. It asks Postgres how many rows have changed and is done in a moment when none have. Otherwise it puts a
+  dump of the database under `backups/` in the bucket, and the keys beside it. Once a day it restores the newest one into a
+  temporary database and reads everything in it. It fails when something is wrong, and says what in its log.
 
-Once a day the server restores the backup into a temporary folder, and checks that it is whole and up to date and that
-every key has its copy. `/healthz/backup` answers 503 when that hasn't worked for 26 hours. The workflow "Backup" asks
-for it every day, and GitHub emails whoever last changed its schedule when it fails. GitHub also stops running it after
-60 days without a commit, and says so by email. The logs have the reason as `backup_check_failed`.
+A dump is deleted two days after there is a newer one. The newest stays.
 
-### Another server
+### When the database is lost
 
-For when the machine or the volume is lost, or to move. Everything is in the bucket: the audio, the database under
-`litestream/` and the keys under `keys/`.
+The bucket has the audio and everything else up to ten minutes before. A lost key can't be replaced, so the job refuses to
+back up another database over the one it knows, or one that has lost all its accounts.
 
-1. Make sure the old server is stopped and stays that way. Two servers that write to one bucket destroy the backup.
-2. Start this repository's Dockerfile anywhere, with an empty volume at `DATA_DIR` and the same variables. The bucket's
-   are enough to get the data back. With another `SESSION_SECRET` people have to sign in again in their browsers.
-   Railway has the variables of the old service; keep a copy of them somewhere else too.
-3. Look in the logs for `keys_restored` with a count, and then `listening`. It takes a few seconds.
-4. Point the domain at it. The apps know the server by that name, so they go on by themselves.
+1. Start an empty Postgres 18, and stop the servers.
+2. Run the backup's image once with the argument `restore` and the new `DATABASE_URL`. From then on that database is the
+   one that gets backed up. If this is cut short, start again with an empty database.
+3. Start the servers with the same `DATABASE_URL`. With another `SESSION_SECRET` people have to sign in again in their
+   browsers. Railway has the variables; keep a copy of them somewhere else too.
 
-It has everything up to a second or so before the old one was lost. To try it without touching the live one, copy the
-bucket and use the copy.
+What was deleted stays deleted. Audio of the minutes that are lost stays in the bucket, but nothing knows of it any more.
+To only try it, use a copy of the bucket, or the real backup stops.
+
+After moving the database some other way, such as to a newer Postgres, run the image once with `accept`.
 
 The page about who can see what names the commit that the web app was built from, and the Android app names its own under
 Settings. A build with changes that aren't committed says that it doesn't know.

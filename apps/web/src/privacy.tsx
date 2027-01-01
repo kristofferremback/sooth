@@ -98,8 +98,8 @@ export function Privacy() {
           <li>If the app fails: the kind of error, and your phone’s model and Android version. Never what you said.</li>
           <li>Web requests, which our hosting company logs and which can include your IP address.</li>
           <li>
-            If you ask for a code by email: your email and IP address, in memory for up to a day, so that nobody can send
-            lots of them.
+            If you ask for a code by email: your email address, for up to 20 minutes. For about a day we also keep a
+            scrambled form of it and of your IP address, so that nobody can send lots of them.
           </li>
         </ul>
         <p>
@@ -160,8 +160,8 @@ export function Privacy() {
         <ul className="points">
           <li>Recordings, words, snippets and settings: until you delete them or your account.</li>
           <li>
-            When you delete a recording or your account, the keys to it are destroyed at once. Backups can have what’s
-            left for up to three days, but nobody can read it.
+            When you delete a recording or your account, the keys to it are deleted at once, and in the backup about
+            ten minutes later. Backups can have what’s left for up to three days, but nobody can read it.
           </li>
           <li>
             Older versions of your words, snippets and settings can be in backups for up to three days, still encrypted.
