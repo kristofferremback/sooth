@@ -27,6 +27,7 @@
     "./tries": "./src/tries.ts",
     "./time": "./src/time.ts",
     "./typed-text": "./src/typed-text.ts",
+    "./word-count": "./src/word-count.ts",
     "./words": "./src/words.ts"
   },
   "dependencies": { "@sooth/crypto": "workspace:*", "@sooth/protocol": "workspace:*" }

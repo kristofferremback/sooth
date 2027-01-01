@@ -94,7 +94,7 @@ export function SettingsScreen({ live }: { live: LiveAccount }) {
           live={live}
           guide={<ButtonRow icon="computer" name="Run your own models" onClick={() => sooth.openWeb("/own-models")} />}
         />
-        <UsageRow free={me.free} />
+        <UsageRow free={me.free} live={live} />
       </Group>
       <ThisComputer />
       <Group title="Recovery key and passkeys">

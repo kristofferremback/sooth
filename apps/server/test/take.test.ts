@@ -46,6 +46,7 @@ test("should stream live words, then the result, then a recording only the recov
   expect(recording as object).toEqual({
     id: takeId,
     number: 1,
+    place: 1,
     createdAt: expect.any(Number),
     durationMs: 1200,
     transcriptionModel: "deepgram/nova-3",

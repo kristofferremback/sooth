@@ -9,6 +9,7 @@ import {
 } from "@sooth/protocol/models"
 import { isSamePhrase, SNIPPETS_MAX, type Snippet } from "@sooth/protocol/snippets"
 import { ApiRequestError, type Api } from "./api"
+import type { WordCount } from "./word-count"
 
 /** Seals and opens what the devices of an account write for each other. `PieceBox` in @sooth/crypto is one. */
 export interface PieceKeys {
@@ -50,6 +51,7 @@ type Content =
   | ({ kind: "gateway" } & LinkedGateway)
   | ({ kind: "snippet"; addedAt: number } & Snippet)
   | { kind: "example"; recordingId: string; addedAt: number }
+  | ({ kind: "wordCount" } & WordCount)
 
 interface Known {
   version: number
@@ -69,6 +71,7 @@ interface State {
   snippets: Snippet[]
   examples: string[]
   gateway: LinkedGateway | null
+  wordCount: WordCount | null
 }
 
 interface PendingChange {
@@ -85,7 +88,7 @@ export class LiveSettings {
   /** Everything up to this one is known. */
   private number = 0
   private pending: PendingChange[] = []
-  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [], examples: [], gateway: null }
+  private shown: State = { settings: DEFAULT_SETTINGS, snippets: [], examples: [], gateway: null, wordCount: null }
   private queue: Promise<void> = Promise.resolve()
   private readonly listeners = new Set<() => void>()
 
@@ -111,6 +114,7 @@ export class LiveSettings {
   getExamples = () => this.shown.examples
   /** Null when there is none. One that is off is there. */
   getGateway = () => this.shown.gateway
+  getWordCount = () => this.shown.wordCount
 
   change = (patch: SettingsPatch): Promise<void> => {
     const { cleanupInstructions: text, tidyUpPrompt, changePrompt, learnPrompt, ...choices } = patch
@@ -244,6 +248,20 @@ export class LiveSettings {
 
   disconnectGateway = (): Promise<void> => this.putGateway(() => null)
 
+  saveWordCount = (next: (now: WordCount | null) => WordCount | null): Promise<void> =>
+    this.save({
+      apply: (state) => state,
+      send: () =>
+        this.write({
+          name: "wordCount",
+          next: (known) => {
+            const now = known?.kind === "wordCount" ? known : null
+            const count = next(now)
+            return count === now ? known : count && { ...count, kind: "wordCount" }
+          },
+        }),
+    })
+
   private putGateway(next: (now: LinkedGateway | null) => LinkedGateway | null): Promise<void> {
     return this.save({
       apply: (state) => ({ ...state, gateway: next(state.gateway) }),
@@ -327,6 +345,7 @@ export class LiveSettings {
   private saved() {
     const settings = { ...DEFAULT_SETTINGS }
     let gateway = null as LinkedGateway | null
+    let wordCount = null as WordCount | null
     const words: Word[] = []
     const snippets: (Content & { kind: "snippet" })[] = []
     const examples: (Content & { kind: "example" })[] = []
@@ -338,6 +357,7 @@ export class LiveSettings {
       else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
       else if (content?.kind === "prompt") settings[content.setting] = content.text
       else if (content?.kind === "gateway") gateway = content
+      else if (content?.kind === "wordCount") wordCount = content
       else if (content?.kind === "choices") {
         const { kind, ...choices } = content
         Object.assign(settings, choices)
@@ -352,6 +372,7 @@ export class LiveSettings {
       snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX),
       examples: examples.sort(byAge).map(({ recordingId }) => recordingId),
       gateway,
+      wordCount,
     }
   }
 

@@ -151,6 +151,8 @@ export interface RecordingPayload extends TakeResult {
 
 export interface RecordingSummary {
   id: string
+  /** The number of the change that added it, so the order that the server got them in. */
+  place: number
   createdAt: number
   durationMs: number
   transcriptionModel: UsedTranscription

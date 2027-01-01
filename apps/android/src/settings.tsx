@@ -5,6 +5,7 @@ import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { describePrompts, type PromptDrafts } from "@sooth/client/prompts"
+import { describeWordCount } from "@sooth/client/word-count"
 import type { Device, SettingsPatch } from "@sooth/protocol"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
@@ -118,6 +119,7 @@ export function SettingsScreen(props: {
       row: () => (
         <>
           <WebRow icon="usage" name="Usage" url={`${server}/usage`} />
+          {live && <SaidSoFar live={live} />}
           {account?.me.free && (
             <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
               {describeAllowance(account.me.free)}
@@ -198,6 +200,19 @@ export function SignOut({
 const note: Named = { id: "note", icon: "note", name: "Your instructions" }
 const whole: Named = { id: "prompts", icon: "code", name: "Whole prompts" }
 const own: Named = { id: "own", icon: "computer", name: "Your own models" }
+
+function SaidSoFar({ live }: { live: LiveAccount }) {
+  const count = useSyncExternalStore(live.settings.subscribe, live.settings.getWordCount)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => void live.words.catchUp().catch(() => setFailed(true)), [live])
+  const text = count || !failed ? describeWordCount(count) : null
+  if (!text) return null
+  return (
+    <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
+      {text}
+    </Words>
+  )
+}
 
 /** Null while there is nothing to choose for. */
 function useChoices(props: {

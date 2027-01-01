@@ -92,7 +92,7 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
   return (
     <SessionContext value={{ api, me, hear }}>
       {pathname === "/usage" ? (
-        <UsageScreen />
+        <UsageScreen live={live} />
       ) : pathname === "/settings" ? (
         <SettingsScreen live={live} />
       ) : pathname === "/words" ? (

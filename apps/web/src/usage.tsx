@@ -1,5 +1,8 @@
+import type { LiveAccount } from "@sooth/client/live-account"
 import { count, duration, monthName, monthOf, monthPeriod } from "@sooth/client/time"
 import { CLEANUP_MODELS, OWN_MODEL, TRANSCRIPTION_MODELS, type PersonUsage, type UsageLine } from "@sooth/protocol"
+import { wordsIn } from "@sooth/client/word-count"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { useSession } from "./account"
 import { Link, useLocation } from "./router"
 import { Failure, Loading, Screen, useLoad } from "./ui"
@@ -13,13 +16,26 @@ function money(usd: number): string {
   return usd > 0 && usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`
 }
 
-export function UsageScreen() {
+/** Of whoever is signed in, for as far as their devices have counted it. They go on now that someone looks. */
+export function useWordCount(live: LiveAccount | null) {
+  const count = useSyncExternalStore(live?.settings.subscribe ?? never, live?.settings.getWordCount ?? (() => null))
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+    live?.words.catchUp().catch(() => setFailed(true))
+  }, [live])
+  return { count, failed }
+}
+const never = () => () => {}
+
+/** `live` is null without the recovery key. */
+export function UsageScreen({ live }: { live: LiveAccount | null }) {
   const asked = useLocation().searchParams.get("month")
   const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : monthOf(Date.now())
   const { from, to } = monthPeriod(month)
   return (
     <Screen title={`Usage in ${monthName(from)}`}>
-      <Month key={month} from={from} to={to} />
+      <Month key={month} month={month} live={live} />
       <div className="inset tools">
         <Link className="tool" href={`/usage?month=${monthOf(from - 1)}`}>
           Earlier
@@ -34,8 +50,10 @@ export function UsageScreen() {
   )
 }
 
-function Month({ from, to }: { from: number; to: number }) {
-  const { api } = useSession()
+function Month({ month, live }: { month: string; live: LiveAccount | null }) {
+  const { api, me } = useSession()
+  const { from, to } = monthPeriod(month)
+  const { count } = useWordCount(live)
   const { data: people, error, reload } = useLoad(() => api.usage(from, to))
   if (error) {
     return (
@@ -54,7 +72,11 @@ function Month({ from, to }: { from: number; to: number }) {
     <>
       {people.length > 1 && <p className="inset">{money(total)} in all.</p>}
       {people.map((person) => (
-        <Person key={person.email ?? ""} {...person} />
+        <Person
+          key={person.email ?? ""}
+          {...person}
+          words={count && person.email === me.email ? wordsIn(count, month) : null}
+        />
       ))}
       <p className="inset quiet">
         Speech is counted at the provider’s list price, so it costs less on a plan with hours included.
@@ -63,7 +85,8 @@ function Month({ from, to }: { from: number; to: number }) {
   )
 }
 
-function Person({ email, lines }: PersonUsage) {
+/** Only their own devices know the `words`. */
+function Person({ email, lines, words }: PersonUsage & { words: string | null }) {
   const name = email ?? "Deleted accounts"
   const speech = lines.filter(({ kind }) => kind === "speech")
   const recordings = count(
@@ -74,9 +97,7 @@ function Person({ email, lines }: PersonUsage) {
   return (
     <section className="usage inset" aria-label={name}>
       <h2>{name}</h2>
-      <p>
-        {recordings}, {said}, {money(sum(lines, ({ costUsd }) => costUsd))}
-      </p>
+      <p>{[recordings, said, words, money(sum(lines, ({ costUsd }) => costUsd))].filter(Boolean).join(", ")}</p>
       <ul className="rows">
         {lines.map(({ kind, model, audioMs, inputTokens, outputTokens, costUsd }) => (
           <li key={model}>

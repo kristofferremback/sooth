@@ -12,6 +12,7 @@ import { LiveSettings, type PieceKeys } from "./live-settings"
 import { Runs } from "./runs"
 import { TakePages } from "./take-pages"
 import { Tries } from "./tries"
+import { WordCounter } from "./word-count"
 
 const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 5_000, 15_000, 60_000]
 /** The server says something every 25 seconds. */
@@ -36,6 +37,7 @@ export class LiveAccount {
   readonly runs: Runs
   readonly tries: Tries
   readonly models: Models
+  readonly words: WordCounter
   private socket: WebSocket | null = null
   private listening = false
   private attempt = 0
@@ -54,6 +56,7 @@ export class LiveAccount {
     this.runs = new Runs(api, this.takes, settings, keys.sealTake)
     this.models = new Models(api, settings, keys.sealTo, reach)
     this.tries = new Tries(api, settings, this.models, keys.openTake)
+    this.words = new WordCounter(api, settings, keys.openTake)
   }
 
   /** `reach` is null where someone's own models can't be used. */
@@ -79,6 +82,7 @@ export class LiveAccount {
     this.connect()
     return () => {
       this.listening = false
+      this.words.rest()
       this.disconnect()
     }
   }
@@ -139,7 +143,9 @@ export class LiveAccount {
         this.unpin(change.id)
       }
     }
-    if (takes.length) void this.takes.receive(takes)
+    if (!takes.length) return
+    void this.takes.receive(takes)
+    this.words.keepUp()
   }
 
   private disconnect(): void {
