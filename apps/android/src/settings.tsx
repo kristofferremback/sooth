@@ -126,7 +126,7 @@ export function SettingsScreen(props: {
       id: "usage",
       row: () => (
         <>
-          <WebRow icon="usage" name="Usage" url={`${server}/usage`} />
+          <WebRow icon="usage" name="Usage" url={`${server}/app/usage`} />
           {live && <SaidSoFar live={live} />}
           {account?.me.free && (
             <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
@@ -139,11 +139,11 @@ export function SettingsScreen(props: {
     {
       id: "key",
       begins: true,
-      row: () => <WebRow icon="key" name="Recovery key and passkeys" url={`${server}/settings`} />,
+      row: () => <WebRow icon="key" name="Recovery key and passkeys" url={`${server}/app/settings`} />,
     },
     ...(account ? [{ id: "devices", begins: true, row: () => <Devices account={account} /> }] : []),
     ...(account?.me.owner
-      ? [{ id: "invite", row: () => <WebRow icon="invite" name="Invite people" url={`${server}/settings`} /> }]
+      ? [{ id: "invite", row: () => <WebRow icon="invite" name="Invite people" url={`${server}/app/settings`} /> }]
       : []),
     {
       id: "transparency",
@@ -164,7 +164,7 @@ export function SettingsScreen(props: {
       begins: true,
       row: () => <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />,
     },
-    { id: "delete", row: () => <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} /> },
+    { id: "delete", row: () => <WebRow icon="trash" name="Delete account" url={`${server}/app/delete-account`} /> },
   ]
   const top: Item[] = choices ?? [{ id: "instead", row: () => instead }]
   // They would move when what comes before them arrives.

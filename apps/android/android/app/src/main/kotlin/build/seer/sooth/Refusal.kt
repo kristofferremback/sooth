@@ -12,10 +12,10 @@ class Refusal(private val text: Int, val action: Action? = null, private val gat
     fun text(context: Context): String = context.getString(text, gateway)
 
     companion object {
-        const val SETTINGS = "/settings"
+        const val SETTINGS = "/app/settings"
 
         fun of(problem: Problem) = when (problem.code) {
-            "no_public_key" -> Refusal(R.string.refused_no_key, Action(R.string.finish_set_up, "/"))
+            "no_public_key" -> Refusal(R.string.refused_no_key, Action(R.string.finish_set_up, "/app"))
             "transcription_unavailable" ->
                 Refusal(R.string.refused_no_model, Action(R.string.open_settings, SETTINGS))
             "free_hour_used" -> Refusal(R.string.refused_free_hour)

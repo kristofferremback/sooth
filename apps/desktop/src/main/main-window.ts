@@ -20,7 +20,7 @@ export class MainWindow {
   open(path?: string): void {
     void app.dock?.show()
     this.left()
-    if (!this.window) this.window = this.create(path ?? "/")
+    if (!this.window) this.window = this.create(path ?? "/app")
     else if (path) void this.window.loadURL(PAGES + path)
     this.window.show()
     app.focus({ steal: true })

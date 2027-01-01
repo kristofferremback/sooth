@@ -46,7 +46,7 @@ export const transcribe = command({
     const { api } = session
     if (!(await api.me()).publicKey && save) {
       throw new CliError(
-        `Saving needs a recovery key. Create it at ${api.server}, or use --no-save.`,
+        `Saving needs a recovery key. Create it at ${api.server}/app, or use --no-save.`,
         "no_public_key",
       )
     }

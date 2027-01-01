@@ -57,7 +57,7 @@ export function Takes(props: { live: LiveAccount; privateKey: CryptoKey; empty: 
   // Here and not in the field, so that it comes after the page's heading takes the focus.
   useEffect(() => {
     if (location.pathname + location.hash !== SEARCH) return
-    history.replaceState(null, "", "/")
+    history.replaceState(null, "", "/app")
     field.current?.focus()
   }, [])
 

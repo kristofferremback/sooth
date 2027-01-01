@@ -49,7 +49,7 @@ class Visitor {
   see = (text: string | RegExp) => this.page.getByText(text).first().waitFor()
   heading = (name: string | RegExp) => this.page.getByRole("heading", { name }).waitFor()
 
-  async signIn(path = "/"): Promise<void> {
+  async signIn(path = "/app"): Promise<void> {
     await this.page.goto(path)
     await this.page.getByRole("link", { name: "Sign in with Google" }).click()
   }
@@ -648,7 +648,7 @@ test("should connect someone's own models once, through sign-in, for all of thei
   await own.waitFor({ state: "detached" })
   while (await gateway()) await Bun.sleep(20)
 
-  await page.goto("/connect")
+  await page.goto("/app/connect")
   await visitor.heading("That link isn’t complete")
   await visitor.finish()
 }, 20_000)
@@ -775,7 +775,7 @@ test("should unlock a browser from another one, and hand over nothing for the co
   await first.page.goto(link.split("#")[0]!)
   await first.see("The code alone can’t unlock it.")
   expect(await first.button("Allow").count()).toBe(0)
-  await first.page.goto("/words")
+  await first.page.goto("/app/words")
   await first.page.goto(link)
   await first.heading("Unlock another browser?")
   await first.button("Allow").click()
@@ -826,7 +826,7 @@ test("should sign in with a code from an email, also when the page was closed to
   const { page } = visitor
   const start = await server.request("POST", "/api/device/start", null, { name: "Phone", kind: "android" })
   const { userCode } = (await start.json()) as DeviceStart
-  await page.goto(`/device?code=${userCode}`)
+  await page.goto(`/app/device?code=${userCode}`)
   const address = page.getByLabel("Or get a code by email")
   await address.fill("owner@")
   await address.press("Enter")
@@ -859,15 +859,16 @@ test("should put an address on the waitlist until an owner invites it", async ()
 
   const friend = await Visitor.open(server)
   server.workOs.account = "friend@example.com"
-  await friend.signIn("/device?code=ABCD-1234")
+  await friend.signIn("/app/device?code=ABCD-1234")
   await friend.heading("You’re on the waitlist")
   const again = friend.page.getByRole("link", { name: "Sign in with Google" })
-  expect(await again.getAttribute("href")).toBe("/login?next=%2Fdevice%3Fcode%3DABCD-1234")
+  expect(await again.getAttribute("href")).toBe("/login?next=%2Fapp%2Fdevice%3Fcode%3DABCD-1234")
   await friend.see("We’ll write to friend@example.com when you can start using Sooth.")
 
 
   const other = await Visitor.open(server)
-  await other.page.goto(server.baseUrl)
+  await other.page.goto("/")
+  await other.page.getByRole("link", { name: "Join the waitlist" }).click()
   await other.page.getByLabel(/code by email/).fill("other@example.com")
   await other.button("Send code").click()
   await other.page.getByLabel("Six-digit code").fill("100000")
@@ -909,7 +910,7 @@ test("should forget the key when signing out, and keep it when the sign-in only 
   expect(await visitor.storedKeys()).toHaveLength(1)
 
   await visitor.button(/^Sign out/).click()
-  await visitor.heading("Transcription with a cute rock")
+  await visitor.heading("Sign in")
   expect(await visitor.storedKeys()).toEqual([])
   expect((await visitor.context.cookies()).map(({ name }) => name)).not.toContain("sooth_session")
   await visitor.signIn()
@@ -924,10 +925,10 @@ test("should forget the key when signing out after the sign-in expired", async (
   const visitor = await Visitor.open(server)
   await visitor.setUp()
   // A request that is still on its way would find out before they do.
-  await visitor.page.goto("/settings", { waitUntil: "networkidle" })
+  await visitor.page.goto("/app/settings", { waitUntil: "networkidle" })
   await visitor.context.clearCookies()
   await visitor.button(/^Sign out/).click()
-  await visitor.heading("Transcription with a cute rock")
+  await visitor.heading("Sign in")
   expect(await visitor.storedKeys()).toEqual([])
   await visitor.finish(/status of 401/)
 }, 20_000)
@@ -943,9 +944,9 @@ test("should start over with the other account when it signed in in the same bro
     await server.request("POST", "/api/device/start", null, { name: "Mac", kind: "mac" })
   ).json()) as DeviceStart
   const settings = await context.newPage()
-  await settings.goto("/settings")
+  await settings.goto("/app/settings")
   await settings.getByText("Get the app").waitFor()
-  await page.goto(`/device?code=${start.userCode}`)
+  await page.goto(`/app/device?code=${start.userCode}`)
   await visitor.see("It will act as owner@example.com")
 
   server.workOs.account = email
@@ -1168,7 +1169,7 @@ test("should choose several words by holding one, and remove them together", asy
   const { page } = visitor
   const settings = await visitor.settings(await visitor.setUp())
   await settings.changeWords({ add: ["Threa", "Bun", "Rust", "Kotlin"] })
-  await page.goto("/words")
+  await page.goto("/app/words")
   await page.getByLabel("Add a name or term").fill("Zig")
   const { x, y } = (await page.getByText("Bun").boundingBox())!
   await page.mouse.move(x + 4, y + 4)
@@ -1279,7 +1280,7 @@ test("should say there is no room for more than 100 words", async () => {
   const { page } = visitor
   const key = await visitor.setUp()
   await (await visitor.settings(key)).changeWords({ add: Array.from({ length: 100 }, (_, i) => `word ${i}`) })
-  await page.goto("/words")
+  await page.goto("/app/words")
   await page.getByLabel("Add a name or term").fill("Kubernetes")
   await visitor.button("Add").click()
   await visitor.see("There’s room for 100 words, and this is 1 too many.")
@@ -1288,7 +1289,7 @@ test("should say there is no room for more than 100 words", async () => {
 
   const narrow = await Visitor.open(server)
   await narrow.page.setViewportSize({ width: 320, height: 640 })
-  await narrow.signIn("/words")
+  await narrow.signIn("/app/words")
   await narrow.unlock(key)
   await narrow.notNow()
   const [field, button] = [narrow.page.getByLabel("Add a name or term"), narrow.button("Add")]
@@ -1308,6 +1309,7 @@ test("should cache hashed files for good, never the page, and answer unknown pat
   expect((await server.request("GET", script, null)).headers.get("cache-control")).toContain("immutable")
 
   const visitor = await Visitor.open(server)
+  for (const path of ["/index", "/settings"]) expect((await server.request("GET", path, null)).status).toBe(404)
   expect((await visitor.page.goto("/nowhere"))!.status()).toBe(404)
   await visitor.heading("There’s nothing here")
   await visitor.finish(/status of 404.* \/nowhere$/)
@@ -1322,7 +1324,7 @@ test("should let anyone sign up for a free hour a month, and delete the account 
   const { page } = stranger
   await stranger.setUp()
   await (await stranger.dictation())(...range(1, 600))
-  await page.goto("/settings")
+  await page.goto("/app/settings")
   await stranger.see("You’ve used 1 of your 60 free minutes this month.")
 
   await page.getByRole("link", { name: "Delete account" }).click()
@@ -1336,7 +1338,7 @@ test("should let anyone sign up for a free hour a month, and delete the account 
   await stranger.see("Sign in to the account first. Then you can delete it here.")
   await stranger.finish()
 
-  await owner.page.goto("/usage")
+  await owner.page.goto("/app/usage")
   await owner.see("Deleted accounts")
   await owner.finish()
 }, 20_000)
@@ -1369,9 +1371,9 @@ test("should show an owner what everyone used, and anyone else their own", async
   await owner.see("2 recordings, 2 minutes")
   await owner.finish()
 
-  await friend.page.goto("/settings")
+  await friend.page.goto("/app/settings")
   await friend.see(/^You’ve said 1,200 words\. Not typing them saved you \d\d to \d\d minutes\.$/)
-  await friend.page.goto("/usage")
+  await friend.page.goto("/app/usage")
   await friend.see("2 recordings, 2 minutes, 1,200 words")
   await friend.see(/^Not typing them saved you \d\d to \d\d minutes, as people type/)
   expect(await people(friend)).toEqual([email])
@@ -1384,8 +1386,9 @@ test("should tell anyone who can see what, before they sign in", async () => {
   await page.goto("/")
   await page.getByRole("link", { name: "Privacy policy" }).click()
   await visitor.heading("Privacy policy")
+  const menu = page.getByRole("navigation", { name: "Website" })
   expect((await page.reload())!.status()).toBe(200)
-  await page.getByRole("link", { name: "Who can see what" }).click()
+  await menu.getByRole("link", { name: "Privacy" }).click()
   await visitor.heading("Who can see what")
   await page.reload()
   await visitor.heading("Only you")
@@ -1395,6 +1398,31 @@ test("should tell anyone who can see what, before they sign in", async () => {
   await visitor.saveKey()
   await visitor.notNow()
   await visitor.see("Nothing was used this month.")
+  await visitor.finish()
+}, 20_000)
+
+test("should keep the website there for someone who is signed in", async () => {
+  const visitor = await Visitor.open(startServer())
+  const { page } = visitor
+  await page.goto("/")
+  await page.getByRole("link", { name: "Sign in" }).click()
+  await page.getByRole("link", { name: "Sign in with Google" }).click()
+  await visitor.saveKey()
+  await visitor.notNow()
+  await page.getByRole("link", { name: "Settings" }).click()
+  await page.getByRole("link", { name: "Sooth’s website" }).click()
+  await visitor.heading("Transcription with a cute rock")
+  expect(await page.getByRole("link", { name: "Join the waitlist" }).count()).toBe(0)
+  expect((await page.reload())!.status()).toBe(200)
+  // The app has taken over from the page as it was written out.
+  await page.locator(".over").waitFor({ state: "attached" })
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Tab")
+  expect(await page.evaluate(() => document.activeElement!.textContent)).toBe("Get Sooth")
+  await page.getByRole("link", { name: "Open Sooth" }).click()
+  await visitor.heading("What you say will show up here")
+  expect(new URL(page.url()).pathname).toBe("/app")
   await visitor.finish()
 }, 20_000)
 
@@ -1409,7 +1437,7 @@ test("should offer the app for the computer that someone is on first, before the
     const visitor = await Visitor.open(server, `Mozilla/5.0 (${system}) AppleWebKit/537.36 Chrome/150.0.0.0`)
     const { page } = visitor
     await page.goto("/")
-    await page.getByRole("link", { name: "Get the app" }).click()
+    await page.getByRole("link", { name: "Get Sooth" }).click()
     await visitor.heading("Get Sooth")
     expect((await page.reload())!.status()).toBe(200)
     await page.getByRole("heading", { level: 2 }).first().waitFor()
@@ -1439,17 +1467,29 @@ test("should tell whoever runs no scripts the same, as a page and as Markdown", 
   }
   const sitemap = await text("/sitemap.xml", "application/xml")
   const paths = [...sitemap.matchAll(/<loc>https:\/\/sooth\.seer\.build(.+?)<\/loc>/g)].map(([, path]) => path!)
-  expect(paths).toEqual(["/", "/own-models", "/download", "/transparency", "/privacy"])
+  expect(paths).toEqual(["/", "/download", "/own-models", "/transparency", "/privacy"])
   const context = await browser.newContext({ baseURL: server.baseUrl, javaScriptEnabled: false })
   const page = await context.newPage()
-  for (const path of paths.slice(1)) {
+  const about = (name: string) => page.locator(`meta[name=${name}]`)
+  const descriptions = new Set<string | null>()
+  for (const path of paths) {
     await page.goto(path)
     const title = await page.getByRole("heading", { level: 1 }).innerText()
+    expect(await page.title()).toBe(`${title} – Sooth`)
+    descriptions.add(await about("description").getAttribute("content"))
+    expect(await page.locator("link[rel=canonical]").getAttribute("href")).toBe(`https://sooth.seer.build${path}`)
+    expect(await about("robots").count()).toBe(0)
+    const menu = page.getByRole("navigation", { name: "Website" }).getByRole("link")
+    expect(await menu.allInnerTexts()).toEqual(["Download", "Own models", "Privacy"])
+    if (path === "/") continue
     const markdown = await text(path, "text/markdown", "text/markdown, text/html;q=0.9")
     expect(markdown).toStartWith(`# ${title}\n`)
     expect(markdown).not.toMatch(/\]\(\/|Copy/)
     expect(await text(`${path}.md`, "text/markdown")).toBe(markdown)
   }
+  expect(descriptions.size).toBe(paths.length)
+  await page.goto("/app")
+  expect(await about("robots").getAttribute("content")).toBe("noindex")
   await context.close()
 
   const overview = await text("/llms.txt", "text/plain")
@@ -1479,7 +1519,7 @@ test("should move nothing that is there when the rest arrives", async () => {
   for (let word = 1; word < 7; word++) await dictate(...range(word, word + 6))
   await (await visitor.settings(key)).changeWords({ add: ["Threa", "Seer"] })
   // The first one to look counts the words.
-  await page.goto("/usage")
+  await page.goto("/app/usage")
   await visitor.see(/42 words/)
   await page.waitForLoadState("networkidle")
 
@@ -1501,7 +1541,7 @@ test("should move nothing that is there when the rest arrives", async () => {
   })
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const path of ["/", "/words", "/settings", "/usage"]) {
+    for (const path of ["/app", "/app/words", "/app/settings", "/app/usage", "/", "/download"]) {
       await page.goto(path)
       await Bun.sleep(1_200)
       expect({ width, path, moved: await page.evaluate("moved") }).toEqual({ width, path, moved: [] })

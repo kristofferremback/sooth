@@ -91,7 +91,7 @@ export function Transparency() {
           <li>When something breaks: what kind of error it was, and on which phone. Never what you said.</li>
         </ul>
         <p>
-          <Link href="/usage">See what was counted for you</Link>
+          <Link href="/app/usage">See what was counted for you</Link>
         </p>
       </Section>
       <Section title="What you have to trust">
@@ -109,7 +109,7 @@ export function Transparency() {
           snippets and settings, and devices you removed, are gone from the backups within three days.
         </p>
         <p>
-          You can <Link href="/delete-account">delete your account</Link> with everything in it.
+          You can <Link href="/app/delete-account">delete your account</Link> with everything in it.
         </p>
       </Section>
       <Section title="Check it yourself">

@@ -40,6 +40,10 @@
   white-space: nowrap;
 }
 
+header > .update {
+  margin-left: auto;
+}
+
 /*
  * A Mac's window has no bar of its own. Its three buttons are on the page, and the room around them moves it. They are
  * over the icons of the navigation, and their middle is 32px down, as it is for the name beside them and the search.

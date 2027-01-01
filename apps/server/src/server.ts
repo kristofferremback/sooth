@@ -159,10 +159,10 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
         return new Response("ok")
       },
     },
-    "/login": { GET: (req) => auth.login(new URL(req.url).searchParams.get("next") ?? "/") },
+    "/login": { GET: (req) => auth.login(new URL(req.url).searchParams.get("next") ?? "/app") },
     "/auth/callback": { GET: callback },
     // An invite is for an email address, so signing in with that address is all it takes.
-    "/invite/:token": { GET: () => redirect("/") },
+    "/invite/:token": { GET: () => redirect("/app") },
   }
   const guardedRoutes = Object.fromEntries(
     Object.entries(routes).map(([route, methods]) => [

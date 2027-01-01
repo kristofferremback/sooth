@@ -221,7 +221,7 @@ function start(): void {
 
   page.ipc.on("press", (_, what: Parameters<StoneBridge["press"]>[0]) => {
     if (what === "size") prefs.set({ size: NEXT_SIZE[prefs.get().size] })
-    else if (what === "settings") main.open("/settings")
+    else if (what === "settings") main.open("/app/settings")
     else dictation[what]()
   })
   page.ipc.on("audio", (_, take: number, pcm: ArrayBuffer) => dictation.audio(take, new Uint8Array(pcm)))
@@ -252,8 +252,8 @@ function start(): void {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         ...(newVersion ? [{ label: describeUpdate(newVersion), click: update }] : []),
-        { label: "History", click: () => main.open("/") },
-        { label: "Words", click: () => main.open("/words") },
+        { label: "History", click: () => main.open("/app") },
+        { label: "Words", click: () => main.open("/app/words") },
         {
           label: "Microphone",
           submenu: microphoneOptions(prefs.get().microphone, microphones).map(({ id, name, description }) => ({
@@ -263,7 +263,7 @@ function start(): void {
             click: () => prefs.set({ microphone: id || null }),
           })),
         },
-        { label: "Settings", click: () => main.open("/settings") },
+        { label: "Settings", click: () => main.open("/app/settings") },
         { type: "separator" },
         { label: "Quit Sooth", click: () => app.quit() },
       ]),

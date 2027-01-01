@@ -101,7 +101,7 @@ export class Auth {
 
   async callback(req: Request): Promise<Response> {
     const { auth } = this.config
-    if (!this.signIn || auth.kind === "disabled") return redirect("/")
+    if (!this.signIn || auth.kind === "disabled") return redirect("/app")
     const params = new URL(req.url).searchParams
     const code = params.get("code")
     const [state] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
@@ -156,7 +156,7 @@ export class Auth {
   nextPath(req: Request): string {
     const [, encodedPath] = (readCookie(req, STATE_COOKIE) ?? "").split(":")
     // The state cookie isn't signed, so its path is checked again.
-    return this.safeNextPath(decodeURIComponent(encodedPath || "/"))
+    return this.safeNextPath(decodeURIComponent(encodedPath || "/app"))
   }
 
   /** Also for a browser whose account was just deleted. */
@@ -204,7 +204,7 @@ export class Auth {
   private safeNextPath(next: string): string {
     const url = URL.parse(next, this.config.baseUrl)
     const safe = url?.origin === this.config.baseUrl && !url.pathname.startsWith("//")
-    return safe ? url.pathname + url.search : "/"
+    return safe ? url.pathname + url.search : "/app"
   }
 }
 

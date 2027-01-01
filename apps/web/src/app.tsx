@@ -8,24 +8,21 @@ import { AccountContext, SessionContext, useAccount, type Account, type Key } fr
 import { AccountDeleted, DeleteAccount } from "./delete-account"
 import { Connect } from "./connect"
 import { DeviceApproval } from "./device"
-import { Download } from "./download"
 import { Frame, PAGES } from "./frame"
 import { deleteKey, loadKey, saveKey } from "./keys"
 import { hadNav, rememberNav } from "./nav"
 import { canUsePasskeys } from "./passkey"
-import { Privacy } from "./privacy"
 import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
 import { Link, useLocation } from "./router"
-import { RunModels } from "./run-models"
 import { SettingsScreen } from "./settings"
+import { SITE, SiteFooter, SiteMenu } from "./site"
 import { NoTakes, Takes } from "./takes"
-import { Transparency } from "./transparency"
 import { Failure, LoadingScreen, Screen, useReturn } from "./ui"
 import { UsageScreen } from "./usage"
 import { SignInFailed, Welcome } from "./welcome"
 import { Words } from "./words"
 
-const OTHER_PAGES = ["/device", "/usage", "/delete-account", "/recovery-key", "/connect"]
+const OTHER_PAGES = ["/app/device", "/app/usage", "/app/delete-account", "/app/recovery-key", "/app/connect"]
 
 type State =
   | { kind: "loading" }
@@ -56,7 +53,8 @@ export function App() {
   }, [needsAccount])
 
   const isUnknown = needsAccount && (state.kind === "loading" || state.kind === "failed") && !signInError
-  const hasNav = isUnknown ? hadNav() : state.kind === "signedIn" && state.me.publicKey !== null
+  const inAccount = needsAccount && state.kind === "signedIn"
+  const hasNav = isUnknown ? hadNav() : inAccount && state.me.publicKey !== null
   useEffect(() => {
     if (needsAccount && !isUnknown) rememberNav(hasNav)
   }, [needsAccount, isUnknown, hasNav])
@@ -66,16 +64,14 @@ export function App() {
       const { code, next } = signInError.dataset
       return <SignInFailed code={code!} message={signInError.content} next={next!} />
     }
-    if (pathname === "/transparency") return <Transparency />
-    if (pathname === "/privacy") return <Privacy />
-    if (pathname === "/download") return <Download />
-    if (pathname === "/own-models") return <RunModels />
+    const site = SITE[pathname]
+    if (site) return <site.Page />
     if (!needsAccount) {
       return (
         <Screen title="There’s nothing here">
           <p>The address may be mistyped, or the page has moved.</p>
           <Link className="primary" href="/">
-            Go to your history
+            Go to the front page
           </Link>
         </Screen>
       )
@@ -109,8 +105,9 @@ export function App() {
   }
 
   return (
-    <Frame pathname={pathname} hasNav={hasNav}>
+    <Frame pathname={pathname} hasNav={hasNav} menu={!inAccount && <SiteMenu pathname={pathname} />}>
       {page()}
+      {!needsAccount && <SiteFooter />}
     </Frame>
   )
 }
@@ -125,19 +122,19 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   const { pathname, error, retry, offer } = props
   const { me, key, live } = useAccount()
   // A device waiting for an answer comes first: its code expires.
-  if (pathname === "/device") return <DeviceApproval />
-  if (pathname === "/delete-account") return <DeleteAccount />
+  if (pathname === "/app/device") return <DeviceApproval />
+  if (pathname === "/app/delete-account") return <DeleteAccount />
   if (!me.publicKey) return <MakeKey />
   if (offer) return <OfferPasskey close={offer.close} />
   // Without the words when those can't be had.
-  if (pathname === "/usage" && (live || !key || error)) return <UsageScreen live={live} />
-  if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
+  if (pathname === "/app/usage" && (live || !key || error)) return <UsageScreen live={live} />
+  if (pathname === "/app/settings" && !key) return <SettingsScreen live={null} />
   if (!key) return <Unlock publicKey={me.publicKey} />
-  if (pathname === "/recovery-key") return <SaveKeyAgain />
+  if (pathname === "/app/recovery-key") return <SaveKeyAgain />
   if (live) {
-    if (pathname === "/connect") return <Connect settings={live.settings} />
-    if (pathname === "/settings") return <SettingsScreen live={live} />
-    if (pathname === "/words") return <Words settings={live.settings} />
+    if (pathname === "/app/connect") return <Connect settings={live.settings} />
+    if (pathname === "/app/settings") return <SettingsScreen live={live} />
+    if (pathname === "/app/words") return <Words settings={live.settings} />
     return <Takes live={live} privateKey={key.identity.privateKey} empty={<NoTakes />} />
   }
   if (!error) return <LoadingScreen />

@@ -36,11 +36,11 @@ export function UsageScreen({ live }: { live: LiveAccount | null }) {
   return (
     <Screen title={`Usage in ${monthName(from)}`}>
       <div className="inset tools">
-        <Link className="tool" href={`/usage?month=${monthOf(from - 1)}`}>
+        <Link className="tool" href={`/app/usage?month=${monthOf(from - 1)}`}>
           Earlier
         </Link>
         {to <= Date.now() && (
-          <Link className="tool" href={`/usage?month=${monthOf(to)}`}>
+          <Link className="tool" href={`/app/usage?month=${monthOf(to)}`}>
             Later
           </Link>
         )}

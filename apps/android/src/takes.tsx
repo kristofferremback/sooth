@@ -319,7 +319,7 @@ function Update({ step, close }: { step: string; close: () => void }) {
 
 /** The server doesn't take a recording as things are. The bubble has said the same. */
 function Refused({ refusal: { text, action, path }, choose }: { refusal: Refusal; choose: (tab: Tab) => void }) {
-  const isHere = path === "/settings"
+  const isHere = path === "/app/settings"
   const [problem, setProblem] = useState<string | null>(null)
   const button = action && (
     <NewsButton

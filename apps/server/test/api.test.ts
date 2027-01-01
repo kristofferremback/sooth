@@ -161,11 +161,11 @@ test("should refuse an address when its invite expired or was withdrawn", async 
 test("should only redirect within the site after signing in", async () => {
   const server = new TestServer()
   const location = async (next: string) => (await server.googleLogin(OWNER, next)).headers.get("location")
-  expect(await location("/device?code=ABCD-1234")).toBe("/device?code=ABCD-1234")
-  expect(await location("https://evil.example/x")).toBe("/")
-  expect(await location("/\\evil.example")).toBe("/")
-  expect(await location("/.//evil.example/x")).toBe("/")
-  expect(await location("/.//host//evil.example/x")).toBe("/")
+  expect(await location("/app/device?code=ABCD-1234")).toBe("/app/device?code=ABCD-1234")
+  expect(await location("https://evil.example/x")).toBe("/app")
+  expect(await location("/\\evil.example")).toBe("/app")
+  expect(await location("/.//evil.example/x")).toBe("/app")
+  expect(await location("/.//host//evil.example/x")).toBe("/app")
 })
 
 test("should refuse a callback with another state and a tampered session", async () => {

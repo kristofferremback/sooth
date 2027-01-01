@@ -77,7 +77,7 @@ export function MakeKey() {
 /** For the key that this browser has already. */
 export function SaveKeyAgain() {
   const { key } = useAccount()
-  return <SaveKey recoveryKey={key!.recoveryKey} saved={async () => navigate("/settings")} />
+  return <SaveKey recoveryKey={key!.recoveryKey} saved={async () => navigate("/app/settings")} />
 }
 
 /** Shows the key, and calls `saved` once someone has shown that they have it. */

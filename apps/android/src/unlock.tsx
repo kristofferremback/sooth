@@ -22,7 +22,7 @@ export function NeedsKey({ what, unlock }: { what: string; unlock: () => void })
     <>
       <Words style={styles.why}>First make your recovery key on the web. It encrypts what you say, and only you have it.</Words>
       <Problem>{problem}</Problem>
-      <Button primary onPress={async () => setProblem(await openWeb(server))} accessibilityHint="Opens in your browser">
+      <Button primary onPress={async () => setProblem(await openWeb(`${server}/app`))} accessibilityHint="Opens in your browser">
         Make your recovery key
       </Button>
     </>

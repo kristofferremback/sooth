@@ -178,7 +178,7 @@ export function Privacy() {
       </Section>
       <Section title="Deleting your account">
         <p>
-          You can <Link href="/delete-account">delete it here</Link>. Your recordings, words, snippets, settings, email
+          You can <Link href="/app/delete-account">delete it here</Link>. Your recordings, words, snippets, settings, email
           address, devices and passkeys go at once, and so does your account at WorkOS.
         </p>
       </Section>

@@ -33,7 +33,7 @@ export function DeleteAccount() {
           question="Delete it all for good"
           action={() => deleteAccount().catch((error: unknown) => say({ text: explain(error), failed: true }))}
         />
-        <Link className="tool" href="/settings">
+        <Link className="tool" href="/app/settings">
           Keep it
         </Link>
       </div>

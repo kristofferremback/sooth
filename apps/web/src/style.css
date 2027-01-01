@@ -89,8 +89,8 @@ main {
 header {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   padding: 10px 20px 0;
 }
 
@@ -148,6 +148,7 @@ header {
 header .perch {
   width: 38px;
   height: 40px;
+  margin-left: auto;
 }
 
 .holder {
@@ -366,7 +367,7 @@ button.mouth-place::after {
 }
 
 .column > .perch,
-nav > .perch {
+:where(.has-nav) > nav > .perch {
   display: none;
 }
 
@@ -1350,25 +1351,107 @@ p.key {
   text-wrap: balance;
 }
 
-.hero .quiet + .quiet {
-  margin-top: 8px;
-}
-
-.hero .sign-in {
+.hero .sign-in,
+.doors {
   margin: 20px 0 10px;
 }
 
-.links {
+.doors {
   display: flex;
-  gap: 20px;
-  color: var(--quiet);
-  font-size: var(--text-small);
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.links a {
+.facts {
+  display: grid;
+  gap: 26px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 10px 20px 24px;
+}
+
+.facts h2 {
+  margin-bottom: 4px;
+}
+
+.facts p {
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.facts a {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
+}
+
+/* The rest of the website */
+
+header > nav {
+  display: flex;
+  order: 1;
+  flex: 1 0 100%;
+  gap: 4px;
+  /* The names line up with what is above and below them. */
+  margin: 0 -12px;
+}
+
+header > nav a,
+footer a {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 12px 1px;
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+header > nav a[aria-current] {
+  border-radius: 22px 24px 21px 23px / 24px 23px 19px 20px;
+  background: var(--pebble-dim);
+  color: var(--ink);
+}
+
+header > .tool {
+  margin-left: 10px;
+  /* For the longer of its two names. */
+  min-width: 124px;
+  padding: 0 20px 1px;
+}
+
+.skip {
+  position: absolute;
+  z-index: 14;
+  top: 8px;
+  left: 8px;
+  padding: 11px 20px;
+  border-radius: 24px;
+  background: var(--light);
+  color: var(--on-light);
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 8px 14px;
+  font-size: var(--text-small);
+}
+
+/* Until the page runs, or without scripts, this is the stone. */
+#root > .app:not(:has(> .over)) .perch {
+  background: url("./rock.svg") center / contain no-repeat;
+}
+
+#root > .app:not(:has(> .over)):has(.hero) > header > .perch {
+  background: none;
 }
 
 /* What is under the pointer. A finger would leave it behind on what it pressed. */
@@ -1385,14 +1468,15 @@ p.key {
 
   .word > button:hover,
   .option:hover,
-  nav a:hover {
+  nav a:hover,
+  footer a:hover {
     color: var(--ink);
   }
 }
 
 /* A phone: the dock at the bottom, and the stone in the list. */
 @media (max-width: 759px) {
-  nav {
+  :where(.has-nav) > nav {
     position: fixed;
     z-index: 4;
     isolation: isolate;
@@ -1401,7 +1485,7 @@ p.key {
     pointer-events: none;
   }
 
-  nav::before {
+  :where(.has-nav) > nav::before {
     content: "";
     position: absolute;
     z-index: -1;
@@ -1409,12 +1493,12 @@ p.key {
     background: linear-gradient(transparent, var(--ground) 38%);
   }
 
-  nav a {
+  :where(.has-nav) > nav a {
     pointer-events: auto;
     color: var(--quiet);
   }
 
-  nav > .brand {
+  :where(.has-nav) > nav > .brand {
     display: none;
   }
 
@@ -1596,7 +1680,7 @@ p.key {
     flex-direction: row;
   }
 
-  nav {
+  :where(.has-nav) > nav {
     position: sticky;
     top: 0;
     flex: none;
@@ -1608,13 +1692,13 @@ p.key {
     padding: 18px 10px;
   }
 
-  nav > .brand {
+  :where(.has-nav) > nav > .brand {
     min-height: 0;
     padding: 0 10px 14px;
   }
 
   .dock,
-  nav > .find {
+  :where(.has-nav) > nav > .find {
     display: none;
   }
 
@@ -1634,7 +1718,7 @@ p.key {
     color: var(--on-stone);
   }
 
-  nav > .perch {
+  :where(.has-nav) > nav > .perch {
     display: block;
     width: 62px;
     height: 66px;
@@ -1851,12 +1935,50 @@ p.key {
   .hero {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 4vw;
-    padding: 0 40px 70px;
+    padding: 14px 40px 60px;
+  }
+
+  header > nav {
+    order: 0;
+    flex: none;
+    margin: 0 0 0 20px;
+  }
+
+  /* One left edge for all that is on the website. */
+  header:has(> nav),
+  header:has(> nav) + .page > .paper {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding-inline: 40px;
+  }
+
+  header:has(> nav) + .page .setting {
+    grid-template-columns: minmax(140px, 1fr) minmax(0, 2.6fr);
+  }
+
+  header:has(> nav) + .page :is(.setting > div, .prose) {
+    max-width: 680px;
+  }
+
+  /* On one line with the smaller names beside it. */
+  header:has(> nav) > .brand {
+    padding-bottom: 3px;
+  }
+
+  .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4vw;
+    padding: 10px 40px 40px;
+  }
+
+  footer {
+    padding: 0 28px 14px;
   }
 
   .hero > .perch {
     order: 1;
-    width: min(100%, 70vh);
+    width: min(100%, 64vh);
     margin: auto;
   }
 

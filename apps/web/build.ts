@@ -6,21 +6,17 @@ const DIST = join(import.meta.dir, "dist")
 const SOURCE = join(import.meta.dir, "src")
 /** Copied as they are. The font has the start of its SHA-256 in its name, like the hashes Bun gives the rest. */
 const PUBLIC = join(SOURCE, "public")
-const HTML = "/index.html"
-/** The pages the app knows. Anything else is a 404, which the app shows too. */
-const PATHS = [
-  "/",
-  "/words",
-  "/settings",
-  "/device",
-  "/usage",
-  "/transparency",
-  "/privacy",
-  "/download",
-  "/own-models",
-  "/delete-account",
-  "/recovery-key",
-  "/connect",
+/** What the app fills in, where there is no page of the website. */
+const SHELL = "/app.html"
+/** The pages of the app beside its first. Other addresses are a 404, which the app shows too, unless the website has them. */
+const APP_PATHS = [
+  "/app/words",
+  "/app/settings",
+  "/app/usage",
+  "/app/device",
+  "/app/delete-account",
+  "/app/recovery-key",
+  "/app/connect",
 ]
 
 /** For agents, which start at the address of the site. */
@@ -57,7 +53,7 @@ async function buildWeb(): Promise<WebFiles> {
     },
   })
   const files: WebFiles = new Map(outputs.map((output) => [output.path.replace(/^\.?\/?/, "/"), output]))
-  const pages = prerender(await files.get(HTML)!.text())
+  const pages = prerender(await files.get("/index.html")!.text())
   return new Map([...files, ...pages, ...(await readFiles(PUBLIC))])
 }
 
@@ -69,7 +65,7 @@ export async function buildDist(): Promise<void> {
 /** What `bun run build` wrote. */
 export async function readWeb(): Promise<WebFiles> {
   const files = await readFiles(DIST).catch(() => null)
-  if (!files?.has(HTML)) throw new Error("The web app isn't built. Run `bun run build` first.")
+  if (!files?.has(SHELL)) throw new Error("The web app isn't built. Run `bun run build` first.")
   return files
 }
 
@@ -112,14 +108,15 @@ export function serveWeb(getFiles: (path: string) => WebFiles | Promise<WebFiles
         return compressed(req, new Blob([markdown], { type: "text/markdown;charset=utf-8" }), headers)
       }
     }
-    let html = await (files.get(`${pathname}.html`) ?? files.get(HTML)!).text()
+    const ownPage = files.get(pathname === "/" ? "/index.html" : pathname === "/index" ? "" : `${pathname}.html`)
+    let html = await (ownPage ?? files.get(SHELL)!).text()
     if (failure) {
       const { error, next } = failure
       const data = `data-code="${error.code}" data-next="${Bun.escapeHTML(next)}"`
       const meta = `<meta name="sign-in-error" ${data} content="${Bun.escapeHTML(error.message)}">`
       html = html.replace("</head>", () => `${meta}</head>`)
     }
-    const status = failure?.error.status ?? (PATHS.includes(pathname) ? 200 : 404)
+    const status = failure?.error.status ?? (ownPage || APP_PATHS.includes(pathname) ? 200 : 404)
     const page = new Blob([html], { type: "text/html;charset=utf-8" })
     return compressed(req, page, headers, status)
   }
