@@ -43,7 +43,7 @@ export class MainWindow {
       autoHideMenuBar: true,
       // On a Mac only its three buttons are left, which the page makes room for.
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 20, y: 19 },
+      trafficLightPosition: { x: 26, y: 25 },
       webPreferences: { preload: join(app.getAppPath(), "window-preload.js") },
     })
     window.on("focus", this.focused)
