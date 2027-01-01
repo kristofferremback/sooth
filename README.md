@@ -282,6 +282,8 @@ Three things run next to each other, and `.env.example` describes their variable
   variables. It asks Postgres how many rows have changed and is done in a moment when none have. Otherwise it puts a
   dump of the database under `backups/` in the bucket, and the keys beside it. Once a day it restores the newest one into a
   temporary database and reads everything in it. It fails when something is wrong, and says what in its log.
+  With `ALERT_URL` it also tells you, at most once an hour while it keeps failing. That is the address of an incoming
+  webhook in Slack, or in something that takes the same, such as Threa. It can't tell when the job doesn't start at all.
 
 A dump is deleted two days after there is a newer one. The newest stays.
 
