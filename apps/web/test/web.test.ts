@@ -907,8 +907,8 @@ test("should forget the key when signing out after the sign-in expired", async (
   const server = startServer()
   const visitor = await Visitor.open(server)
   await visitor.setUp()
-  await visitor.page.getByRole("link", { name: "Settings" }).click()
-  await visitor.see("Get the app")
+  // A request that is still on its way would find out before they do.
+  await visitor.page.goto("/settings", { waitUntil: "networkidle" })
   await visitor.context.clearCookies()
   await visitor.button(/^Sign out/).click()
   await visitor.heading(/Sooth turns the way you talk/)
