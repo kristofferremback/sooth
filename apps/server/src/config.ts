@@ -40,7 +40,7 @@ export interface Config {
   dataDir: string
   auth: AuthConfig
   ownerEmails: string[]
-  /** What everyone who wasn't invited may cost in a month, together. With 0 only invited people can sign in. */
+  /** What everyone who wasn't invited may cost in a month, together. With 0 anyone else gets on the waitlist. */
   freeMonthlyUsd: number
   openRouterKey: string
   providerKeys: ProviderKeys

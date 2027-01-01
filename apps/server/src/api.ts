@@ -38,6 +38,7 @@ import type { Recordings } from "./recordings"
 import type { Timing } from "./timing"
 import type { Usage } from "./usage"
 import { deleteUser, setPublicKey, type User } from "./users"
+import { leaveWaitlist, listWaiting } from "./waitlist"
 
 export type Handler = (req: BunRequest) => Response | Promise<Response>
 export type Routes = Record<string, Partial<Record<"GET" | "POST" | "PUT" | "PATCH" | "DELETE", Handler>>>
@@ -112,7 +113,7 @@ export function createApiRoutes(deps: {
   }
   const owner = (handler: (req: BunRequest, user: User) => Response | Promise<Response>): Handler => {
     return browser((req, user) => {
-      if (!auth.isOwner(user)) throw new HttpError(403, "owners_only", "Only owners can invite")
+      if (!auth.isOwner(user)) throw new HttpError(403, "owners_only", "Only owners can do that")
       return handler(req, user)
     })
   }
@@ -243,6 +244,13 @@ export function createApiRoutes(deps: {
       POST: owner(async (req, user) => {
         const { email } = await readBody(req, inviteBody)
         return Response.json(createInvite(store, baseUrl, user.id, email), { status: 201 })
+      }),
+    },
+    "/api/waitlist": { GET: owner(() => Response.json(listWaiting(store))) },
+    "/api/waitlist/:id": {
+      DELETE: owner((req) => {
+        if (!leaveWaitlist(store, { id: param(req, "id") })) throw notFound("Address")
+        return noContent()
       }),
     },
     "/api/invites/:token": {

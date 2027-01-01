@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { OWN_MODEL, type Invite, type Me, type PersonUsage } from "@sooth/protocol"
+import { OWN_MODEL, type Invite, type Me, type PersonUsage, type Waiting } from "@sooth/protocol"
 import { packRecording } from "@sooth/protocol/sealed-recording"
 import { newTakeId, speak, TestServer, type TestUser } from "./harness"
 
@@ -67,6 +68,47 @@ test("should give anyone a free hour a month, and no limit to whoever is invited
   await server.googleLogin(STRANGER)
   expect((await readMe(server, stranger)).free).toBeNull()
   await dictate(server, stranger)
+})
+
+test("should keep whoever isn't invited on a waitlist, once, until an owner invites them or takes them off", async () => {
+  const server = openServer("0")
+  const owner = await server.createUser()
+  const read = async <T>(path: string) => (await (await server.request("GET", path, owner.cookie)).json()) as T
+  for (const email of [STRANGER, "second@example.com", STRANGER]) {
+    const refused = await server.googleLogin(email)
+    expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "on_waitlist" } }])
+    expect(refused.headers.getSetCookie()).toEqual([])
+  }
+  const [stranger, second, ...others] = await read<Waiting[]>("/api/waitlist")
+  expect([stranger!.email, second!.email, others]).toEqual([STRANGER, "second@example.com", []])
+  expect([...server.workOs.users.keys()]).toEqual(["owner@example.com"])
+  expect(JSON.stringify(server.logs)).not.toContain("@example.com")
+  for (const file of ["sooth.db", "sooth.db-wal"]) {
+    expect(readFileSync(join(server.dir, file), "latin1")).not.toContain(STRANGER)
+  }
+
+  await server.request("POST", "/api/invites", owner.cookie, { email: STRANGER })
+  expect(await read<Waiting[]>("/api/waitlist")).toEqual([second!])
+  const friend = await server.createUser(STRANGER)
+  expect((await server.request("GET", "/api/waitlist", friend.cookie)).status).toBe(403)
+  expect((await server.request("DELETE", `/api/waitlist/${second!.id}`, friend.cookie)).status).toBe(403)
+
+  expect((await server.request("DELETE", `/api/waitlist/${second!.id}`, owner.cookie)).status).toBe(204)
+  expect((await server.request("DELETE", `/api/waitlist/${second!.id}`, owner.cookie)).status).toBe(404)
+  expect(await read<Waiting[]>("/api/waitlist")).toEqual([])
+})
+
+test("should let Google's test devices in without an invite, with nothing to spend", async () => {
+  const server = openServer("0")
+  const from = async (address: string, email: string) => (await server.googleLogin(email, "/", address)).status
+  expect(await from("108.177.24.191", "robot@example.com")).toBe(302)
+  expect(await from("2001:4860:1008:1::1", "robot6@example.com")).toBe(302)
+  expect(await from("108.177.24.192", STRANGER)).toBe(403)
+  expect(await from("not an address", STRANGER)).toBe(403)
+
+  const robot = await server.createUser("robot@example.com")
+  const { take } = await startTake(server, robot)
+  expect(await take.waitFor("error")).toMatchObject({ code: "free_budget_used" })
 })
 
 test("should stop giving away time when that has cost what it may, also through accounts that are gone", async () => {

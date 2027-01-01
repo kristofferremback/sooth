@@ -22,6 +22,7 @@ import type {
   RequestKind,
   TidyUpInput,
   TidyUpResult,
+  Waiting,
 } from "@sooth/protocol"
 // By itself, so that the Android app doesn't have to load the schemas.
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol/headers"
@@ -116,6 +117,8 @@ export class Api {
   deletePasskey = (id: string) => this.remove(`/api/passkeys/${encodeURIComponent(id)}`)
 
   invites = () => this.json<Invite[]>("GET", "/api/invites")
+  waitlist = () => this.json<Waiting[]>("GET", "/api/waitlist")
+  leaveWaitlist = (id: string) => this.request("DELETE", `/api/waitlist/${encodeURIComponent(id)}`)
   createInvite = (email: string) => this.json<Invite>("POST", "/api/invites", { email })
   deleteInvite = (token: string) => this.request("DELETE", `/api/invites/${encodeURIComponent(token)}`)
 

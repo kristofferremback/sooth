@@ -852,7 +852,7 @@ test("should sign in with a code from an email, also when the page was closed to
   await visitor.finish(/status of 40[01]/)
 }, 20_000)
 
-test("should turn away an address until an owner invites it", async () => {
+test("should put an address on the waitlist until an owner invites it", async () => {
   const server = startServer()
   const owner = await Visitor.open(server)
   await owner.setUp()
@@ -860,15 +860,31 @@ test("should turn away an address until an owner invites it", async () => {
   const friend = await Visitor.open(server)
   server.workOs.account = "friend@example.com"
   await friend.signIn("/device?code=ABCD-1234")
-  await friend.heading("You’re not invited yet")
+  await friend.heading("You’re on the waitlist")
   const again = friend.page.getByRole("link", { name: "Sign in with Google" })
   expect(await again.getAttribute("href")).toBe("/login?next=%2Fdevice%3Fcode%3DABCD-1234")
-  await friend.see("friend@example.com isn’t invited to Sooth. Ask an owner to invite this address.")
+  await friend.see("We’ll write to friend@example.com when you can start using Sooth.")
+
+
+  const other = await Visitor.open(server)
+  await other.page.goto(server.baseUrl)
+  await other.page.getByLabel(/code by email/).fill("other@example.com")
+  await other.button("Send code").click()
+  await other.page.getByLabel("Six-digit code").fill("100000")
+  await other.page.getByLabel("Six-digit code").press("Enter")
+  const waits = other.page.getByText("You’re on the waitlist. We’ll write to other@example.com when")
+  await waits.waitFor()
+  expect(await waits.evaluate((message) => message === document.activeElement)).toBe(true)
+  await other.button("Use another address").click()
+  await other.page.getByLabel(/code by email/).waitFor()
+  await other.finish(/status of 403.* \/api\/sign-in$/)
 
   await owner.page.getByRole("link", { name: "Settings" }).click()
-  await owner.page.getByText("Invite people").click()
-  await owner.page.getByLabel(/email/).fill("friend@example.com")
-  await owner.button("Invite").click()
+  await owner.page.getByRole("button", { name: "Invite people 2 waiting" }).click()
+  await owner.button("Remove other@example.com").click()
+  await owner.button(/^Remove for good/).click()
+  await owner.page.getByRole("button", { name: "Invite people 1 waiting" }).waitFor()
+  await owner.button("Invite friend@example.com").click()
   await owner.button("Copy link").click()
   await owner.see("Copied")
   const link = await owner.page.evaluate(() => navigator.clipboard.readText())

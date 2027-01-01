@@ -80,6 +80,7 @@ export function Transparency() {
       <Section title="Whoever runs this server">
         <ul className="points">
           <li>Your email address, your devices and when they were last used, and your passkeys, but not what they encrypt.</li>
+          <li>Who is on the waitlist: their email address and since when.</li>
           <li>The name and picture you have at Google, if you sign in with it.</li>
           <li>How many words, snippets and pinned recordings you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>

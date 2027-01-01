@@ -322,10 +322,13 @@ function Passkeys() {
 
 function Invites() {
   const { api } = useAccount()
-  const { data: invites, error, reload } = useLoad(api.invites, { keeps: true })
+  const invites = useLoad(api.invites, { keeps: true })
+  const waitlist = useLoad(api.waitlist, { keeps: true })
+  const say = useNotice()
   const [email, setEmail] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
+  const reload = () => Promise.all([invites.reload(), waitlist.reload()])
 
   const invite = (event: SubmitEvent) => {
     event.preventDefault()
@@ -341,43 +344,72 @@ function Invites() {
       }
     })
   }
+  const letIn = (email: string) =>
+    run(async () => {
+      try {
+        await api.createInvite(email)
+        await reload()
+        say({ text: `${email} is invited`, unseen: true })
+        focusHeld()
+      } catch (error) {
+        say({ text: explain(error), failed: true })
+      }
+    })
   const remove = useRemove(api.deleteInvite, reload)
+  const turnAway = useRemove(api.leaveWaitlist, reload)
+  const error = invites.error ?? waitlist.error
+  const loading = !invites.data || !waitlist.data
+  const waiting = waitlist.data ?? []
   return (
-      <OpenableRow icon="invite" name="Invite people">
-        <p className="quiet">
-          Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
-        </p>
-        <form className="add" onSubmit={invite} noValidate>
-          <Field label="Their email" problem={problem}>
-            {(field) => (
-              <input
-                {...field}
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="off"
-              />
-            )}
-          </Field>
-          <button className="primary" disabled={busy}>
-            Invite
-          </button>
-        </form>
-        {error ? <Failure error={error} retry={reload} /> : !invites && <Loading />}
-        <ul className="rows">
-          {invites?.map(({ token, email, url, expiresAt }) => (
-            <li key={token}>
-              <p>
-                {email}
-                <span className="about">Works until {when(expiresAt).replace(/^on /, "")}</span>
-              </p>
-              <span className="tools">
-                <CopyButton text={url} label="Copy link" />
-                <ConfirmButton label="Remove" question="Remove for good" name={email} action={() => remove(token)} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      </OpenableRow>
+    <OpenableRow icon="invite" name="Invite people" value={waiting.length ? `${waiting.length} waiting` : undefined}>
+      <p className="quiet">
+        Whoever you invite has no monthly limit. Sooth doesn’t send the invite. Copy its link and send it yourself.
+      </p>
+      <form className="add" onSubmit={invite} noValidate>
+        <Field label="Their email" problem={problem}>
+          {(field) => (
+            <input
+              {...field}
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+        <button className="primary" disabled={busy}>
+          Invite
+        </button>
+      </form>
+      {error ? <Failure error={error} retry={reload} /> : loading && <Loading />}
+      <ul className="rows">
+        {invites.data?.map(({ token, email, url, expiresAt }) => (
+          <li key={token}>
+            <p>
+              {email}
+              <span className="about">Works until {when(expiresAt).replace(/^on /, "")}</span>
+            </p>
+            <span className="tools">
+              <CopyButton text={url} label="Copy link" />
+              <ConfirmButton label="Remove" question="Remove for good" name={email} action={() => remove(token)} />
+            </span>
+          </li>
+        ))}
+        {waiting.map(({ id, email, createdAt }) => (
+          <li key={id}>
+            <p>
+              {email}
+              <span className="about">On the waitlist since {when(createdAt).replace(/^on /, "")}</span>
+            </p>
+            <span className="tools">
+              <button className="tool" disabled={busy} aria-label={`Invite ${email}`} onClick={() => void letIn(email)}>
+                Invite
+              </button>
+              <ConfirmButton label="Remove" question="Remove for good" name={email} action={() => turnAway(id)} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </OpenableRow>
   )
 }

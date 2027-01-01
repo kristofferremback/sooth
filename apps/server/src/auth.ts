@@ -8,7 +8,9 @@ import { HttpError, notFound, readBody } from "./http"
 import { hashSecret, newSecret } from "./ids"
 import { dropInvites } from "./invites"
 import type { Log } from "./log"
+import { isTestLab } from "./test-lab"
 import { ensureUser, findUser, findUserId, type User } from "./users"
+import { joinWaitlist, leaveWaitlist } from "./waitlist"
 import { UnverifiedEmail, type WorkOs } from "./workos"
 
 const SESSION_COOKIE = "sooth_session"
@@ -111,7 +113,7 @@ export class Auth {
       if (error instanceof UnverifiedEmail && error.email) await emailCodes.forget(error.email.toLowerCase())
       throw error
     })
-    const session = await this.startSession(user.email, auth)
+    const session = await this.startSession(user.email, auth, isTestLab(visitorAddress(req)))
     return redirect(this.nextPath(req), [session, this.cookie(STATE_COOKIE, "", 0)])
   }
 
@@ -119,8 +121,7 @@ export class Auth {
     this.requireOwnPage(req)
     const { email } = await readBody(req, addressBody)
     if (!this.signIn) throw notFound("Signing in by email")
-    // The host in front of the server sets it, whatever the visitor sent.
-    const id = await this.signIn.emailCodes.send(email, req.headers.get("x-real-ip"))
+    const id = await this.signIn.emailCodes.send(email, visitorAddress(req))
     return noContent([this.cookie(CODE_COOKIE, id, 600)])
   }
 
@@ -134,13 +135,13 @@ export class Auth {
   }
 
   /** The cookie for whoever has shown that this address is theirs. */
-  private async startSession(email: string, auth: AuthConfig & { kind: "workos" }): Promise<string> {
-    const userId = this.admit(email)
+  private async startSession(email: string, auth: AuthConfig & { kind: "workos" }, testLab = false): Promise<string> {
+    const userId = this.admit(email, testLab)
     if (!userId) {
-      this.log("login_refused")
+      this.log("waitlisted")
       // Without an account here they could never delete the one there.
       await this.signIn?.workOs.deleteAccount(email)
-      throw new HttpError(403, "not_invited", `${email} isn’t invited to Sooth. Ask an owner to invite this address.`)
+      throw new HttpError(403, "on_waitlist", `We’ll write to ${email} when you can start using Sooth.`)
     }
     return this.cookie(SESSION_COOKIE, signSession(userId, auth.sessionSecret), SESSION_MS / 1000)
   }
@@ -163,12 +164,20 @@ export class Auth {
     return noContent([this.cookie(SESSION_COOKIE, "", 0)])
   }
 
-  /** The user id, or null when this server only lets invited people in and this isn't one. */
-  private admit(email: string): string | null {
+  /**
+   * The user id, or null when this server only lets invited people in and this isn't one: they're on the waitlist then.
+   * Google's test devices get in, with nothing to spend.
+   */
+  private admit(email: string, testLab: boolean): string | null {
     return this.store.db.transaction(() => {
       const known = findUserId(this.store, email)
       const unlimited = dropInvites(this.store, email) || this.config.ownerEmails.includes(email)
-      return known || unlimited || this.config.freeMonthlyUsd > 0 ? ensureUser(this.store, email, unlimited) : null
+      if (!known && !unlimited && !testLab && this.config.freeMonthlyUsd === 0) {
+        joinWaitlist(this.store, email)
+        return null
+      }
+      leaveWaitlist(this.store, { email })
+      return ensureUser(this.store, email, unlimited)
     })()
   }
 
@@ -214,6 +223,9 @@ function readCookie(req: Request, name: string): string | null {
   }
   return null
 }
+
+/** The host in front of the server sets it, whatever the visitor sent. */
+const visitorAddress = (req: Request) => req.headers.get("x-real-ip")
 
 const setCookies = (cookies: string[]) => cookies.map((cookie): [string, string] => ["set-cookie", cookie])
 const noContent = (cookies: string[]) => new Response(null, { status: 204, headers: setCookies(cookies) })

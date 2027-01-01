@@ -18,22 +18,36 @@ function whyNot(error: unknown): string {
   if (error.code === "code_expired") return "That code doesn’t work any more. Send a new one."
   if (error.code === "too_many_codes") return "That was a lot of codes in a short time. Wait a while and try again."
   if (error.code === "email_failed") return "Codes by email don’t work right now. Try again in a while."
-  if (error.code === "not_invited") return error.message
   return explain(error)
 }
+
+/** The form that had it is gone. */
+const takeFocus = (message: HTMLElement | null) => message?.focus()
 
 /** Both ways in. `next` is the path to go to after that. */
 export function SignIn({ next }: { next: string }) {
   const [email, setEmail] = useState(lastSent)
+  const [waiting, setWaiting] = useState<string | null>(null)
   const say = useNotice()
-  if (email) {
-    const back = () => {
-      sessionStorage.removeItem(SENT)
-      setEmail(null)
-      focusHeading()
-    }
-    return <EnterCode email={email} next={next} back={back} />
+  const back = () => {
+    sessionStorage.removeItem(SENT)
+    setEmail(null)
+    setWaiting(null)
+    focusHeading()
   }
+  if (waiting) {
+    return (
+      <div className="inset sign-in">
+        <p tabIndex={-1} ref={takeFocus}>
+          You’re on the waitlist. {waiting}
+        </p>
+        <button className="tool" onClick={back}>
+          Use another address
+        </button>
+      </div>
+    )
+  }
+  if (email) return <EnterCode email={email} next={next} back={back} wait={setWaiting} />
   const sent = (email: string) => {
     sessionStorage.setItem(SENT, `${Date.now()} ${email}`)
     setEmail(email)
@@ -87,7 +101,8 @@ function SendCode({ sent }: { sent(email: string): void }) {
   )
 }
 
-function EnterCode({ email, next, back }: { email: string; next: string; back(): void }) {
+function EnterCode(props: { email: string; next: string; back(): void; wait(message: string): void }) {
+  const { email, next, back, wait } = props
   const [code, setCode] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()
@@ -103,6 +118,10 @@ function EnterCode({ email, next, back }: { email: string; next: string; back():
         sessionStorage.removeItem(SENT)
         location.assign(next)
       } catch (error) {
+        if (error instanceof ApiRequestError && error.code === "on_waitlist") {
+          sessionStorage.removeItem(SENT)
+          return wait(error.message)
+        }
         setProblem(whyNot(error))
       }
     })

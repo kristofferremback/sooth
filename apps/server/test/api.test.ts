@@ -72,7 +72,7 @@ test("should sign in the same account by Google and by a code that was sent to t
 
   const stranger = await server.askForCode("stranger@example.com")
   const refused = await server.enterCode(stranger, "100001")
-  expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "not_invited" } }])
+  expect([refused.status, await refused.json()]).toMatchObject([403, { error: { code: "on_waitlist" } }])
   expect(refused.headers.getSetCookie()).toEqual([])
   expect(server.workOs.users.size).toBe(1)
 })

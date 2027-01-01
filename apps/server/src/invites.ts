@@ -1,6 +1,7 @@
 import type { Invite } from "@sooth/protocol"
 import type { Store } from "./db"
 import { newId } from "./ids"
+import { leaveWaitlist } from "./waitlist"
 
 const INVITE_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -22,6 +23,7 @@ export function createInvite(store: Store, baseUrl: string, createdBy: string, e
   const key = keyId({ created_by: createdBy, token })
   db.transaction(() => {
     dropInvites(store, email)
+    leaveWaitlist(store, { email })
     keys.create(key)
     db.query("INSERT INTO invites (token, email, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").run(
       token,

@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Invite, Me, Passkey, PersonUsage, RecordingPage } from "@sooth/protocol"
+import type { Invite, Me, Passkey, PersonUsage, RecordingPage, Waiting } from "@sooth/protocol"
 import { signSession } from "../src/auth"
 import type { Blobs } from "../src/blobs"
 import { openLocalDatabase } from "../src/db"
@@ -140,6 +140,19 @@ test("should bring everything back on a new machine but what was deleted after t
   const again = await server.createUser(FRIEND)
   expect(again.id).not.toBe(friend.id)
   expect(await takeIds(server, again.token)).toEqual([])
+})
+
+test("should not bring back who was taken off the waitlist after the backup", async () => {
+  const server = new TestServer()
+  const owner = await server.createUser()
+  for (const email of [FRIEND, "waiting@example.com"]) await server.googleLogin(email)
+  const waitlist = () => read<Waiting[]>(server, "/api/waitlist", owner.cookie)
+  const [gone, waiting] = await waitlist()
+  const backup = backUp(server)
+  await server.request("DELETE", `/api/waitlist/${gone!.id}`, owner.cookie)
+  await until(() => copies(server).length === 2)
+  await restore(server, backup)
+  expect(await waitlist()).toEqual([waiting!])
 })
 
 test("should copy and delete keys later when the storage was down, also after a restart", async () => {
