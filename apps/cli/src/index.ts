@@ -24,7 +24,7 @@ const commands: Record<string, Command> = {
   devices,
 }
 
-const HELP = `Sooth turns speech into text. Your recordings are encrypted with a key only you have.
+const HELP = `Transcription with a cute rock. Your recordings are encrypted with a key only you have.
 
 Usage: sooth COMMAND
 

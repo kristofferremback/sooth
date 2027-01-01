@@ -1,6 +1,6 @@
 # Sooth
 
-> Sooth is a dictation app for Android, Mac and Linux that turns the way you talk into the way you write. Recordings are stored locked, and only their owner's key opens them. It can use speech and text models on someone's own computer instead of its own.
+> Sooth is transcription with a cute rock: an app for Android, Mac and Linux. You talk and it types, in any app, without the ums. Recordings are stored locked, and only their owner's key opens them. It can use speech and text models on someone's own computer instead of its own.
 
 Every page here also comes as Markdown: put `.md` after its address, or ask for `text/markdown`. Dictating, the history and the settings need an account, which a person signs in to in a browser or an app.
 

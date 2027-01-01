@@ -69,7 +69,7 @@ async function debianPackage(app: string, folder: string): Promise<void> {
     `[Desktop Entry]
 Type=Application
 Name=Sooth
-Comment=Dictate anywhere
+Comment=Transcription with a cute rock
 Exec=/opt/sooth/sooth
 Icon=sooth
 Categories=Utility;
@@ -87,7 +87,7 @@ Depends: libgtk-3-0t64 | libgtk-3-0, libnss3, libnotify4, libxss1, libxtst6, lib
 Section: utils
 Priority: optional
 Homepage: https://sooth.seer.build
-Description: Dictate anywhere
+Description: Transcription with a cute rock
  Hold a shortcut, talk, and the text is written where the cursor is.
 `,
   )

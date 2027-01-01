@@ -3,13 +3,9 @@ import { WhatDeletingDoes } from "./delete-account"
 import { linkedGateway } from "./gateway-link"
 import { linkKeyFor } from "./link-key"
 import { Link, useLocation } from "./router"
-import { Held, MouthPlace } from "./one-stone"
+import { Perch } from "./one-stone"
 import { SignIn } from "./sign-in"
-import { Screen, Title, wear } from "./ui"
-
-const EXAMPLE = "Rename getUserById to findUser, then check that the sign-in tests still pass."
-/** What was said besides that. */
-const SHED = ["so um", "can you", "fetch user no sorry to", "and like"]
+import { Screen, Title } from "./ui"
 
 export function Welcome({ expired }: { expired: boolean }) {
   const { pathname, search, searchParams } = useLocation()
@@ -54,29 +50,17 @@ export function Welcome({ expired }: { expired: boolean }) {
   }
   return (
     <main className="hero">
+      <Perch />
       <div>
-        <Title>Sooth turns the way you talk into the way you write</Title>
+        <Title>Transcription with a cute rock</Title>
+        <p className="pitch">You talk and it types, in any app, without the ums.</p>
         <p className="quiet">
-          Your recordings are locked. Only your own key opens them.{" "}
-          <Link href="/transparency">See who can see what</Link>
+          Your recordings are locked, and only you have the key. <Link href="/transparency">See who can see what</Link>
         </p>
         <SignIn next={next} />
         <p className="links">
           <Link href="/download">Get the app</Link>
           <Link href="/privacy">Privacy policy</Link>
-        </p>
-      </div>
-      <div className="example-stone">
-        <Held>
-          <p className="written">{EXAMPLE}</p>
-          <MouthPlace />
-        </Held>
-        <p className="shed" aria-hidden="true">
-          {SHED.map((words) => (
-            <del key={words} className="said" style={{ borderRadius: wear(words, 17) }}>
-              {words}
-            </del>
-          ))}
         </p>
       </div>
     </main>
