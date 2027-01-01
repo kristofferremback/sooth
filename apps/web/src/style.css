@@ -1325,19 +1325,29 @@ p.key {
   display: grid;
   align-items: center;
   align-content: center;
-  gap: 36px;
+  gap: 26px;
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 16px 20px 70px;
-  overflow-x: clip;
+  padding: 10px 20px 24px;
+}
+
+.hero > .perch {
+  width: min(56vw, 300px);
+  aspect-ratio: 92 / 98;
 }
 
 .hero h1 {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   font-size: 34px;
   font-weight: 260;
   line-height: 1.12;
+}
+
+.pitch {
+  margin-bottom: 8px;
+  font-size: var(--text-reading);
+  text-wrap: balance;
 }
 
 .hero .sign-in {
@@ -1355,69 +1365,6 @@ p.key {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
-}
-
-.example-stone {
-  position: relative;
-  width: min(86%, 560px);
-  aspect-ratio: 1 / 1.02;
-  margin: auto;
-}
-
-.example-stone > .holder,
-.example-stone .held {
-  height: 100%;
-}
-
-.example-stone .held {
-  display: block;
-  padding: 25% 13% 0 15%;
-}
-
-.example-stone .written {
-  font-size: clamp(18px, 5.4vw, 20px);
-  line-height: 1.26;
-}
-
-.example-stone .mouth-place {
-  top: 78%;
-  width: 33%;
-  height: 10%;
-}
-
-.shed {
-  position: absolute;
-  left: -12%;
-  right: -12%;
-  top: 98.6%;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 3px;
-}
-
-.shed > del {
-  display: grid;
-  place-items: center;
-  min-height: 32px;
-  padding: 0 11px 1px;
-  background: var(--pebble);
-  color: var(--quiet);
-  font-size: 14px;
-  white-space: nowrap;
-}
-
-/* They lie as they fell. */
-.shed > :nth-child(1) {
-  margin-top: -30px;
-}
-
-.shed > :nth-child(2) {
-  margin-top: -7px;
-}
-
-.shed > :nth-child(4) {
-  margin-top: -19px;
 }
 
 /* What is under the pointer. A finger would leave it behind on what it pressed. */
@@ -1898,28 +1845,20 @@ p.key {
   }
 
   .hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 4vw;
     padding: 0 40px 70px;
   }
 
+  .hero > .perch {
+    order: 1;
+    width: min(100%, 70vh);
+    margin: auto;
+  }
+
   .hero h1 {
     margin-bottom: 18px;
-    font-size: clamp(32px, 4vw, 54px);
-  }
-
-  .example-stone {
-    width: min(100%, 560px);
-  }
-
-  .example-stone .written {
-    font-size: clamp(20px, 2.3vw, 31px);
-  }
-
-  .shed > del {
-    min-height: 34px;
-    padding: 0 16px 1px;
-    font-size: var(--text-ui);
+    font-size: clamp(36px, 5.2vw, 70px);
   }
 
   .notice {

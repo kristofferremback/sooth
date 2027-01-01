@@ -893,7 +893,7 @@ test("should forget the key when signing out, and keep it when the sign-in only 
   expect(await visitor.storedKeys()).toHaveLength(1)
 
   await visitor.button(/^Sign out/).click()
-  await visitor.heading(/Sooth turns the way you talk/)
+  await visitor.heading("Transcription with a cute rock")
   expect(await visitor.storedKeys()).toEqual([])
   expect((await visitor.context.cookies()).map(({ name }) => name)).not.toContain("sooth_session")
   await visitor.signIn()
@@ -911,7 +911,7 @@ test("should forget the key when signing out after the sign-in expired", async (
   await visitor.page.goto("/settings", { waitUntil: "networkidle" })
   await visitor.context.clearCookies()
   await visitor.button(/^Sign out/).click()
-  await visitor.heading(/Sooth turns the way you talk/)
+  await visitor.heading("Transcription with a cute rock")
   expect(await visitor.storedKeys()).toEqual([])
   await visitor.finish(/status of 401/)
 }, 20_000)

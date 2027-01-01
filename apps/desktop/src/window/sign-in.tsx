@@ -1,4 +1,5 @@
-import { Field, Screen, useBusy } from "@sooth/web/ui"
+import { Perch } from "@sooth/web/one-stone"
+import { Field, Screen, Title, useBusy } from "@sooth/web/ui"
 import { useState, type SubmitEvent } from "react"
 import { sooth, useDesktop } from "./desktop"
 
@@ -23,17 +24,21 @@ export function SignIn() {
     )
   }
   return (
-    <Screen title="Talk, and Sooth writes it for you">
-      <div className="inset">
+    <main className="hero">
+      <Perch />
+      <div>
+        <Title>Transcription with a cute rock</Title>
         <p>Sign in with your browser. This computer then gets your words and settings.</p>
-        <button className="primary" onClick={() => sooth.signIn()}>
-          Sign in
-        </button>
+        <div className="sign-in">
+          <button className="primary" onClick={() => sooth.signIn()}>
+            Sign in
+          </button>
+        </div>
         <p className="problem" role="alert">
           {linkProblem}
         </p>
       </div>
-    </Screen>
+    </main>
   )
 }
 

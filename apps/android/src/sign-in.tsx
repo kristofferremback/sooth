@@ -129,15 +129,7 @@ export function Welcome({ signIn }: { signIn: SignIn }) {
   const starting = signIn.state.kind === "starting"
   return (
     <Step expression={starting ? "chewing" : "rest"}>
-      <Title size="welcome">
-        <Words size="welcome" voice="said" color="voice">
-          Sooth turns the way you talk
-        </Words>
-        {"\n"}
-        <Words size="welcome" voice="written">
-          into the way you write
-        </Words>
-      </Title>
+      <Title size="welcome">Transcription with a cute rock</Title>
       <Problem>{signIn.problem}</Problem>
       <SignInButton signIn={signIn} />
     </Step>

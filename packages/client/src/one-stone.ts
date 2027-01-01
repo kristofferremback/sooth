@@ -21,6 +21,8 @@ export interface StonePlace {
   mouthWidth: number
   /** How much it smiles. */
   smile: number
+  /** From 0 for straighter sides once it is large, which hold more, to 1 for a pebble of any size. */
+  egg?: number
   /** Where the hollow in the dock is. */
   seat: number
 }
@@ -40,6 +42,7 @@ const SPRINGS: Record<Part, readonly [number, number]> = {
   mouthY: [260, 21],
   mouthWidth: [300, 24],
   smile: [200, 16],
+  egg: [300, 27],
   seat: [230, 22],
 }
 const PARTS = Object.keys(SPRINGS) as Part[]
@@ -147,7 +150,7 @@ export class OneStone {
       }
       this.at[part] = value
       this.speed[part] = speed
-      const near = part === "arm" || part === "smile" ? 0.01 : 0.4
+      const near = part === "arm" || part === "smile" || part === "egg" ? 0.01 : 0.4
       if (Math.abs(speed) > 4 || Math.abs(end - value) > near) moves = true
     }
     return this.roll(seconds) || moves
@@ -245,11 +248,11 @@ function outline(at: StonePlace, wide: number, tall: number, beside: boolean): n
   const [right, bottom] = [w / 2, h / 2]
   const [left, top] = [-right, -bottom]
   /** From 0 for the pebble to 1 for one that holds something. */
-  const large = clamp((w - 90) / 170, 0, 1)
+  const large = clamp((w - 90) / 170, 0, 1) * (1 - (at.egg ?? 0))
   const shoulder = w * mix(0.5, beside ? 0.34 : 0.27, large)
   const base = w * mix(0.5, beside ? 0.36 : 0.34, large)
-  const upper = Math.min(h * 0.62, beside ? 330 : 150)
-  const lower = Math.min(h * 0.38, beside ? 190 : 120)
+  const upper = mix(h * 0.62, Math.min(h * 0.62, beside ? 330 : 150), large)
+  const lower = mix(h * 0.38, Math.min(h * 0.38, beside ? 190 : 120), large)
   const round = 0.36
 
   // Its left side makes room for where the arm begins.

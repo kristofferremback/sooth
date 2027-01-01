@@ -249,6 +249,7 @@ class Stage {
       mouthY: h * 0.17,
       mouthWidth: w * 0.38,
       smile: 1,
+      egg: place.kind === "perch" ? 1 : 0,
       seat,
     }
     if (place.kind === "perch") return goal
