@@ -40,12 +40,15 @@
   white-space: nowrap;
 }
 
-/* A Mac's window has no bar of its own. Its three buttons are on the page, and the room around them moves it. */
+/*
+ * A Mac's window has no bar of its own. Its three buttons are on the page, and the room around them moves it. They are
+ * over the icons of the navigation, and their middle is 32px down, as it is for the name beside them and the search.
+ */
 [data-platform="mac"] {
   .title-bar {
     position: fixed;
     inset: 0 0 auto;
-    height: 44px;
+    height: 56px;
     app-region: drag;
   }
 
@@ -58,21 +61,27 @@
   }
 
   header {
-    padding-left: 92px;
+    padding-left: 110px;
+  }
+
+  .brand {
+    /* Its letters are a little low in their line. */
+    padding-bottom: 2px;
+    white-space: nowrap;
   }
 }
 
 @media (max-width: 759px) {
   nav > .update {
     position: fixed;
-    top: 10px;
+    top: 17px;
     right: 12px;
     pointer-events: auto;
   }
 
   [data-platform="mac"] .has-nav > .page,
   .has-nav:has(.update) > .page {
-    padding-top: 44px;
+    padding-top: 56px;
   }
 }
 
@@ -86,11 +95,12 @@
   }
 
   [data-platform="mac"] nav {
-    padding-top: 50px;
+    padding-top: 10px;
     app-region: drag;
 
     > .brand {
-      display: none;
+      min-height: var(--target);
+      padding: 0 0 2px 100px;
     }
   }
 }
