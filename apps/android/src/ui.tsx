@@ -1,7 +1,9 @@
 import {
   createContext,
+  use,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentRef,
@@ -33,7 +35,7 @@ import { isRightToLeft } from "@sooth/protocol/writing"
 import { Icon, type AndroidIcon } from "./icon"
 import { colors, sizes, useColors, useWide, voices, type Color } from "./look"
 import { Mark, type Expression } from "./mark"
-import { Spot } from "./one-stone"
+import { SetUnderContext, Spot } from "./one-stone"
 import { explain } from "./server"
 
 export function Words({
@@ -122,10 +124,14 @@ export function Screen({ children, contentContainerStyle, ...props }: ScrollView
   )
 }
 
-/** How tall it is, with the room over it. */
-export const FOOT = 62
+const MOUTH = 54
+const OVER_FOOT = 14
+const ABOVE_FOOT = 18
 
-/** The lower edge of the stone: something about what it holds, its mouth, and what can be done with it. */
+/**
+ * The lower edge of the stone: something about what it holds, its mouth, and what can be done with it. The mouth is in
+ * the middle where there is room for it there, and above the rest where there isn't.
+ */
 export function StoneFoot(props: {
   close?: () => void
   /** What that does, when it is more than closing. */
@@ -134,19 +140,36 @@ export function StoneFoot(props: {
   tools?: ReactNode
 }) {
   const { close, closes = "Close", children, tools } = props
+  const setUnder = use(SetUnderContext)
+  const [row, mouth] = [useRef<HostInstance>(null), useRef<HostInstance>(null)]
+  const sides = [useRef<HostInstance>(null), useRef<HostInstance>(null)]
+  const [isAbove, setAbove] = useState(false)
+  // Neither side is wider or narrower for where the mouth is, so this can't go back and forth.
+  const fit = () => {
+    const room = mouth.current!.getBoundingClientRect()
+    const [from, to] = [(room.left + room.right - MOUTH) / 2, (room.left + room.right + MOUTH) / 2]
+    const boxes = sides.map((side) => side.current!.getBoundingClientRect())
+    setAbove(boxes.some(({ left, right }) => left < to && right > from))
+    setUnder(row.current!.getBoundingClientRect().height + OVER_FOOT)
+  }
+  useLayoutEffect(fit)
   return (
-    <View style={styles.foot}>
-      <View style={styles.mouth} pointerEvents="box-none">
+    <View ref={row} style={[styles.foot, isAbove && styles.underMouth]} onLayout={fit}>
+      <View ref={mouth} style={[styles.mouth, isAbove && styles.mouthAbove]} pointerEvents="box-none">
         {close ? (
           <Press style={styles.close} onPress={close} accessibilityRole="button" accessibilityLabel={closes}>
-            <Spot width={54} />
+            <Spot width={MOUTH} />
           </Press>
         ) : (
-          <Spot width={54} />
+          <Spot width={MOUTH} />
         )}
       </View>
-      <View style={styles.about}>{children}</View>
-      <View style={styles.tools}>{tools}</View>
+      <View ref={sides[0]} style={styles.about} onLayout={fit}>
+        {children}
+      </View>
+      <View ref={sides[1]} style={styles.tools} onLayout={fit}>
+        {tools}
+      </View>
     </View>
   )
 }
@@ -480,12 +503,20 @@ const styles = StyleSheet.create({
   besideStone: { flex: 1, maxWidth: 520 },
   columns: { flexDirection: "row", gap: 24 },
   label: { width: 120 },
-  foot: { flexDirection: "row", alignItems: "center", minHeight: FOOT - 14, marginTop: 14, marginLeft: -14 },
+  foot: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 48,
+    marginTop: OVER_FOOT,
+    marginLeft: -14,
+  },
+  underMouth: { paddingTop: ABOVE_FOOT },
   mouth: { ...StyleSheet.absoluteFill, left: 14, alignItems: "center", justifyContent: "center" },
+  mouthAbove: { bottom: undefined, height: ABOVE_FOOT },
   close: { height: 48, paddingHorizontal: 12, justifyContent: "center", ...pebble(28, 20) },
-  // It leaves the middle to the mouth.
-  about: { width: "50%", paddingLeft: 22, paddingRight: 30 },
-  tools: { flex: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center" },
+  about: { flexShrink: 1, paddingLeft: 22, paddingRight: 8 },
+  tools: { flexDirection: "row", alignItems: "center" },
   button: {
     minHeight: 46,
     justifyContent: "center",

@@ -193,6 +193,10 @@ const Closes = ({ style, children }: { style?: StyleProp<ViewStyle>; children: R
   </Pressable>
 )
 
+/** How tall the foot is that comes after what scrolls, with the room over it. The foot tells. */
+const UnderContext = createContext(0)
+export const SetUnderContext = createContext<(height: number) => void>(() => {})
+
 /** What the stone holds in a list or beside it, in its colours. */
 export function Held(props: {
   id: string
@@ -207,6 +211,7 @@ export function Held(props: {
   const { id, order, chews, foot, close, children } = props
   const { width, isWide } = useColumns()
   const side = sideOf(width)
+  const [under, setUnder] = useState(0)
   return (
     <ColorsProvider value={onStone}>
       <StonePlace
@@ -224,7 +229,9 @@ export function Held(props: {
                 : [styles.inside, { paddingBottom: foot ? INSIDE.foot : INSIDE.bottom }]
             }
           >
-            {foot ? children : <Tall under={0}>{children}</Tall>}
+            <SetUnderContext value={setUnder}>
+              <UnderContext value={foot ? under : 0}>{foot ? children : <Tall>{children}</Tall>}</UnderContext>
+            </SetUnderContext>
           </Closes>
         </CloseContext>
       </StonePlace>
@@ -236,8 +243,9 @@ export function Held(props: {
 const RoomContext = createContext<number | null>(null)
 const LEAST = 96
 
-/** The stone grows with what it holds, until it is as tall as a wide screen. `under` is how tall what comes after this is. */
-export function Tall({ under, children }: { under: number; children: ReactNode }) {
+/** The stone grows with what it holds, until it is as tall as a wide screen. */
+export function Tall({ children }: { children: ReactNode }) {
+  const under = use(UnderContext)
   const director = useDirector()
   const wide = useWide()
   const { height } = useWindowDimensions()
