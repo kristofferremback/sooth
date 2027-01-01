@@ -8,7 +8,16 @@ import kotlinx.serialization.json.Json
 const val RECENT_MAX = 20
 
 @Serializable
-data class RecentText(val id: String, val text: String, val createdAt: Long)
+data class RecentText(
+    val id: String,
+    val text: String,
+    val createdAt: Long,
+    /** The rest is missing where an older version, or the app, has put the text here. */
+    val durationMs: Long? = null,
+    /** How it was said. */
+    val raw: String? = null,
+    val cleanup: String? = null,
+)
 
 /** The last texts made on this phone, so that one that wasn't inserted can be found. */
 class RecentTexts(private val file: File, private val sealer: Sealer, private val onChange: () -> Unit = {}) {
@@ -47,7 +56,7 @@ class RecentTexts(private val file: File, private val sealer: Sealer, private va
         synchronized(this) {
             val old = list().find { it.id == id } ?: return
             unwritten = unwritten.filterNot { it.id == id }
-            val all = merge(read()).mapNotNull { if (it.id != id) it else text?.let { next -> old.copy(text = next) } }
+            val all = merge(read()).mapNotNull { if (it.id != id) it else text?.let { next -> RecentText(id, next, old.createdAt, old.durationMs) } }
             sealer.write(file, Json.encodeToString(all).encodeToByteArray())
             stored = all
             unwritten = emptyList()

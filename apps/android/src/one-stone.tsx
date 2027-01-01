@@ -51,7 +51,7 @@ export function useUnder(): number {
 export const RAIL = 72
 
 /** How wide the stone is when it is beside the list. */
-function useColumns() {
+export function useColumns() {
   const isWide = useWide()
   const window = useWindowDimensions()
   const { left, right } = useInsets()

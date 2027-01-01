@@ -13,6 +13,7 @@ import build.seer.sooth.take.RecentText
 import build.seer.sooth.take.RecentTexts
 import build.seer.sooth.take.RefusedException
 import build.seer.sooth.take.Sealer
+import build.seer.sooth.take.Seen
 import build.seer.sooth.take.Server
 import build.seer.sooth.take.TakeContext
 import build.seer.sooth.take.TakeEvent
@@ -61,6 +62,7 @@ class Sooth(private val context: Context) {
     val vault = Vault(File(context.filesDir, "key"), sealer)
     private val accountSettings = AccountSettings(File(context.filesDir, "settings"), sealer, vault)
     val recent = RecentTexts(File(context.filesDir, "recent"), sealer, ::changed)
+    val seen = Seen(File(context.filesDir, "seen"), sealer, credentials)
     val settings = Settings(context, ::changed)
     private val http = OkHttpClient()
     val diagnostics = Diagnostics.of(context, http, credentials, scope)
@@ -116,8 +118,10 @@ class Sooth(private val context: Context) {
 
     /** `linked` is what the browser that allowed it handed over, if it did. */
     fun signIn(email: String, token: String, linked: LinkedAccount?) {
-        if (credentials.account?.email != email) forgetRecordings()
+        val isOther = credentials.account?.email != email
+        if (isOther) forgetRecordings()
         credentials.signIn(email, token)
+        if (isOther) seen.clear()
         // Without a key that fits, the app asks for it.
         linked?.run { linkKey.open(sealedKey)?.let { vault.unlock(userId, publicKey, it) } }
         pendingSignIn = null
@@ -132,6 +136,7 @@ class Sooth(private val context: Context) {
         takes.clear()
         forgetRecordings()
         credentials.clear()
+        seen.clear()
         cancelNotifications(context)
         changed()
     }

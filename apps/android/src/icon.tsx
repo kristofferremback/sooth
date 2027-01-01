@@ -7,6 +7,7 @@ export type AndroidIcon = IconName | "pinned"
 
 export function Icon({ name, color = "quiet", size = 24 }: { name: AndroidIcon; color?: Color; size?: number }) {
   const colors = useColors()
-  // Android finds it in res/drawable.
-  return <Image source={{ uri: `ic_${name}` }} tintColor={colors[color]} style={{ width: size, height: size }} />
+  const style = { width: size, height: size }
+  // Android finds it in res/drawable. Left to itself it fades in after everything around it.
+  return <Image source={{ uri: `ic_${name}` }} fadeDuration={0} tintColor={colors[color]} style={style} />
 }

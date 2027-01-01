@@ -323,6 +323,7 @@ export function ConfirmButton({
   question,
   name,
   action,
+  disabled,
 }: {
   icon: AndroidIcon
   color?: Color
@@ -331,6 +332,7 @@ export function ConfirmButton({
   /** What it is about, for who can't see where the button is. */
   name?: string
   action: () => Promise<unknown>
+  disabled?: boolean
 }) {
   const { busy, asking, button } = useConfirm({ asks: true, action })
   const asks = busy || asking
@@ -341,6 +343,7 @@ export function ConfirmButton({
       color={asks ? "onDanger" : color}
       style={asks && styles.danger}
       {...button}
+      disabled={disabled || busy}
       label={name ? `${text}, ${name}` : text}
       accessibilityLiveRegion="polite"
     />

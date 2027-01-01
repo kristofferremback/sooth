@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AppState, Linking } from "react-native"
+import { reopenAccount, type Account } from "./account"
 import { Home, type Tab } from "./home"
 import NativeSooth, { type RecentText, type SoothState } from "./NativeSooth"
 import { missingStep, SetUp } from "./set-up"
@@ -8,14 +9,29 @@ import { InsetsProvider, Step, Title, Words } from "./ui"
 
 const STORAGE_RETRY_MS = 1_000
 
+interface Phone {
+  state: SoothState
+  recent: RecentText[]
+  /** What the first screen is made of, so that nothing in it moves when the server answers. */
+  reopened: Account | null
+}
+
 /** What Kotlin knows. Read again when it says so, and when the app comes back from Android's settings. */
 function usePhone() {
-  const [phone, setPhone] = useState<{ state: SoothState; recent: RecentText[] } | null>(null)
+  const [phone, setPhone] = useState<Phone | null>(null)
+  /** Only for who was signed in when the app started. */
+  const reopening = useRef<Promise<Account | null>>(null)
+  const latest = useRef(0)
   const [failed, setFailed] = useState(false)
   const refresh = async () => {
+    const asked = ++latest.current
     try {
       const [state, recent] = await Promise.all([NativeSooth.getState(), NativeSooth.getRecentTexts()])
-      setPhone({ state, recent })
+      if (!state.signedIn) reopening.current = Promise.resolve(null)
+      const reopened = await (reopening.current ??= reopenAccount(state).catch(() => null))
+      // Someone may be signed out since.
+      if (asked !== latest.current) return
+      setPhone({ state, recent, reopened })
       setFailed(false)
     } catch {
       setFailed(true)
@@ -66,11 +82,11 @@ function Shown() {
   if (!phone && failed) return <Unreadable />
   if (!phone || !firstTab || kind === "loading") return null
   if (kind === "waiting" || kind === "denied" || kind === "expired") return <SigningIn signIn={signIn} />
-  const { state, recent } = phone
+  const { state, recent, reopened } = phone
   if (!state.email) return <Welcome signIn={signIn} />
   const step = state.signedIn ? missingStep(state) : null
   if (step) return <SetUp step={step} stuck={state.accessibility === "stuck"} refresh={refresh} />
-  return <Home {...{ state, recent, signIn, firstTab }} />
+  return <Home {...{ state, recent, reopened, signIn, firstTab }} />
 }
 
 /** Not the same as being signed out, and usually over in a moment. */

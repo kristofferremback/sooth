@@ -4,7 +4,7 @@ import type { WriteAgain } from "../src/runs"
 import { FAKE_PROVIDER, joinAudio, PAUSE, speak, TestServer } from "../../../apps/server/test/harness"
 import { Api, ApiRequestError, TakeClient } from "../src"
 import { accountKeys } from "../src/link-device"
-import { LiveAccount } from "../src/live-account"
+import { LiveAccount, type KeptAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
 import { monthOf } from "../src/time"
 import { describeWordCount } from "../src/word-count"
@@ -25,8 +25,10 @@ async function setUp() {
   const { identity } = user
   const load = (through: Api) => LiveAccount.load(through, accountKeys(user.id, identity), null)
   const loadFrom = (url: string) => load(new Api(url, user.token))
+  const resumeFrom = (url: string, kept: KeptAccount, keys = accountKeys(user.id, identity)) =>
+    LiveAccount.resume(new Api(url, user.token), keys, null, kept)
   const settings = () => settingsOn(server.baseUrl, user.token, identity.pieces)
-  return { server, api, record, load, loadFrom, settings }
+  return { server, user, api, record, load, loadFrom, resumeFrom, settings }
 }
 const open = async (sealed: RecordingSummary) => ({ ...sealed, text: "", raw: "" }) as unknown as Take["opened"] & {}
 const ids = (pages: TakePages) => pages.getState().takes.map(({ id }) => id)
@@ -68,6 +70,41 @@ test("should show what another device changes while it changes, and after the co
   await other.changeWords({ remove: ["Bo"] })
   await Bun.sleep(50)
   expect(account.settings.get().words).toEqual(["Bo"])
+  proxy.stop()
+})
+
+test("should have everything that a device kept before the server answers, and then what changed meanwhile", async () => {
+  const { server, user, api, record, loadFrom, resumeFrom, settings } = await setUp()
+  const [gone, stays] = [await record(1), await record(2)]
+  const other = await settings()
+  await other.changeWords({ add: ["Anna", "Bo"] })
+  const before = await loadFrom(server.baseUrl)
+  await before.takes.loadMore()
+  const kept = JSON.parse(JSON.stringify(before.keep())) as KeptAccount
+
+  const proxy = new Proxy(server.baseUrl)
+  proxy.refuse = true
+  const account = resumeFrom(proxy.url, kept)
+  expect(account.settings.get().words).toEqual(["Anna", "Bo"])
+  expect(account.takes.getState()).toEqual({ ...before.takes.getState(), status: "more" })
+
+  await api.deleteRecording(gone)
+  await other.changeWords({ remove: ["Bo"] })
+  const added = await record(3)
+  proxy.refuse = false
+  const stop = account.listen()
+  await account.takes.loadMore()
+  await until(() => ids(account.takes).join() === [added, stays].join())
+  await until(() => account.settings.get().words.join() === "Anna")
+  stop()
+
+  // The Keystore can fail for a moment.
+  const keys = accountKeys(user.id, user.identity)
+  const failing = { ...keys, pieces: { ...keys.pieces, open: () => Promise.reject(new Error("Not now")) } }
+  const without = await LiveAccount.load(api, failing, null)
+  const again = resumeFrom(server.baseUrl, without.keep())
+  await again.takes.loadMore()
+  expect(again.settings.get().words).toEqual(["Anna"])
   proxy.stop()
 })
 

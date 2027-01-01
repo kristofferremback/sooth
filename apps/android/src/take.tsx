@@ -21,6 +21,10 @@ export interface Item {
   createdAt: number
   /** Null when the recovery key doesn't open it. */
   text: string | null
+  /** The rest is null while only the server knows it. */
+  raw: string | null
+  cleanup: string | null
+  durationMs: number | null
   take: Take | null
 }
 
@@ -37,7 +41,7 @@ export function TakeRow(props: {
   press: () => void
 }) {
   const { item, query, held, run, fill, press } = props
-  const { createdAt, text, take } = item
+  const { createdAt, text, raw, durationMs } = item
   const { fontScale } = useWindowDimensions()
   const wide = useWide()
   const row = (
@@ -56,14 +60,14 @@ export function TakeRow(props: {
           Can’t be opened
         </Words>
       ) : (
-        <Preview text={fill(text)} raw={take?.opened?.raw ?? ""} query={query} />
+        <Preview text={fill(text)} raw={raw ?? ""} query={query} />
       )}
       {run ? (
         <Words size="small" voice="firm" color="voice" style={styles.time}>
           {SHORT_STATE[run.state]}
         </Words>
       ) : (
-        take && <Length ms={take.durationMs} />
+        durationMs !== null && <Length ms={durationMs} />
       )}
     </Press>
   )
@@ -109,6 +113,8 @@ type Version = (typeof VERSIONS)[number]["id"]
 
 interface HeldProps {
   item: Item
+  /** The server may have it, although it isn't here yet. */
+  expected: boolean
   order: number
   /** Not when it is the one that a wide screen shows when nothing else is open. */
   close: (() => void) | undefined
@@ -127,15 +133,16 @@ interface HeldProps {
 
 /** What the stone holds: how it was said, how it was written, and what can be done with it. */
 export function HeldTake(props: HeldProps) {
-  const { item, order, close, copied, copy, run, fill, pin, start, stop, keep, drop, remove } = props
-  const { createdAt, text, take } = item
+  const { item, expected, order, close, copied, copy, run, fill, pin, start, stop, keep, drop, remove } = props
+  const { createdAt, durationMs, take } = item
   const opened = take?.opened ?? null
+  /** What can be done with it has its place already. */
+  const waits = expected && !take
   const [version, setVersion] = useState<Version>("new")
   const [busy, setBusy] = useState(false)
   const done = run?.state === "done" ? run : null
-  const shown = done && version === "new" ? done.result : opened
-  const marked = shown?.text ?? text
-  const written = marked && fill(marked)
+  const shown = done && version === "new" ? done.result : item
+  const written = shown.text && fill(shown.text)
 
   const name = day(createdAt)
   const at = name === "Today" ? clock(createdAt) : `${name} ${clock(createdAt)}`
@@ -145,14 +152,21 @@ export function HeldTake(props: HeldProps) {
       voice="firm"
       color="quiet"
       style={styles.when}
-      accessibilityLabel={take ? `${at}, ${duration(take.durationMs)}` : at}
+      accessibilityLabel={durationMs === null ? at : `${at}, ${duration(durationMs)}`}
     >
       {at}
-      {take && `\u2002${shortDuration(take.durationMs)}`}
+      {durationMs !== null && `\u2002${shortDuration(durationMs)}`}
     </Words>
   )
   const deleteButton = (
-    <ConfirmButton icon="trash" color="ink" label="Delete" question="Delete for good" action={remove} />
+    <ConfirmButton
+      icon="trash"
+      color="ink"
+      label="Delete"
+      question="Delete for good"
+      action={remove}
+      disabled={!take}
+    />
   )
 
   if (written === null) {
@@ -169,11 +183,13 @@ export function HeldTake(props: HeldProps) {
   const choice = done !== null && opened !== null
   const texts = (
     <>
-      {shown && shown.raw !== shown.text && <SaidText raw={shown.raw} text={shown.text} />}
+      {shown.raw !== null && shown.text !== null && shown.raw !== shown.text && (
+        <SaidText raw={shown.raw} text={shown.text} />
+      )}
       <Words size={written.length > LONG ? "reading" : "held"} voice="written" selectable style={alignment(written)}>
         {written}
       </Words>
-      {shown?.cleanup === "failed" && (
+      {shown.cleanup === "failed" && (
         <Words size="small" voice="firm" color="quiet" style={styles.untidied}>
           Tidying up didn’t work this time, so some of this is exactly as you said it.
         </Words>
@@ -216,18 +232,19 @@ export function HeldTake(props: HeldProps) {
           close={close}
           tools={
             <>
-              {opened && (
+              {(opened || waits) && (
                 <IconButton
                   icon="again"
                   color="ink"
                   label="Transcribe again"
+                  disabled={!opened}
                   onPress={() => {
                     setVersion("new")
-                    start(opened)
+                    start(opened!)
                   }}
                 />
               )}
-              {take && deleteButton}
+              {(take || waits) && deleteButton}
               <IconButton
                 icon={copied ? "tick" : "copy"}
                 color={copied ? "voice" : "ink"}
@@ -239,7 +256,7 @@ export function HeldTake(props: HeldProps) {
           }
         >
           <View style={styles.pinned}>
-            {opened && pin}
+            {(opened || waits) && pin}
             {when}
           </View>
         </StoneFoot>

@@ -4,7 +4,7 @@ import { editPrompt, PROMPT_JOBS, promptProblem, type PromptDrafts, WHAT_ELSE_IS
 import type { Settings, SettingsPatch } from "@sooth/protocol"
 import { PROMPT_MAX_LENGTH } from "@sooth/protocol/models"
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react"
-import { StyleSheet, useWindowDimensions } from "react-native"
+import { StyleSheet, useWindowDimensions, View } from "react-native"
 import { Loading, Tall } from "./one-stone"
 import { useTries } from "./tries"
 import { ConfirmButton, Failure, Field, IconButton, StoneFoot, Switch, useLoad, Words } from "./ui"
@@ -33,6 +33,9 @@ export function WholePrompts(props: {
   }
   // What someone wrote is there without Sooth's own, and so is the way back.
   const canEdit = !!prompts || !!settings[id]
+  const isComing = !canEdit && !error
+  // It scrolls by itself, so that what is under it stays in reach.
+  const maxHeight = Math.max(160, height * 0.3)
   const tools = canEdit && (
     <>
       {typed !== sooths && (
@@ -45,23 +48,29 @@ export function WholePrompts(props: {
     <>
       <Tall>
         {name}
-        {!prompts && !error && <Loading />}
-        {(!!prompts || !!error) && <Switch label="What for" options={PROMPT_JOBS} value={id} onChange={setId} />}
+        <Switch label="What for" options={PROMPT_JOBS} value={id} onChange={setId} />
         {!canEdit && !!error && <Failure error={error} retry={reload} />}
-        {canEdit && (
+        {(canEdit || isComing) && (
           <>
+            {isComing && (
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <Loading />
+              </View>
+            )}
             <Field
-              key={id}
+              // Another one starts at its beginning.
+              key={`${id} ${isComing}`}
               label="What the model is told"
-              problem={promptProblem(job, typed)}
+              problem={isComing ? null : promptProblem(job, typed)}
+              editable={!isComing}
               multiline
               fromStart
               maxLength={PROMPT_MAX_LENGTH}
               value={typed}
               onChangeText={(text) => setDrafts(draft(text))}
               autoCapitalize="sentences"
-              // It scrolls by itself, so that what is under it stays in reach.
-              style={[styles.field, { maxHeight: Math.max(160, height * 0.3) }]}
+              // Sooth's own fill it.
+              style={[styles.field, { maxHeight }, isComing && { height: maxHeight }]}
             />
             <Words size="small" voice="firm" color="quiet" style={styles.about}>
               {job.about} {WHAT_ELSE_IS_SENT}

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import { colors } from "./look"
-import { useUnder } from "./one-stone"
+import { useColumns, useUnder } from "./one-stone"
 import { IconButton, pebble, Words } from "./ui"
 
 export interface Notice {
@@ -38,17 +38,55 @@ export function NoticePlace() {
   return (
     <View style={[styles.place, { bottom: useUnder() }]} pointerEvents="box-none" accessibilityLiveRegion="polite">
       {notice && (
-        <View style={styles.notice}>
+        <Bar close={notice.failed && (() => say(null))}>
           <Words style={styles.text}>{notice.text}</Words>
-          {notice.failed && <IconButton icon="close" label="Close" onPress={() => say(null)} />}
-        </View>
+        </Bar>
       )}
     </View>
   )
 }
 
+function Bar({ close, children }: { close?: false | (() => void); children: ReactNode }) {
+  return (
+    <View style={styles.notice}>
+      {children}
+      {close && <IconButton icon="close" label="Close" onPress={close} />}
+    </View>
+  )
+}
+
+/** What is so for a while, over the end of a list. `setHeight` is told how much of that it covers. */
+export function News({ setHeight, children }: { setHeight: (height: number) => void; children: ReactNode }) {
+  const { isWide, width } = useColumns()
+  const right = isWide ? width + 20 : 6
+  useEffect(() => () => setHeight(0), [])
+  return (
+    <View
+      style={[styles.place, styles.news, { bottom: useUnder(), right }]}
+      pointerEvents="box-none"
+      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+    >
+      {children}
+    </View>
+  )
+}
+
+export function NewsItem(props: { text: string; button?: ReactNode; close?: () => void; children?: ReactNode }) {
+  const { text, button, close, children } = props
+  return (
+    <Bar close={close}>
+      <View style={styles.text}>
+        <Words accessibilityLiveRegion="polite">{text}</Words>
+        {children}
+      </View>
+      {button}
+    </Bar>
+  )
+}
+
 const styles = StyleSheet.create({
   place: { position: "absolute", right: 6, left: 6 },
+  news: { gap: 6 },
   notice: {
     minHeight: 56,
     paddingLeft: 20,
@@ -57,7 +95,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.raised,
     flexDirection: "row",
     alignItems: "center",
-    gap: 20,
+    gap: 12,
   },
   text: { flex: 1, paddingVertical: 12 },
 })

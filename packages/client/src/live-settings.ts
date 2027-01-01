@@ -57,7 +57,11 @@ interface Known {
   version: number
   /** Null when it was deleted, or can't be opened. */
   content: Content | null
+  unopened?: true
 }
+
+/** The pieces that a device keeps, opened, by their ids. */
+export type KeptPieces = [id: string, known: Known][]
 
 /** Gives the content that it was given when there is nothing to change. */
 interface Edit {
@@ -100,9 +104,19 @@ export class LiveSettings {
   /** With the number that these settings go up to. */
   static async load(api: Api, keys: PieceKeys): Promise<{ settings: LiveSettings; number: number }> {
     const settings = new LiveSettings(api, keys)
-    await settings.pull()
-    return { settings, number: settings.number }
+    return { settings, number: await settings.pull() }
   }
+
+  /** As they were when they were kept, until they are pulled. */
+  static resume(api: Api, keys: PieceKeys, kept: KeptPieces): LiveSettings {
+    const settings = new LiveSettings(api, keys)
+    for (const [id, known] of kept) settings.known.set(id, known)
+    settings.show()
+    return settings
+  }
+
+  /** Without those that couldn't be opened, which may go better the next time. */
+  kept = (): KeptPieces => [...this.known].filter(([, { unopened }]) => !unopened)
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -288,14 +302,16 @@ export class LiveSettings {
     if (!isNews()) return
     const opened = content === null ? null : await this.keys.open(id, version, content).catch(() => null)
     if (!isNews()) return
-    this.known.set(id, { version, content: opened === null ? null : (JSON.parse(opened) as Content) })
+    if (opened !== null) this.known.set(id, { version, content: JSON.parse(opened) as Content })
+    else this.known.set(id, { version, content: null, ...(content !== null && { unopened: true }) })
     this.show()
   }
 
-  private async pull(): Promise<void> {
+  /** Gives the number that these settings go up to from then on. */
+  async pull(): Promise<number> {
     const { number, pieces }: Pieces = await this.api.pieces(this.number)
     await Promise.all(pieces.map((piece) => this.receive(piece)))
-    this.number = Math.max(this.number, number)
+    return (this.number = Math.max(this.number, number))
   }
 
   private async writeAll(edits: Edit[]): Promise<void> {

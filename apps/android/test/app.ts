@@ -128,10 +128,52 @@ test("should leave nothing on the phone and no device on the server after signin
   await phone.see(written(4, 5))
   await phone.press("Settings")
   await phone.scrollTo("Sign out")
+  expect(await phone.keepsSeen()).toBe(true)
   await phone.press("Sign out")
   await phone.see("Sign in")
   expect(await phone.look()).toMatchObject({ signedIn: false, recent: [] })
+  expect(await phone.keepsSeen()).toBe(false)
   expect(await backend.devices()).toHaveLength(devices.length - 1)
+})
+
+test("should show what it knew before the server answers, and move none of it when it does", async () => {
+  await signIn()
+  await dictate(1, 2)
+  await phone.until(({ unsent, recent }) => unsent === 0 && recent.length === 1, "the take to be saved")
+  await phone.openApp()
+  await giveRecoveryKey()
+  await phone.see(written(1, 2))
+  await phone.see(/^\d+s$/)
+  const history = await phone.places()
+  await phone.press("Settings")
+  await phone.see(/^You’ve said /)
+  const settings = await phone.places()
+  // What changes now is kept when the app is left.
+  await phone.goHome()
+  await Bun.sleep(1_000)
+  await phone.kill()
+
+  backend.proxy.refuse = true
+  backend.proxy.cut()
+  try {
+    await phone.openApp()
+    await phone.see(written(1, 2))
+    expect(await phone.places()).toMatchObject(history)
+    await phone.press("Settings")
+    await phone.see("Listens")
+    expect(await phone.places()).toMatchObject(settings)
+  } finally {
+    backend.proxy.refuse = false
+  }
+  const before = backend.proxy.connections
+  await phone.goHome()
+  await phone.openApp()
+  while (backend.proxy.connections === before) await Bun.sleep(100)
+  await Bun.sleep(2_000)
+  expect(await phone.places()).toMatchObject(settings)
+  await phone.press("History")
+  await phone.see(written(1, 2))
+  expect(await phone.places()).toMatchObject(history)
 })
 
 test("should ask before signing out when that loses a recording", async () => {

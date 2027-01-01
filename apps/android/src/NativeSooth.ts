@@ -43,6 +43,10 @@ export interface RecentText {
   /** With the snippets in it. */
   text: string
   createdAt: number
+  /** The rest is null where only the server knows it. */
+  durationMs: number | null
+  raw: string | null
+  cleanup: string | null
 }
 
 export interface WrittenAgain {
@@ -75,6 +79,11 @@ export interface Spec extends TurboModule {
 
   /** For a take that was deleted, with null, or that has another text now. Nothing happens when it isn't there. */
   changeRecentText(id: string, text: string | null): Promise<void>
+
+  /** What was last given to `setSeen` for this account. It is kept encrypted, and goes when someone signs out. */
+  getSeen(): Promise<string | null>
+  /** Nothing happens when `token` isn't the one of who is signed in. */
+  setSeen(token: string, seen: string): Promise<void>
 
   /** `OPEN`, `INVALID` when it isn't a recovery key, or `OTHER_ACCOUNT`. The key stays on the phone until signing out. */
   unlock(userId: string, publicKey: string, recoveryKey: string): Promise<string>

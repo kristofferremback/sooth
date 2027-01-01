@@ -91,6 +91,9 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
                 text.putString("id", recent.id)
                 text.putString("text", recent.text)
                 text.putDouble("createdAt", recent.createdAt.toDouble())
+                recent.durationMs?.let { text.putDouble("durationMs", it.toDouble()) } ?: text.putNull("durationMs")
+                text.putString("raw", recent.raw)
+                text.putString("cleanup", recent.cleanup)
                 pushMap(text)
             }
         }
@@ -98,6 +101,13 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun changeRecentText(id: String, text: String?, promise: Promise) = answer(promise) {
         sooth.recent.change(id, text)
+        null
+    }
+
+    override fun getSeen(promise: Promise) = start(promise) { withContext(Dispatchers.IO) { sooth.seen.read() } }
+
+    override fun setSeen(token: String, seen: String, promise: Promise) = start(promise) {
+        withContext(Dispatchers.IO) { sooth.seen.write(token, seen) }
         null
     }
 

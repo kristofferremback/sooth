@@ -22,7 +22,7 @@ function merge(takes: Take[], added: Take[]): Take[] {
 
 /** The takes that a screen lists, opened on this device: a page at a time, and from then on what changes. Fits React's `useSyncExternalStore`. */
 export class TakePages {
-  private state: TakePagesState = { takes: [], status: "more" }
+  private state: TakePagesState
   private next: string | null = null
   /** A page that was asked for before may still have them. */
   private readonly deleted = new Set<string>()
@@ -33,7 +33,15 @@ export class TakePages {
   constructor(
     private readonly api: Api,
     private readonly open: (sealed: RecordingSummary) => Promise<OpenedRecording>,
-  ) {}
+    /** What the device kept of them, until the first page takes its place. */
+    kept: Take[] = [],
+    /** Changes are sent from here on. */
+    private readonly ready = async () => {},
+  ) {
+    this.state = { takes: kept, status: "more" }
+  }
+
+  kept = (): Take[] => this.state.takes.slice(0, PAGE_SIZE)
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -45,11 +53,14 @@ export class TakePages {
     if (this.state.status === "loading" || this.state.status === "all") return
     this.set({ status: "loading" })
     try {
+      await this.ready()
       const page = await this.api.recordingPage(PAGE_SIZE, this.next)
       const opened = await this.openAll(page.recordings)
       const takes = opened.filter(({ id }) => !this.deleted.has(id))
+      const onPage = new Set(takes.map(({ id }) => id))
+      const listed = this.next ? this.state.takes : this.state.takes.filter(({ id }) => onPage.has(id))
       this.next = page.next
-      this.set({ takes: merge(this.state.takes, takes), status: page.next ? "more" : "all" })
+      this.set({ takes: merge(listed, takes), status: page.next ? "more" : "all" })
       this.add(this.changed)
       this.changed = []
     } catch (error) {
@@ -77,7 +88,7 @@ export class TakePages {
 
   private add(changed: Take[]): void {
     // An older one would stand out before those between it and the others are there. Its page brings it.
-    const last = this.next && this.state.takes.at(-1)
+    const last = this.state.status !== "all" && this.state.takes.at(-1)
     const takes = changed.filter(({ id, createdAt }) => !this.deleted.has(id) && !(last && createdAt < last.createdAt))
     if (takes.length) this.set({ takes: merge(this.state.takes, takes) })
   }
