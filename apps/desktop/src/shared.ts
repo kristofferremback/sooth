@@ -60,7 +60,7 @@ export interface StoneBridge {
   microphones(found: Microphones): void
   /** Whether the chosen one isn't connected, so that this take is recorded with the system's. */
   missing(take: number, isMissing: boolean): void
-  press(what: "start" | "finish" | "cancel" | "size" | "act" | "closeNotice"): void
+  press(what: "start" | "finish" | "cancel" | "size" | "settings" | "act" | "closeNotice"): void
   /** The pointer has the stone, by the point on the screen where it was pressed. */
   dragStart(from: Point): void
   dragMove(): void

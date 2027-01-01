@@ -40,6 +40,7 @@ case "tap":
     arguments.dropFirst().forEach { press($0, true) }
     arguments.dropFirst().reversed().forEach { press($0, false) }
   }
+case "move": mouse(.mouseMoved, CGPoint(x: numbers[0], y: numbers[1]))
 case "click":
   let point = CGPoint(x: numbers[0], y: numbers[1])
   mouse(.mouseMoved, point)

@@ -221,6 +221,7 @@ function start(): void {
 
   page.ipc.on("press", (_, what: Parameters<StoneBridge["press"]>[0]) => {
     if (what === "size") prefs.set({ size: NEXT_SIZE[prefs.get().size] })
+    else if (what === "settings") main.open("/settings")
     else dictation[what]()
   })
   page.ipc.on("audio", (_, take: number, pcm: ArrayBuffer) => dictation.audio(take, new Uint8Array(pcm)))

@@ -48,19 +48,13 @@ button {
   pointer-events: none;
 }
 
-#pebble {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-}
-
-#buttons {
+.buttons {
   display: flex;
   width: 123px;
   height: 40px;
 }
 
-#buttons button {
+.buttons button {
   display: grid;
   flex: 1;
   place-items: center;
@@ -68,11 +62,36 @@ button {
 }
 
 /* Not over his face. */
-#buttons button:hover:has(svg) {
+.buttons button:hover:has(svg) {
   background: rgb(255 255 255 / 0.12);
 }
 
-#buttons svg {
+/* At rest he is round, and what is beside his mouth is only there once the pointer is. */
+#rest:not(.reached) {
+  pointer-events: none;
+}
+
+#pebble {
+  pointer-events: auto;
+}
+
+#rest svg {
+  opacity: var(--sides, 0);
+}
+
+#next-size circle {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* What it doesn't show. */
+#next-size[data-size="minimal"] .line,
+#next-size:not([data-size="full"]) .text {
+  stroke-dasharray: 0.1 4.4;
+  opacity: 0.5;
+}
+
+.buttons svg {
   width: 20px;
   fill: none;
   stroke: currentColor;
@@ -81,7 +100,7 @@ button {
   stroke-linejoin: round;
 }
 
-#buttons button:active svg {
+.buttons button:active svg {
   opacity: 0.6;
 }
 
