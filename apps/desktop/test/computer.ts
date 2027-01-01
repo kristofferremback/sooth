@@ -50,6 +50,8 @@ export class Computer {
     // Opus isn't exact, so the words can't be told from the sound.
     computer.server.provider.hears = 1
     computer.server.openRouter.answer = () => completion("Zebra1.")
+    // The app looks for a new version as soon as it starts.
+    await computer.server.ready
     await computer.open()
     return computer
   }

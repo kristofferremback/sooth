@@ -1,13 +1,13 @@
-import type { Database } from "bun:sqlite"
 import type { Change } from "@sooth/protocol"
+import { atOneMoment, type Sql } from "./db"
+import { piecesAfter } from "./pieces"
+import { recordingsAfter } from "./recordings"
 
-/** Gives the account's next number to a change. Only in the transaction that makes it, so that no number goes missing. */
-export function nextNumber(db: Database, userId: string): number {
-  return db
-    .query<{ last_number: number }, [string]>(
-      "UPDATE users SET last_number = last_number + 1 WHERE id = ? RETURNING last_number",
-    )
-    .get(userId)!.last_number
+/** In order. */
+export function changesAfter(sql: Sql, userId: string, number: number, limit: number): Promise<Change[]> {
+  return atOneMoment(sql, async (tx) =>
+    [...(await piecesAfter(tx, userId, number, limit)), ...(await recordingsAfter(tx, userId, number, limit))]
+      .sort((a, b) => a.number - b.number)
+      .slice(0, limit),
+  )
 }
-
-export type Publish = (userId: string, change: Change) => void

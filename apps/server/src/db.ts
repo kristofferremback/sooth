@@ -1,348 +1,169 @@
-import { Database } from "bun:sqlite"
-import { mkdirSync } from "node:fs"
-import { join } from "node:path"
-import { toBase64 } from "@sooth/crypto"
-import type { Keys } from "./keys"
+import postgres from "postgres"
 
-export interface Store {
-  /** Backed up, so what is personal in it is locked with `keys`. */
-  db: Database
-  /** Never leaves this machine, and may be gone when the server starts. */
-  local: Database
-  keys: Keys
-}
+type Types = { bigint: number }
+/** One query or several, each on any connection. */
+export type Sql = postgres.Sql<Types>
+/** The same, or a transaction that someone else began. */
+export type Db = postgres.ISql<Types>
 
-export const DATABASE_FILE = "sooth.db"
-const LOCAL_FILE = "local.db"
-
-/** Applied in order; `user_version` is how many have run. Never edit one that has shipped. */
-const MIGRATIONS: (string | ((db: Database, keys: Keys) => void))[] = [
+/**
+ * Applied in order; `migrations` has those that have run. Never edit one that has shipped. The version before keeps
+ * running until the new one is ready, so it has to work with what is here too.
+ *
+ * Everything personal in the tables that are backed up is locked by the server: see keys.ts.
+ */
+const MIGRATIONS = [
   `
   CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
-    public_key BLOB,
-    settings TEXT NOT NULL DEFAULT '{}',
-    created_at INTEGER NOT NULL
-  ) STRICT;
+    id text PRIMARY KEY,
+    email text NOT NULL,
+    public_key bytea,
+    created_at bigint NOT NULL,
+    last_number bigint NOT NULL DEFAULT 0,
+    unlimited boolean NOT NULL
+  );
+  -- Left out of the backups: see keys.ts.
+  CREATE TABLE keys (
+    id text PRIMARY KEY,
+    -- Whose account it goes with, if any. Its own key is made before the account.
+    user_id text REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    key bytea NOT NULL
+    -- Postgres uses the room of a destroyed one again within minutes.
+  ) WITH (autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0);
+  CREATE INDEX keys_by_user ON keys(user_id);
   CREATE TABLE devices (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL,
-    last_used_at INTEGER,
-    revoked_at INTEGER
-  ) STRICT;
+    id text PRIMARY KEY,
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    kind text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    created_at bigint NOT NULL,
+    last_used_at bigint
+  );
   CREATE INDEX devices_by_user ON devices(user_id);
+  -- Left out of the backups. Nobody misses a request that is gone.
   CREATE TABLE device_requests (
-    device_code_hash TEXT PRIMARY KEY,
-    user_code TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
-    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL
-  ) STRICT;
+    device_code_hash text PRIMARY KEY,
+    user_code text NOT NULL UNIQUE,
+    name text NOT NULL,
+    kind text NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
+    user_id text REFERENCES users(id) ON DELETE CASCADE,
+    expires_at bigint NOT NULL,
+    sealed_key bytea
+  );
+  -- Left out of the backups.
+  CREATE TABLE email_codes (
+    id_hash text PRIMARY KEY,
+    -- Hashes that only the server can make, to count what was sent to an inbox or for a visitor.
+    inbox text NOT NULL,
+    visitor text,
+    sent_at bigint NOT NULL,
+    guesses integer NOT NULL DEFAULT 0,
+    -- Both null before it was sent and after it expired.
+    email text,
+    code text
+  );
   CREATE TABLE invites (
-    token TEXT PRIMARY KEY,
-    email TEXT NOT NULL,
-    created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    accepted_at INTEGER
-  ) STRICT;
-  CREATE INDEX invites_by_email ON invites(email);
+    token text PRIMARY KEY,
+    email text NOT NULL,
+    created_by text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at bigint NOT NULL,
+    expires_at bigint NOT NULL
+  );
+  CREATE TABLE waitlist (
+    id text PRIMARY KEY,
+    email text NOT NULL,
+    created_at bigint NOT NULL
+  );
   CREATE TABLE recordings (
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    id TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    duration_ms INTEGER NOT NULL,
-    transcription_model TEXT NOT NULL,
-    cleanup_model TEXT NOT NULL,
-    cleanup_level TEXT NOT NULL,
-    audio_key TEXT NOT NULL,
-    audio_bytes INTEGER NOT NULL,
-    payload BLOB NOT NULL,
-    PRIMARY KEY (user_id, id)
-  ) STRICT;
-  CREATE INDEX recordings_by_time ON recordings(user_id, created_at DESC, id DESC);
-  `,
-  `
-  CREATE TABLE usage (
-    id INTEGER PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    take_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    kind TEXT NOT NULL,
-    model TEXT NOT NULL,
-    audio_ms INTEGER NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost_usd REAL NOT NULL
-  ) STRICT;
-  CREATE INDEX usage_by_time ON usage(created_at);
-  `,
-  // Settings that the server could read are gone. The devices keep them in pieces, which it can't.
-  `
-  ALTER TABLE users DROP COLUMN settings;
-  ALTER TABLE users ADD COLUMN last_number INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE recordings ADD COLUMN number INTEGER NOT NULL DEFAULT 0;
-  UPDATE recordings SET number = place FROM (
-    SELECT rowid AS row, row_number() OVER (PARTITION BY user_id ORDER BY created_at, id) AS place FROM recordings
-  ) WHERE recordings.rowid = row;
-  UPDATE users SET last_number = (SELECT count(*) FROM recordings WHERE user_id = users.id);
-  CREATE UNIQUE INDEX recordings_by_number ON recordings(user_id, number);
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id text NOT NULL,
+    -- The first number it had, which gives the order they were made in.
+    place bigint NOT NULL,
+    number bigint NOT NULL,
+    audio_key text NOT NULL,
+    content bytea NOT NULL,
+    PRIMARY KEY (user_id, id),
+    UNIQUE (user_id, place),
+    UNIQUE (user_id, number)
+  );
   CREATE TABLE deleted_recordings (
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    id TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    PRIMARY KEY (user_id, id)
-  ) STRICT;
-  CREATE UNIQUE INDEX deleted_recordings_by_number ON deleted_recordings(user_id, number);
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id text NOT NULL,
+    number bigint NOT NULL,
+    PRIMARY KEY (user_id, id),
+    UNIQUE (user_id, number)
+  );
   CREATE TABLE pieces (
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    id TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    version INTEGER NOT NULL,
-    content BLOB,
-    PRIMARY KEY (user_id, id)
-  ) STRICT;
-  CREATE UNIQUE INDEX pieces_by_number ON pieces(user_id, number);
-  `,
-  `
-  ALTER TABLE device_requests ADD COLUMN sealed_key BLOB;
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id text NOT NULL,
+    number bigint NOT NULL,
+    version bigint NOT NULL,
+    content bytea,
+    PRIMARY KEY (user_id, id),
+    UNIQUE (user_id, number)
+  );
   CREATE TABLE passkeys (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    locked_key BLOB NOT NULL,
-    created_at INTEGER NOT NULL
-  ) STRICT;
+    id text PRIMARY KEY,
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    locked_key bytea NOT NULL,
+    created_at bigint NOT NULL
+  );
   CREATE INDEX passkeys_by_user ON passkeys(user_id);
-  `,
-  // Everyone so far was invited. What someone used stays when they delete their account, without them.
-  `
-  ALTER TABLE users ADD COLUMN unlimited INTEGER NOT NULL DEFAULT 0;
-  UPDATE users SET unlimited = 1;
-  CREATE TABLE anonymous_usage (
-    id INTEGER PRIMARY KEY,
-    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-    free INTEGER NOT NULL,
-    take_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    kind TEXT NOT NULL,
-    model TEXT NOT NULL,
-    audio_ms INTEGER NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost_usd REAL NOT NULL
-  ) STRICT;
-  INSERT INTO anonymous_usage
-    SELECT id, user_id, 0, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd FROM usage;
-  DROP TABLE usage;
-  ALTER TABLE anonymous_usage RENAME TO usage;
+  -- Stays when an account is deleted, without it.
+  CREATE TABLE usage (
+    id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    user_id text REFERENCES users(id) ON DELETE SET NULL,
+    free boolean NOT NULL,
+    take_id text NOT NULL,
+    created_at bigint NOT NULL,
+    kind text NOT NULL,
+    model text NOT NULL,
+    audio_ms bigint NOT NULL,
+    input_tokens bigint NOT NULL,
+    output_tokens bigint NOT NULL,
+    cost_usd double precision NOT NULL
+  );
   CREATE INDEX usage_by_time ON usage(created_at);
   CREATE INDEX usage_by_user ON usage(user_id, created_at);
-  CREATE TABLE abandoned_blobs (key TEXT PRIMARY KEY) STRICT;
-  `,
-  lockEverything,
-  forgetSettings,
-  `
-  CREATE TABLE IF NOT EXISTS backup_check (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    -- Written just before a backup is tried, to find it in there.
-    marked_at INTEGER NOT NULL,
-    worked_at INTEGER
-  ) STRICT;
-  `,
-  `
-  CREATE TABLE IF NOT EXISTS waitlist (
-    id TEXT PRIMARY KEY,
-    email TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  ) STRICT;
+  CREATE TABLE abandoned_blobs (key text PRIMARY KEY);
   `,
 ]
 
-/** Recordings were saved with all the settings of their account, where only the models belong. */
-function forgetSettings(db: Database, keys: Keys): void {
-  type Row = { user_id: string; id: string; content: Uint8Array }
-  for (const { user_id, id, content } of db.query<Row, []>("SELECT user_id, id, content FROM recordings").all()) {
-    const keyId = `${user_id}/${id}`
-    // It was deleted after the backup that this database came from.
-    if (!keys.has(keyId)) continue
-    const { createdAt, durationMs, transcriptionModel, cleanupModel, cleanupLevel, audioBytes, payload } = JSON.parse(
-      keys.unlock(keyId, content).toString(),
-    )
-    const kept = { createdAt, durationMs, transcriptionModel, cleanupModel, cleanupLevel, audioBytes, payload }
-    db.query("UPDATE recordings SET content = ? WHERE user_id = ? AND id = ?").run(
-      keys.lock(keyId, Buffer.from(JSON.stringify(kept))),
-      user_id,
-      id,
-    )
-  }
+export function connect(url: string): Sql {
+  return postgres(url, {
+    types: { bigint: { to: 20, from: [20], parse: Number, serialize: String } },
+    onnotice: () => {},
+    // In seconds. It is back soon after a restart, and by default they wait up to 20 for it.
+    connect_timeout: 5,
+    backoff: () => 0.25 + Math.random() / 2,
+  })
 }
 
-/** From here on every `email`, `name`, `locked_key` and `content` are locked by the server. See keys.ts. */
-function lockEverything(db: Database, keys: Keys): void {
-  db.run(`
-    DROP TABLE device_requests;
-    DELETE FROM devices WHERE revoked_at IS NOT NULL;
-    ALTER TABLE devices DROP COLUMN revoked_at;
-    DELETE FROM invites WHERE accepted_at IS NOT NULL;
-    ALTER TABLE invites DROP COLUMN accepted_at;
-    DROP INDEX invites_by_email;
-    CREATE TABLE locked_recordings (
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      id TEXT NOT NULL,
-      -- The first number it had, which gives the order they were made in.
-      place INTEGER NOT NULL,
-      number INTEGER NOT NULL,
-      audio_key TEXT NOT NULL,
-      content BLOB NOT NULL,
-      PRIMARY KEY (user_id, id)
-    ) STRICT;
-  `)
-  const rows = <Row>(table: string) => db.query<Row, []>(`SELECT * FROM ${table}`).all()
-  for (const { id, email } of rows<{ id: string; email: string }>("users")) {
-    keys.create(id)
-    db.query("UPDATE users SET email = ? WHERE id = ?").run(keys.lockText(id, email), id)
-  }
-  for (const { token, created_by, email } of rows<{ token: string; created_by: string; email: string }>("invites")) {
-    const keyId = `${created_by}/${token}`
-    keys.create(keyId)
-    db.query("UPDATE invites SET email = ? WHERE token = ?").run(keys.lockText(keyId, email), token)
-  }
-  for (const { id, user_id, name } of rows<{ id: string; user_id: string; name: string }>("devices")) {
-    db.query("UPDATE devices SET name = ? WHERE id = ?").run(keys.lockText(user_id, name), id)
-  }
-  type Passkey = { id: string; user_id: string; name: string; locked_key: Uint8Array }
-  for (const { id, user_id, name, locked_key } of rows<Passkey>("passkeys")) {
-    db.query("UPDATE passkeys SET name = ?, locked_key = ? WHERE id = ?").run(
-      keys.lockText(user_id, name),
-      keys.lock(user_id, locked_key),
-      id,
-    )
-  }
-  type Piece = { user_id: string; id: string; content: Uint8Array }
-  for (const { user_id, id, content } of rows<Piece>("pieces WHERE content IS NOT NULL")) {
-    db.query("UPDATE pieces SET content = ? WHERE user_id = ? AND id = ?").run(keys.lock(user_id, content), user_id, id)
-  }
-  type Recording = {
-    user_id: string
-    id: string
-    created_at: number
-    duration_ms: number
-    transcription_model: string
-    cleanup_model: string
-    cleanup_level: string
-    audio_key: string
-    audio_bytes: number
-    payload: Uint8Array
-    number: number
-  }
-  const places = new Map<string, number>()
-  for (const row of rows<Recording>("recordings ORDER BY created_at, id")) {
-    const keyId = `${row.user_id}/${row.id}`
-    keys.create(keyId)
-    const place = (places.get(row.user_id) ?? 0) + 1
-    places.set(row.user_id, place)
-    const content = {
-      createdAt: row.created_at,
-      durationMs: row.duration_ms,
-      transcriptionModel: row.transcription_model,
-      cleanupModel: row.cleanup_model,
-      cleanupLevel: row.cleanup_level,
-      audioBytes: row.audio_bytes,
-      payload: toBase64(row.payload),
-    }
-    db.query(
-      "INSERT INTO locked_recordings (user_id, id, place, number, audio_key, content) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(row.user_id, row.id, place, row.number, row.audio_key, keys.lock(keyId, Buffer.from(JSON.stringify(content))))
-  }
-  db.run(`
-    DROP TABLE recordings;
-    ALTER TABLE locked_recordings RENAME TO recordings;
-    CREATE UNIQUE INDEX recordings_by_place ON recordings(user_id, place);
-    CREATE UNIQUE INDEX recordings_by_number ON recordings(user_id, number);
-  `)
-}
+/** For numbered changes that take several queries to read: one that came in between could be missed for good. */
+export const atOneMoment = <T>(sql: Sql, read: (tx: Db) => Promise<T>) =>
+  sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", read) as Promise<T>
 
-/** What was deleted after the backup that this database came from, or just before the server crashed. */
-function deleteWithoutKeys(db: Database, keys: Keys): void {
-  db.transaction(() => {
-    for (const { id } of db.query<{ id: string }, []>("SELECT id FROM users").all()) {
-      if (keys.has(id)) continue
-      db.query("INSERT OR IGNORE INTO abandoned_blobs (key) SELECT audio_key FROM recordings WHERE user_id = ?").run(id)
-      db.query("DELETE FROM users WHERE id = ?").run(id)
-    }
-    for (const { user_id, id } of db
-      .query<{ user_id: string; id: string }, []>("SELECT user_id, id FROM recordings")
-      .all()) {
-      if (!keys.has(`${user_id}/${id}`))
-        db.query("DELETE FROM recordings WHERE user_id = ? AND id = ?").run(user_id, id)
-    }
-    for (const { created_by, token } of db
-      .query<{ created_by: string; token: string }, []>("SELECT * FROM invites")
-      .all()) {
-      if (!keys.has(`${created_by}/${token}`)) db.query("DELETE FROM invites WHERE token = ?").run(token)
-    }
-    for (const { id } of db.query<{ id: string }, []>("SELECT id FROM waitlist").all()) {
-      if (!keys.has(id)) db.query("DELETE FROM waitlist WHERE id = ?").run(id)
-    }
-  })()
+/** What only one server at a time may do, until its transaction ends. */
+const LOCKS = {
+  migrating: 1,
+  /** Finding an address means unlocking all of them, so the database can't keep one from getting in twice. */
+  addresses: 2,
+  /** There is a limit to how many are sent. */
+  emailCodes: 3,
 }
+export const takeTurns = (tx: Db, what: keyof typeof LOCKS) => tx`SELECT pg_advisory_xact_lock(${LOCKS[what]})`
 
-/** What only this machine has: the keys, and requests to connect a device, which nobody misses when they are gone. */
-export function openLocalDatabase(dataDir: string): Database {
-  mkdirSync(dataDir, { recursive: true })
-  const local = new Database(join(dataDir, LOCAL_FILE), { strict: true })
-  // A log would keep destroyed keys for a while.
-  local.run("PRAGMA journal_mode = DELETE")
-  local.run("PRAGMA secure_delete = ON")
-  local.run(`
-    CREATE TABLE IF NOT EXISTS device_requests (
-      device_code_hash TEXT PRIMARY KEY,
-      user_code TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied')),
-      user_id TEXT,
-      expires_at INTEGER NOT NULL,
-      sealed_key BLOB
-    ) STRICT
-  `)
-  return local
-}
-
-export function openDatabase(dataDir: string, keys: Keys): Database {
-  const db = new Database(join(dataDir, DATABASE_FILE), { strict: true })
-  db.run("PRAGMA busy_timeout = 5000")
-  db.run("PRAGMA journal_mode = WAL")
-  db.run("PRAGMA synchronous = NORMAL")
-  db.run("PRAGMA foreign_keys = ON")
-  // Or what was deleted, such as settings from before they were sealed, stays readable in the file and its backups.
-  db.run("PRAGMA secure_delete = ON")
-  const { user_version: version } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!
-  if (version > MIGRATIONS.length) throw new Error(`Database is at version ${version}, newer than this server`)
-  for (let i = version; i < MIGRATIONS.length; i++) {
-    db.transaction(() => {
-      const migration = MIGRATIONS[i]!
-      if (typeof migration === "string") db.run(migration)
-      else migration(db, keys)
-      db.run(`PRAGMA user_version = ${i + 1}`)
-    })()
-  }
-  const accounts = db.query<{ id: string }, []>("SELECT id FROM users").all()
-  if (accounts.length && !accounts.some(({ id }) => keys.has(id))) {
-    // Going on would delete them all.
-    throw new Error(
-      `None of the accounts in ${DATABASE_FILE} has a key. To look for copies in the bucket again, remove ${LOCAL_FILE}. ` +
-        `If every account was deleted after this backup was made, remove ${DATABASE_FILE} instead.`,
-    )
-  }
-  deleteWithoutKeys(db, keys)
-  return db
+export async function migrate(sql: Sql): Promise<void> {
+  await sql.begin(async (tx) => {
+    await takeTurns(tx, "migrating")
+    await tx`CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY)`
+    const [last] = await tx<{ version: number }[]>`SELECT coalesce(max(version), 0) AS version FROM migrations`
+    for (let version = last!.version + 1; version <= MIGRATIONS.length; version++) {
+      await tx.unsafe(MIGRATIONS[version - 1]!)
+      await tx`INSERT INTO migrations (version) VALUES (${version})`
+    }
+  })
 }

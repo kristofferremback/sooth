@@ -69,7 +69,7 @@ export class Take {
   readonly over = this.ended.promise
 
   constructor(
-    private readonly options: TakeOptions,
+    readonly options: TakeOptions,
     private readonly deps: TakeDeps,
   ) {
     const words = {
@@ -151,12 +151,13 @@ export class Take {
     this.completeWhenReceived()
   }
 
-  cancel(): void {
+  /** Resolves when nothing of it is stored any more. */
+  async cancel(): Promise<void> {
     const { saving } = this
     this.abandon()
     if (!saving) return
     const { userId, id } = this.options
-    void saving
+    await saving
       .catch(() => {})
       .then(() => this.deps.discard(userId, id))
       .catch((error) => this.deps.log("discard_failed", { takeId: id, ...describeError(error) }))

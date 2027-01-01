@@ -1,35 +1,27 @@
 import type { Waiting } from "@sooth/protocol"
-import type { Store } from "./db"
+import type { Db } from "./db"
 import { newId } from "./ids"
+import { createKey, destroyKey, lockText, unlockText } from "./keys"
 
-/** Once for each address. It stays until someone invites it or takes it off. */
-export function joinWaitlist(store: Store, email: string): void {
-  const { db, keys } = store
-  db.transaction(() => {
-    if (listWaiting(store).some((waiting) => waiting.email === email)) return
-    const id = newId("wait")
-    keys.create(id)
-    db.query("INSERT INTO waitlist (id, email, created_at) VALUES (?, ?, ?)").run(
-      id,
-      keys.lockText(id, email),
-      Date.now(),
-    )
-  })()
+/** Once for each address. It stays until someone invites it or takes it off. Only in turn with the addresses. */
+export async function joinWaitlist(tx: Db, email: string): Promise<void> {
+  if ((await listWaiting(tx)).some((waiting) => waiting.email === email)) return
+  const id = newId("wait")
+  const key = await createKey(tx, id, null)
+  await tx`INSERT INTO waitlist (id, email, created_at) VALUES (${id}, ${lockText(key, email)}, ${Date.now()})`
 }
 
 /** Whoever waited longest comes first. */
-export function listWaiting({ db, keys }: Store): Waiting[] {
-  return db
-    .query<{ id: string; email: string; created_at: number }, []>("SELECT * FROM waitlist ORDER BY created_at")
-    .all()
-    .map(({ id, email, created_at }) => ({ id, email: keys.unlockText(id, email), createdAt: created_at }))
+export async function listWaiting(db: Db): Promise<Waiting[]> {
+  const rows = await db<(Waiting & { key: Uint8Array })[]>`
+    SELECT id, email, created_at AS "createdAt", key FROM waitlist JOIN keys USING (id) ORDER BY created_at`
+  return rows.map(({ key, email, ...waiting }) => ({ ...waiting, email: unlockText(key, email) }))
 }
 
-export function leaveWaitlist(store: Store, who: { id: string } | { email: string }): boolean {
-  const { db, keys } = store
-  const waiting = listWaiting(store).find(({ id, email }) => ("id" in who ? id === who.id : email === who.email))
+export async function leaveWaitlist(tx: Db, who: { id: string } | { email: string }): Promise<boolean> {
+  const waiting = (await listWaiting(tx)).find(({ id, email }) => ("id" in who ? id === who.id : email === who.email))
   if (!waiting) return false
-  db.query("DELETE FROM waitlist WHERE id = ?").run(waiting.id)
-  keys.destroy(waiting.id)
+  await tx`DELETE FROM waitlist WHERE id = ${waiting.id}`
+  await destroyKey(tx, waiting.id)
   return true
 }

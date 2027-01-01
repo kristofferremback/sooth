@@ -7,10 +7,10 @@ import {
   type TakeErrorCode,
   type UsageLine,
 } from "@sooth/protocol"
-import type { Store } from "./db"
+import type { Db, Sql } from "./db"
 import { HttpError } from "./http"
 import { describeError, type Log } from "./log"
-import { findUser, type User } from "./users"
+import { findUser, lockUser, type User } from "./users"
 
 /** One request to a provider, or one connection to it. */
 export type Use =
@@ -29,136 +29,121 @@ const OWN_LEAST_MS = 60_000
 /** What everyone costs. It has no content, and stays when a recording or an account is deleted. */
 export class Usage {
   constructor(
-    private readonly store: Store,
+    private readonly sql: Sql,
     private readonly freeMonthlyUsd: number,
     private readonly log: Log,
   ) {}
 
   meter(userId: string, takeId: string): Meter {
     return (use) => {
-      try {
-        this.count(userId, takeId, use)
-      } catch (error) {
-        // Nobody should lose what they said because it couldn't be counted.
-        this.log("usage_failed", { takeId, ...describeError(error) })
-      }
+      // Nobody should wait for this, or lose what they said because it couldn't be counted.
+      count(this.sql, userId, takeId, use).catch((error: unknown) =>
+        this.log("usage_failed", { takeId, ...describeError(error) }),
+      )
     }
   }
 
-  /** Gives the number of the row. */
-  private count(userId: string, takeId: string, use: Use): number | bigint {
-    const { audioMs, inputTokens, outputTokens } = { audioMs: 0, inputTokens: 0, outputTokens: 0, ...use }
-    return this.store.db
-      .query(
-        // The account may have been deleted since.
-        `INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens,
-           cost_usd)
-         SELECT users.id, coalesce(NOT unlimited, 1), ?, ?, ?, ?, ?, ?, ?, ?
-         FROM (SELECT ? AS id) AS wanted LEFT JOIN users ON users.id = wanted.id`,
-      )
-      .run(takeId, Date.now(), use.kind, use.model, Math.round(audioMs), inputTokens, outputTokens, use.costUsd, userId)
-      .lastInsertRowid
-  }
-
   /** Null for someone without a limit. Months are in UTC, so that travelling doesn't start a new one. */
-  allowance({ id, unlimited }: User): FreeAllowance | null {
+  async allowance({ id, unlimited }: User): Promise<FreeAllowance | null> {
     if (unlimited) return null
     const { from, to } = thisMonth()
-    const { usedMs } = this.store.db
-      .query<{ usedMs: number }, [string, number]>(
-        `SELECT coalesce(sum(audio_ms), 0) AS usedMs FROM usage
-         WHERE user_id = ? AND created_at >= ? AND model != '${OWN_MODEL.id}'`,
-      )
-      .get(id, from)!
-    return { usedMs, limitMs: FREE_MONTHLY_MS, renewsAt: to }
+    const [used] = await this.sql<{ ms: number }[]>`
+      SELECT coalesce(sum(audio_ms), 0)::bigint AS ms FROM usage
+      WHERE user_id = ${id} AND created_at >= ${from} AND model != ${OWN_MODEL.id}`
+    return { usedMs: used!.ms, limitMs: FREE_MONTHLY_MS, renewsAt: to }
   }
 
   /** Why this account can't start this take, if it can't. */
-  refusal(user: User, takeId: string): Extract<TakeErrorCode, `free_${string}`> | null {
-    const allowance = this.allowance(user)
-    if (!allowance || this.isGoingOn(user, takeId)) return null
+  async refusal(user: User, takeId: string): Promise<Extract<TakeErrorCode, `free_${string}`> | null> {
+    const allowance = await this.allowance(user)
+    if (!allowance || (await this.isGoingOn(user, takeId))) return null
     if (allowance.usedMs >= allowance.limitMs) return "free_hour_used"
-    return this.freeIsUsedUp() ? "free_budget_used" : null
+    return (await this.freeIsUsedUp()) ? "free_budget_used" : null
   }
 
   /**
    * Counts a recording that someone's own models wrote, before it is saved, so that many at once don't pass together.
    * Throws when there is no room for it. The function that this returns takes it back.
    */
-  countOwn(userId: string, takeId: string, durationMs: number): () => void {
-    const { db } = this.store
-    const { usedMs } = db
-      .query<{ usedMs: number }, [string, number]>(
-        `SELECT coalesce(sum(max(audio_ms, ${OWN_LEAST_MS})), 0) AS usedMs FROM usage
-         WHERE user_id = ? AND created_at >= ? AND model = '${OWN_MODEL.id}'`,
-      )
-      .get(userId, Date.now() - OWN_DAILY_MS)!
-    if (usedMs + Math.max(durationMs, OWN_LEAST_MS) > OWN_DAILY_MS)
-      throw new HttpError(429, "too_much", "That is more than a day of audio in a day")
-    const row = this.count(userId, takeId, { kind: "speech", model: OWN_MODEL.id, audioMs: durationMs, costUsd: 0 })
-    return () => void db.query("DELETE FROM usage WHERE id = ?").run(row)
+  async countOwn(userId: string, takeId: string, durationMs: number): Promise<() => Promise<void>> {
+    const row = await this.sql.begin(async (tx) => {
+      await lockUser(tx, userId)
+      const [used] = await tx<{ ms: number }[]>`
+        SELECT coalesce(sum(greatest(audio_ms, ${OWN_LEAST_MS})), 0)::bigint AS ms FROM usage
+        WHERE user_id = ${userId} AND created_at >= ${Date.now() - OWN_DAILY_MS} AND model = ${OWN_MODEL.id}`
+      if (used!.ms + Math.max(durationMs, OWN_LEAST_MS) > OWN_DAILY_MS)
+        throw new HttpError(429, "too_much", "That is more than a day of audio in a day")
+      return count(tx, userId, takeId, { kind: "speech", model: OWN_MODEL.id, audioMs: durationMs, costUsd: 0 })
+    })
+    return async () => void (await this.sql`DELETE FROM usage WHERE id = ${row}`)
   }
 
-  mayTidyUp({ id, unlimited }: User): boolean {
+  async mayTidyUp({ id, unlimited }: User): Promise<boolean> {
     if (unlimited) return true
-    const { costUsd } = this.store.db
-      .query<{ costUsd: number }, [string, number]>(
-        "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE user_id = ? AND created_at >= ?",
-      )
-      .get(id, thisMonth().from)!
-    return costUsd < FREE_PERSON_USD && !this.freeIsUsedUp()
+    try {
+      const [cost] = await this.sql<{ usd: number }[]>`
+        SELECT coalesce(sum(cost_usd), 0) AS usd FROM usage WHERE user_id = ${id} AND created_at >= ${thisMonth().from}`
+      return cost!.usd < FREE_PERSON_USD && !(await this.freeIsUsedUp())
+    } catch (error) {
+      // They still get what they said, as they said it.
+      this.log("usage_failed", describeError(error))
+      return false
+    }
   }
 
   /**
    * This take was allowed to start, and comes back after the server restarted or gave up waiting for it. What someone's
    * own models wrote was never asked about, so it says nothing.
    */
-  private isGoingOn({ id }: User, takeId: string): boolean {
-    const last = this.store.db
-      .query<{ takeId: string }, [string]>(
-        `SELECT take_id AS takeId FROM usage WHERE user_id = ? AND kind = 'speech' AND model != '${OWN_MODEL.id}'
-         ORDER BY id DESC LIMIT 1`,
-      )
-      .get(id)
+  private async isGoingOn({ id }: User, takeId: string): Promise<boolean> {
+    const [last] = await this.sql<{ takeId: string }[]>`
+      SELECT take_id AS "takeId" FROM usage
+      WHERE user_id = ${id} AND kind = 'speech' AND model != ${OWN_MODEL.id} ORDER BY id DESC LIMIT 1`
     if (last?.takeId !== takeId) return false
-    const { heardMs } = this.store.db
-      .query<{ heardMs: number }, [string, string]>(
-        "SELECT sum(audio_ms) AS heardMs FROM usage WHERE user_id = ? AND take_id = ?",
-      )
-      .get(id, takeId)!
+    const [heard] = await this.sql<{ ms: number }[]>`
+      SELECT sum(audio_ms)::bigint AS ms FROM usage WHERE user_id = ${id} AND take_id = ${takeId}`
     // Or one take could go on forever.
-    return heardMs < MAX_TAKE_MS
+    return heard!.ms < MAX_TAKE_MS
   }
 
   /** Everyone without an invite has together cost what this server gives away in a month. */
-  private freeIsUsedUp(): boolean {
-    const { costUsd } = this.store.db
-      .query<{ costUsd: number }, [number]>(
-        "SELECT coalesce(sum(cost_usd), 0) AS costUsd FROM usage WHERE free AND created_at >= ?",
-      )
-      .get(thisMonth().from)!
-    return costUsd >= this.freeMonthlyUsd
+  private async freeIsUsedUp(): Promise<boolean> {
+    const [cost] = await this.sql<{ usd: number }[]>`
+      SELECT coalesce(sum(cost_usd), 0) AS usd FROM usage WHERE free AND created_at >= ${thisMonth().from}`
+    return cost!.usd >= this.freeMonthlyUsd
   }
 
   /** From `from` until just before `to`, for one user or for everyone who used something. Those who cost most first. */
-  between(from: number, to: number, userId: string | null): PersonUsage[] {
-    const rows = this.store.db
-      .query<UsageLine & { user_id: string | null }, { from: number; to: number; userId: string | null }>(
-        `SELECT user_id, kind, model, COUNT(DISTINCT take_id) AS takes, SUM(audio_ms) AS audioMs,
-           SUM(input_tokens) AS inputTokens, SUM(output_tokens) AS outputTokens, SUM(cost_usd) AS costUsd
-         FROM usage WHERE created_at >= $from AND created_at < $to AND ($userId IS NULL OR user_id = $userId)
-         GROUP BY user_id, kind, model ORDER BY kind, costUsd DESC`,
-      )
-      .all({ from, to, userId })
-    const people = Map.groupBy(rows, ({ user_id }) => user_id)
-    const cost = ({ lines }: PersonUsage) => lines.reduce((sum, { costUsd }) => sum + costUsd, 0)
-    return [...people]
-      .map(([id, own]) => ({
-        email: id && findUser(this.store, id)!.email,
+  async between(from: number, to: number, userId: string | null): Promise<PersonUsage[]> {
+    const rows = await this.sql<(UsageLine & { user_id: string | null })[]>`
+      SELECT user_id, kind, model, count(DISTINCT take_id) AS takes, sum(audio_ms)::bigint AS "audioMs",
+        sum(input_tokens)::bigint AS "inputTokens", sum(output_tokens)::bigint AS "outputTokens",
+        sum(cost_usd) AS "costUsd"
+      FROM usage WHERE created_at >= ${from} AND created_at < ${to} ${userId ? this.sql`AND user_id = ${userId}` : this.sql``}
+      GROUP BY user_id, kind, model ORDER BY kind, "costUsd" DESC`
+    const people = await Promise.all(
+      [...Map.groupBy(rows, ({ user_id }) => user_id)].map(async ([id, own]) => ({
+        // Theirs may have been deleted since.
+        email: (id && (await findUser(this.sql, id))?.email) || null,
         lines: own.map(({ user_id: _, ...line }) => line),
-      }))
-      .sort((a, b) => cost(b) - cost(a))
+      })),
+    )
+    const cost = ({ lines }: PersonUsage) => lines.reduce((sum, { costUsd }) => sum + costUsd, 0)
+    return people.sort((a, b) => cost(b) - cost(a))
   }
+}
+
+/** Gives the id of the row. */
+async function count(db: Db, userId: string, takeId: string, use: Use): Promise<number> {
+  const { audioMs, inputTokens, outputTokens } = { audioMs: 0, inputTokens: 0, outputTokens: 0, ...use }
+  // The account may have been deleted since.
+  const [row] = await db<{ id: number }[]>`
+    INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd)
+    SELECT users.id, coalesce(NOT unlimited, true), ${takeId}, ${Date.now()}, ${use.kind}, ${use.model},
+      ${Math.round(audioMs)}, ${inputTokens}, ${outputTokens}, ${use.costUsd}
+    FROM (SELECT ${userId} AS id) AS wanted LEFT JOIN users ON users.id = wanted.id
+    RETURNING id`
+  return row!.id
 }
 
 function thisMonth(): { from: number; to: number } {

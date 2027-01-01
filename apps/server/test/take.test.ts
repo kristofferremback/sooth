@@ -71,11 +71,8 @@ test("should stream live words, then the result, then a recording only the recov
   expect(new TextDecoder().decode(opus.subarray(0, 4))).toBe("OggS")
   expect(await opusDurationMs(opus)).toBeCloseTo(1200, -2)
 
-  for (const file of ["sooth.db", "sooth.db-wal", join("blobs", server.blobs()[0]!)]) {
-    const bytes = readFileSync(join(server.dir, file)).toString("latin1").toLowerCase()
-    expect(bytes).not.toContain("zebra")
-    expect(bytes).not.toContain("getuserbyid")
-    expect(bytes).not.toContain("oggs")
+  for (const bytes of [await server.stored(), readFileSync(join(server.blobDir, server.blobs()[0]!), "latin1")]) {
+    expect(bytes).not.toMatch(/zebra|getuserbyid|oggs/i)
   }
 })
 

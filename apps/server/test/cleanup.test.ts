@@ -374,7 +374,7 @@ test("should only clean again what comes after the first change to what was hear
     url: openRouter.url,
     apiKey: "",
     meter: () => {},
-    allowed: () => true,
+    allowed: async () => true,
     log: () => {},
   }
   const input = { words: [], mishearings: [], phrases: [], context: takeContextSchema.parse({}) }

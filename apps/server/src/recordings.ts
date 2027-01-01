@@ -10,11 +10,11 @@ import {
 } from "@sooth/protocol"
 import type { SealedRecording } from "@sooth/protocol/sealed-recording"
 import type { Blobs } from "./blobs"
-import { nextNumber, type Publish } from "./changes"
-import type { Store } from "./db"
+import type { Db, Sql } from "./db"
 import { HttpError } from "./http"
+import { createKey, destroyKey, lock, unlock } from "./keys"
 import { describeError, type Log } from "./log"
-import { findUser } from "./users"
+import { lockUser, nextNumber } from "./users"
 
 export interface FinishedTake {
   userId: string
@@ -39,171 +39,162 @@ interface Row {
   place: number
   number: number
   content: Uint8Array
+  key: Uint8Array
 }
-const COLUMNS = "id, place, number, content"
 /** What a row has locked. The payload in it is also sealed to a key that the server doesn't have. */
 type Content = Omit<RecordingSummary, "id" | "place" | "number">
 
 const keyId = (userId: string, id: string) => `${userId}/${id}`
 const audioKey = (userId: string, id: string) => `${userId}/${id}.opus.sealed`
 
+const rowsOf = (db: Db, userId: string) => db`
+  SELECT recordings.id, place, number, content, key FROM recordings
+  JOIN keys ON keys.id = recordings.user_id || '/' || recordings.id WHERE recordings.user_id = ${userId}`
+
+const lockContent = (key: Uint8Array, content: Content) => lock(key, Buffer.from(JSON.stringify(content)))
+
+function unlockRow({ key, content, ...row }: Row): RecordingSummary {
+  return { ...row, ...(JSON.parse(unlock(key, content).toString()) as Content) }
+}
+
+async function findRow(db: Db, userId: string, id: string): Promise<Row | undefined> {
+  const [row] = await db<Row[]>`${rowsOf(db, userId)} AND recordings.id = ${id}`
+  return row
+}
+
+/** Whether it is there, or was. */
+async function isKnown(db: Db, userId: string, id: string): Promise<boolean> {
+  const { count } = await db`
+    SELECT 1 FROM recordings WHERE user_id = ${userId} AND id = ${id}
+    UNION ALL SELECT 1 FROM deleted_recordings WHERE user_id = ${userId} AND id = ${id}`
+  return count > 0
+}
+
+/** In the order they changed. */
+export async function recordingsAfter(db: Db, userId: string, number: number, limit: number): Promise<Change[]> {
+  const takes = await db<Row[]>`${rowsOf(db, userId)} AND number > ${number} ORDER BY number LIMIT ${limit}`
+  const deleted = await db<{ number: number; id: string }[]>`
+    SELECT number, id FROM deleted_recordings WHERE user_id = ${userId} AND number > ${number}
+    ORDER BY number LIMIT ${limit}`
+  return [
+    ...takes.map((row): Change => ({ number: row.number, kind: "take", take: unlockRow(row) })),
+    ...deleted.map((row): Change => ({ kind: "deletedTake", ...row })),
+  ]
+}
+
 export class Recordings {
   constructor(
-    private readonly store: Store,
+    private readonly sql: Sql,
     private readonly blobs: Blobs,
     private readonly retryDelaysMs: readonly number[],
-    private readonly publish: Publish,
     private readonly log: Log,
   ) {}
 
   /** Saving a take that is already saved changes nothing. */
   async save(take: FinishedTake): Promise<void> {
-    if (this.find(take.userId, take.id)) return
+    if (await this.has(take.userId, take.id)) return
     const startedAt = performance.now()
     await this.add(take.userId, take.id, await sealTake(take))
     this.log("recording_saved", { recordingId: take.id, ms: Math.round(performance.now() - startedAt) })
   }
 
-  /** Whether it is there, or was. */
-  has(userId: string, id: string): boolean {
-    const deleted = this.store.db.query("SELECT 1 FROM deleted_recordings WHERE user_id = ? AND id = ?")
-    return this.find(userId, id) !== null || deleted.get(userId, id) !== null
+  has(userId: string, id: string): Promise<boolean> {
+    return isKnown(this.sql, userId, id)
   }
 
   /** False when it is there or was, or its owner is gone. */
   async add(userId: string, id: string, { about, audio }: SealedRecording): Promise<boolean> {
-    if (this.has(userId, id)) return false
+    if (await this.has(userId, id)) return false
     const seconds = about.durationMs / 1_000
     if (audio.length > AUDIO_BYTES + seconds * AUDIO_BYTES_PER_SECOND) {
       throw new HttpError(413, "audio_too_large", "That is more audio than the recording can have")
     }
     checkPayload(about.payload, about.durationMs)
-    const key = audioKey(userId, id)
+    const blob = audioKey(userId, id)
     const content: Content = { ...about, audioBytes: audio.length }
-    const added = await this.retry("recording_save", async () => {
-      await this.blobs.put(key, audio)
-      return this.store.db.transaction(() => {
-        if (this.find(userId, id)) return false
+    return this.retry("recording_save", async () => {
+      await this.blobs.put(blob, audio)
+      const added = await this.sql.begin(async (tx) => {
+        const owned = await lockUser(tx, userId)
+        if (await findRow(tx, userId, id)) return false
         // Either may have gone meanwhile.
-        if (this.has(userId, id) || !findUser(this.store, userId)) {
-          this.store.db.query("INSERT OR IGNORE INTO abandoned_blobs (key) VALUES (?)").run(key)
+        if (!owned || (await isKnown(tx, userId, id))) {
+          await tx`INSERT INTO abandoned_blobs (key) VALUES (${blob}) ON CONFLICT DO NOTHING`
           return false
         }
-        const number = nextNumber(this.store.db, userId)
-        this.store.keys.create(keyId(userId, id))
-        this.store.db
-          .query(`INSERT INTO recordings (user_id, id, place, number, audio_key, content) VALUES (?, ?, ?3, ?3, ?, ?)`)
-          .run(userId, id, number, key, this.lock(userId, id, content))
+        const number = await nextNumber(tx, userId)
+        const key = await createKey(tx, keyId(userId, id), userId)
+        await tx`
+          INSERT INTO recordings (user_id, id, place, number, audio_key, content)
+          VALUES (${userId}, ${id}, ${number}, ${number}, ${blob}, ${lockContent(key, content)})`
         return true
-      })()
+      })
+      if (!added) await this.sweep()
+      return added
     })
-    if (added) this.publishTake(userId, id)
-    return added
   }
 
   /** The newest first. */
-  list(userId: string, before: number | null, limit: number): RecordingPage {
-    const rows = this.store.db
-      .query<Row, [string, number, number]>(
-        `SELECT ${COLUMNS} FROM recordings WHERE user_id = ? AND place < ? ORDER BY place DESC LIMIT ?`,
-      )
-      .all(userId, before ?? Number.MAX_SAFE_INTEGER, limit + 1)
+  async list(userId: string, before: number | null, limit: number): Promise<RecordingPage> {
+    const rows = await this.sql<Row[]>`
+      ${rowsOf(this.sql, userId)} AND place < ${before ?? Number.MAX_SAFE_INTEGER}
+      ORDER BY place DESC LIMIT ${limit + 1}`
     const page = rows.slice(0, limit)
-    return {
-      recordings: page.map((row) => this.unlock(userId, row)),
-      next: rows.length > limit ? String(page.at(-1)!.place) : null,
-    }
+    return { recordings: page.map(unlockRow), next: rows.length > limit ? String(page.at(-1)!.place) : null }
   }
 
-  find(userId: string, id: string): RecordingSummary | null {
-    const row = this.store.db
-      .query<Row, [string, string]>(`SELECT ${COLUMNS} FROM recordings WHERE user_id = ? AND id = ?`)
-      .get(userId, id)
-    return row && this.unlock(userId, row)
-  }
-
-  private lock(userId: string, id: string, content: Content): Uint8Array {
-    return this.store.keys.lock(keyId(userId, id), Buffer.from(JSON.stringify(content)))
-  }
-
-  private unlock(userId: string, { id, place, number, content }: Row): RecordingSummary {
-    const json = this.store.keys.unlock(keyId(userId, id), content).toString()
-    return { id, place, number, ...(JSON.parse(json) as Content) }
+  async find(userId: string, id: string): Promise<RecordingSummary | null> {
+    const row = await findRow(this.sql, userId, id)
+    return row ? unlockRow(row) : null
   }
 
   /** False when there is no such recording. */
-  replacePayload(userId: string, id: string, next: NewPayload): boolean {
-    const found = this.store.db.transaction(() => {
-      const take = this.find(userId, id)
-      if (!take) return false
-      checkPayload(next.payload, take.durationMs)
-      const { id: _, place: __, number: ___, ...content } = take
-      this.store.db
-        .query("UPDATE recordings SET content = ?, number = ? WHERE user_id = ? AND id = ?")
-        .run(this.lock(userId, id, { ...content, ...next }), nextNumber(this.store.db, userId), userId, id)
+  replacePayload(userId: string, id: string, next: NewPayload): Promise<boolean> {
+    return this.sql.begin(async (tx) => {
+      await lockUser(tx, userId)
+      const row = await findRow(tx, userId, id)
+      if (!row) return false
+      const { id: _, place: __, number: ___, ...content } = unlockRow(row)
+      checkPayload(next.payload, content.durationMs)
+      await tx`
+        UPDATE recordings
+        SET content = ${lockContent(row.key, { ...content, ...next })}, number = ${await nextNumber(tx, userId)}
+        WHERE user_id = ${userId} AND id = ${id}`
       return true
-    })()
-    if (found) this.publishTake(userId, id)
-    return found
-  }
-
-  /** In the order they changed. */
-  after(userId: string, number: number, limit: number): Change[] {
-    const takes = this.store.db
-      .query<Row, [string, number, number]>(
-        `SELECT ${COLUMNS} FROM recordings WHERE user_id = ? AND number > ? ORDER BY number LIMIT ?`,
-      )
-      .all(userId, number, limit)
-      .map((row): Change => ({ number: row.number, kind: "take", take: this.unlock(userId, row) }))
-    const deleted = this.store.db
-      .query<{ number: number; id: string }, [string, number, number]>(
-        "SELECT number, id FROM deleted_recordings WHERE user_id = ? AND number > ? ORDER BY number LIMIT ?",
-      )
-      .all(userId, number, limit)
-      .map((row): Change => ({ kind: "deletedTake", ...row }))
-    return [...takes, ...deleted]
-  }
-
-  private publishTake(userId: string, id: string): void {
-    const take = this.find(userId, id)
-    if (take) this.publish(userId, { number: take.number, kind: "take", take })
+    })
   }
 
   /** The sealed Ogg Opus file. */
   async audio(userId: string, id: string): Promise<Uint8Array<ArrayBuffer> | null> {
-    const row = this.store.db
-      .query<{ audio_key: string }, [string, string]>("SELECT audio_key FROM recordings WHERE user_id = ? AND id = ?")
-      .get(userId, id)
-    return row && this.blobs.get(row.audio_key)
+    const [row] = await this.sql<{ audio_key: string }[]>`
+      SELECT audio_key FROM recordings WHERE user_id = ${userId} AND id = ${id}`
+    return row ? this.blobs.get(row.audio_key) : null
   }
 
   async remove(userId: string, id: string): Promise<void> {
-    const number = await this.retry("recording_remove", async () => {
+    await this.retry("recording_remove", async () => {
       await this.blobs.delete(audioKey(userId, id))
-      return this.store.db.transaction(() => {
-        const { changes } = this.store.db.query("DELETE FROM recordings WHERE user_id = ? AND id = ?").run(userId, id)
-        if (!changes) return null
-        const number = nextNumber(this.store.db, userId)
-        this.store.db
-          .query("INSERT OR REPLACE INTO deleted_recordings (user_id, id, number) VALUES (?, ?, ?)")
-          .run(userId, id, number)
-        this.store.keys.destroy(keyId(userId, id))
-        return number
-      })()
+      await this.sql.begin(async (tx) => {
+        await lockUser(tx, userId)
+        const { count } = await tx`DELETE FROM recordings WHERE user_id = ${userId} AND id = ${id}`
+        if (!count) return
+        await destroyKey(tx, keyId(userId, id))
+        await tx`
+          INSERT INTO deleted_recordings (user_id, id, number)
+          VALUES (${userId}, ${id}, ${await nextNumber(tx, userId)})`
+      })
     })
-    if (number !== null) this.publish(userId, { number, kind: "deletedTake", id })
   }
 
   /** Removes the audio of deleted accounts. What fails is tried again the next time. */
   async sweep(): Promise<void> {
-    const keys = this.store.db.query<{ key: string }, []>("SELECT key FROM abandoned_blobs").all()
-    for (const { key } of keys) {
-      try {
-        await this.blobs.delete(key)
-        this.store.db.query("DELETE FROM abandoned_blobs WHERE key = ?").run(key)
-      } catch (error) {
-        this.log("sweep_failed", describeError(error))
-      }
+    const failed = (error: unknown) => this.log("sweep_failed", describeError(error))
+    const keys = await this.sql<{ key: string }[]>`SELECT key FROM abandoned_blobs`.catch(failed)
+    for (const { key } of keys ?? []) {
+      await this.blobs
+        .delete(key)
+        .then(() => this.sql`DELETE FROM abandoned_blobs WHERE key = ${key}`)
+        .catch(failed)
     }
   }
 

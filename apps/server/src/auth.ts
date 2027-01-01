@@ -2,12 +2,13 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import { USER_HEADER, USER_PARAM } from "@sooth/protocol"
 import { z } from "zod"
 import type { AuthConfig, Config } from "./config"
-import type { Store } from "./db"
+import { takeTurns, type Sql } from "./db"
 import type { EmailCodes } from "./email-codes"
 import { HttpError, notFound, readBody } from "./http"
 import { hashSecret, newSecret } from "./ids"
 import { dropInvites } from "./invites"
 import type { Log } from "./log"
+import { notify } from "./notices"
 import { isTestLab } from "./test-lab"
 import { ensureUser, findUser, findUserId, type User } from "./users"
 import { joinWaitlist, leaveWaitlist } from "./waitlist"
@@ -34,7 +35,7 @@ export class Auth {
 
   constructor(
     private readonly config: Config,
-    private readonly store: Store,
+    private readonly sql: Sql,
     /** Null when sign-in is off. */
     private readonly signIn: { workOs: WorkOs; emailCodes: EmailCodes } | null,
     private readonly log: Log,
@@ -47,31 +48,34 @@ export class Auth {
   }
 
   /** A device by its bearer token, or else the signed-in browser. */
-  requireActor(req: Request): Actor {
+  async requireActor(req: Request): Promise<Actor> {
     if (req.headers.has("authorization")) return this.requireDevice(req)
-    return { user: this.requireBrowser(req), deviceId: null }
+    return { user: await this.requireBrowser(req), deviceId: null }
   }
 
-  private requireDevice(req: Request): Actor {
+  /** A browser that signs out can't be told apart from the account's others, so only its account counts. */
+  async isSignedIn(userId: string, deviceId: string | null): Promise<boolean> {
+    const { count } = deviceId
+      ? await this.sql`SELECT 1 FROM devices WHERE id = ${deviceId}`
+      : await this.sql`SELECT 1 FROM users WHERE id = ${userId}`
+    return count > 0
+  }
+
+  private async requireDevice(req: Request): Promise<Actor> {
     const token = req.headers.get("authorization")?.match(/^Bearer (sooth_.+)$/)?.[1]
-    const device =
-      token &&
-      this.store.db
-        .query<{ id: string; user_id: string; last_used_at: number | null }, [string]>(
-          "SELECT id, user_id, last_used_at FROM devices WHERE token_hash = ?",
-        )
-        .get(hashSecret(token))
-    const user = device && findUser(this.store, device.user_id)
+    const [device] = await this.sql<{ id: string; user_id: string; last_used_at: number | null }[]>`
+      SELECT id, user_id, last_used_at FROM devices WHERE token_hash = ${hashSecret(token ?? "")}`
+    const user = device && (await findUser(this.sql, device.user_id))
     if (!device || !user) throw new HttpError(401, "unauthorized", "This device isn't signed in")
     if (Date.now() - (device.last_used_at ?? 0) > LAST_USED_THROTTLE_MS) {
-      this.store.db.query("UPDATE devices SET last_used_at = ? WHERE id = ?").run(Date.now(), device.id)
+      await this.sql`UPDATE devices SET last_used_at = ${Date.now()} WHERE id = ${device.id}`
     }
     return { user, deviceId: device.id }
   }
 
-  requireBrowser(req: Request): User {
-    const userId = this.devEmail ? ensureUser(this.store, this.devEmail, true) : this.readSession(req)
-    const user = userId && findUser(this.store, userId)
+  async requireBrowser(req: Request): Promise<User> {
+    const userId = this.devEmail ? await this.devUser(this.devEmail) : this.readSession(req)
+    const user = userId && (await findUser(this.sql, userId))
     if (!user) throw new HttpError(401, "unauthorized", "Sign in first")
     // A socket is opened with a GET, and the browser lets every page do that.
     const reads = req.method === "GET" && !req.headers.has("upgrade")
@@ -82,6 +86,10 @@ export class Auth {
       throw new HttpError(409, "account_changed", "Another account signed in in this browser")
     }
     return user
+  }
+
+  private async devUser(email: string): Promise<string> {
+    return (await findUserId(this.sql, email)) ?? this.sql.begin((tx) => ensureUser(tx, email, true))
   }
 
   private requireOwnPage(req: Request): void {
@@ -136,7 +144,7 @@ export class Auth {
 
   /** The cookie for whoever has shown that this address is theirs. */
   private async startSession(email: string, auth: AuthConfig & { kind: "workos" }, testLab = false): Promise<string> {
-    const userId = this.admit(email, testLab)
+    const userId = await this.admit(email, testLab)
     if (!userId) {
       this.log("waitlisted")
       // Without an account here they could never delete the one there.
@@ -159,6 +167,11 @@ export class Auth {
     return this.safeNextPath(decodeURIComponent(encodedPath || "/app"))
   }
 
+  async logout({ id }: User): Promise<Response> {
+    await notify(this.sql, { kind: "signedOut", userId: id, deviceId: null })
+    return this.signedOut()
+  }
+
   /** Also for a browser whose account was just deleted. */
   signedOut(): Response {
     return noContent([this.cookie(SESSION_COOKIE, "", 0)])
@@ -168,17 +181,18 @@ export class Auth {
    * The user id, or null when this server only lets invited people in and this isn't one: they're on the waitlist then.
    * Google's test devices get in, with nothing to spend.
    */
-  private admit(email: string, testLab: boolean): string | null {
-    return this.store.db.transaction(() => {
-      const known = findUserId(this.store, email)
-      const unlimited = dropInvites(this.store, email) || this.config.ownerEmails.includes(email)
+  private admit(email: string, testLab: boolean): Promise<string | null> {
+    return this.sql.begin(async (tx) => {
+      await takeTurns(tx, "addresses")
+      const known = await findUserId(tx, email)
+      const unlimited = (await dropInvites(tx, email)) || this.config.ownerEmails.includes(email)
       if (!known && !unlimited && !testLab && this.config.freeMonthlyUsd === 0) {
-        joinWaitlist(this.store, email)
+        await joinWaitlist(tx, email)
         return null
       }
-      leaveWaitlist(this.store, { email })
-      return ensureUser(this.store, email, unlimited)
-    })()
+      await leaveWaitlist(tx, { email })
+      return ensureUser(tx, email, unlimited)
+    })
   }
 
   private readSession(req: Request): string | null {
@@ -212,7 +226,7 @@ function sign(payload: string, secret: string): string {
   return `${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`
 }
 
-export function signSession(userId: string, secret: string): string {
+function signSession(userId: string, secret: string): string {
   return sign(`${userId}.${Date.now() + SESSION_MS}`, secret)
 }
 

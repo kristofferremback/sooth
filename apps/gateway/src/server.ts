@@ -18,7 +18,7 @@ import { BRIEF_PROMPTS, FULL_PROMPTS } from "@sooth/server/cleanup-prompts"
 import { errorResponse, HttpError, MAX_JSON_BYTES, notFound, readBody } from "@sooth/server/http"
 import { consoleLog, describeError, type Log } from "@sooth/server/log"
 import { sealTake, type FinishedTake } from "@sooth/server/recordings"
-import { TakeSockets, type TakeSocketData } from "@sooth/server/take-socket"
+import { newTakeSocket, TakeSockets, type TakeSocketData } from "@sooth/server/take-socket"
 import { DEFAULT_TIMING, type Timing } from "@sooth/server/timing"
 import type { Certificate } from "./certificate"
 import type { GatewayConfig, Home, Link } from "./config"
@@ -57,7 +57,7 @@ export function textService({ text }: Pick<GatewayConfig, "text">, log: Log): Cl
     canStop: true,
     readsAhead: true,
     meter: () => {},
-    allowed: () => true,
+    allowed: async () => true,
     log,
   }
 }
@@ -69,7 +69,7 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
   const service = textService(config, log)
   const learning = new Aside()
   const takes = new TakeSockets({
-    ownerOf: (_, { sealTo }) => ({
+    ownerOf: async (_, { sealTo }) => ({
       id: sealTo?.userId ?? "",
       publicKey: sealTo ? fromBase64(sealTo.publicKey) : null,
       refusal: null,
@@ -117,13 +117,7 @@ export function startGateway(config: GatewayConfig, home: Home, deps: GatewayDep
       "/api/prompts": { GET: linked(() => Response.json(service.prompts)) },
       "/api/take": {
         GET: linked((req, link) => {
-          const data: TakeSocketData = {
-            kind: "take",
-            userId: link.hash,
-            take: null,
-            client: null,
-            heartbeat: undefined,
-          }
+          const data = newTakeSocket(link.hash)
           if (!server.upgrade(req, { data })) throw new HttpError(426, "upgrade_required", "Expected a WebSocket")
           return new Response()
         }),

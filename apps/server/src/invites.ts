@@ -1,82 +1,65 @@
 import type { Invite } from "@sooth/protocol"
-import type { Store } from "./db"
+import { takeTurns, type Db, type Sql } from "./db"
 import { newId } from "./ids"
+import { createKey, destroyKey, lockText, unlockText } from "./keys"
 import { leaveWaitlist } from "./waitlist"
 
 const INVITE_MS = 7 * 24 * 60 * 60 * 1000
 
-interface InviteRow {
-  token: string
-  email: string
-  created_by: string
-  created_at: number
-  expires_at: number
-}
 /** Part of the account that made it, so that it goes with that. */
-const keyId = ({ created_by, token }: Pick<InviteRow, "created_by" | "token">) => `${created_by}/${token}`
+const keyId = (createdBy: string, token: string) => `${createdBy}/${token}`
 
-export function createInvite(store: Store, baseUrl: string, createdBy: string, email: string): Invite {
-  const { db, keys } = store
+export async function createInvite(sql: Sql, baseUrl: string, createdBy: string, email: string): Promise<Invite> {
   const token = newId("inv")
   const createdAt = Date.now()
   const expiresAt = createdAt + INVITE_MS
-  const key = keyId({ created_by: createdBy, token })
-  db.transaction(() => {
-    dropInvites(store, email)
-    leaveWaitlist(store, { email })
-    keys.create(key)
-    db.query("INSERT INTO invites (token, email, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").run(
-      token,
-      keys.lockText(key, email),
-      createdBy,
-      createdAt,
-      expiresAt,
-    )
-  })()
+  await sql.begin(async (tx) => {
+    await takeTurns(tx, "addresses")
+    await dropInvites(tx, email)
+    await leaveWaitlist(tx, { email })
+    const key = await createKey(tx, keyId(createdBy, token), createdBy)
+    await tx`
+      INSERT INTO invites (token, email, created_by, created_at, expires_at)
+      VALUES (${token}, ${lockText(key, email)}, ${createdBy}, ${createdAt}, ${expiresAt})`
+  })
   return { token, url: inviteUrl(baseUrl, token), email, createdAt, expiresAt }
 }
 
-export function listInvites(store: Store, baseUrl: string): Invite[] {
-  return readInvites(store)
+export async function listInvites(db: Db, baseUrl: string): Promise<Invite[]> {
+  return (await readInvites(db))
     .filter(({ expiresAt }) => expiresAt > Date.now())
-    .map(({ row: _, ...invite }) => ({ ...invite, url: inviteUrl(baseUrl, invite.token) }))
+    .map((invite) => ({ ...invite, url: inviteUrl(baseUrl, invite.token) }))
 }
 
-export function deleteInvite(store: Store, token: string): boolean {
-  const invite = readInvites(store).find((invite) => invite.token === token)
-  if (invite) drop(store, invite.row)
-  return invite !== undefined
+export function deleteInvite(sql: Sql, token: string): Promise<boolean> {
+  return sql.begin((tx) => drop(tx, token))
 }
 
 /** Removes the invites of this address, and all that expired. True when it had one that was still good. */
-export function dropInvites(store: Store, email: string): boolean {
+export async function dropInvites(tx: Db, email: string): Promise<boolean> {
   let invited = false
-  for (const invite of readInvites(store)) {
+  for (const invite of await readInvites(tx)) {
     const good = invite.expiresAt > Date.now()
     if (good && invite.email !== email) continue
     invited ||= good
-    drop(store, invite.row)
+    await drop(tx, invite.token)
   }
   return invited
 }
 
 /** The newest first. */
-function readInvites({ db, keys }: Store): (Omit<Invite, "url"> & { row: InviteRow })[] {
-  return db
-    .query<InviteRow, []>("SELECT * FROM invites ORDER BY created_at DESC")
-    .all()
-    .map((row) => ({
-      token: row.token,
-      email: keys.unlockText(keyId(row), row.email),
-      createdAt: row.created_at,
-      expiresAt: row.expires_at,
-      row,
-    }))
+async function readInvites(db: Db): Promise<Omit<Invite, "url">[]> {
+  const rows = await db<(Omit<Invite, "url"> & { key: Uint8Array })[]>`
+    SELECT token, email, invites.created_at AS "createdAt", expires_at AS "expiresAt", key
+    FROM invites JOIN keys ON keys.id = created_by || '/' || token ORDER BY invites.created_at DESC`
+  return rows.map(({ key, email, ...invite }) => ({ ...invite, email: unlockText(key, email) }))
 }
 
-function drop({ db, keys }: Store, row: InviteRow): void {
-  db.query("DELETE FROM invites WHERE token = ?").run(row.token)
-  keys.destroy(keyId(row))
+/** False when there is no such invite. */
+async function drop(tx: Db, token: string): Promise<boolean> {
+  const [invite] = await tx<{ created_by: string }[]>`DELETE FROM invites WHERE token = ${token} RETURNING created_by`
+  if (invite) await destroyKey(tx, keyId(invite.created_by, token))
+  return invite !== undefined
 }
 
 function inviteUrl(baseUrl: string, token: string): string {
