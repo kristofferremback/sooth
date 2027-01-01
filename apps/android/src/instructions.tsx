@@ -5,7 +5,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react"
 import { StyleSheet } from "react-native"
 import { Tall } from "./one-stone"
 import { useTries } from "./tries"
-import { Field, FOOT, IconButton, StoneFoot } from "./ui"
+import { Field, IconButton, StoneFoot } from "./ui"
 
 /** What someone wants from the tidy-up. They can see what it does to their own recordings before they save it. */
 export function Instructions(props: {
@@ -29,7 +29,7 @@ export function Instructions(props: {
   }
   return (
     <>
-      <Tall under={FOOT}>
+      <Tall>
         {name}
         <Field
           label="How should your text turn out?"

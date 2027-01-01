@@ -41,6 +41,8 @@ export interface Inside {
 interface Thing {
   names: string[]
   at: [number, number]
+  /** Left, top, right and bottom. */
+  box: number[]
 }
 
 /** An emulator over adb. */
@@ -255,13 +257,13 @@ export class Phone {
       Math.round((top! + bottom!) / 2),
     ]
     const seen = await this.ask<{ text?: string; label?: string; at: number[] }[]>("tree")
-    if (seen.length) return seen.map(({ text, label, at }) => ({ names: [text ?? "", label ?? ""], at: middle(at) }))
+    if (seen.length) return seen.map(({ text, label, at }) => ({ names: [text ?? "", label ?? ""], at: middle(at), box: at }))
     const file = "/data/local/tmp/screen.xml"
     const xml = await this.shell(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} || true`)
     return Array.from(xml.matchAll(/<node [^>]*>/g), ([node]) => {
       const attribute = (name: string) => unescape(node.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? "")
-      const at = attribute("bounds").match(/\d+/g)!.map(Number)
-      return { names: [attribute("text"), attribute("content-desc")], at: middle(at) }
+      const box = attribute("bounds").match(/\d+/g)!.map(Number)
+      return { names: [attribute("text"), attribute("content-desc")], at: middle(box), box }
     })
   }
 
@@ -377,6 +379,11 @@ export class Phone {
     await this.shell(`cmd window user-rotation lock ${landscape ? 1 : 0}
       until ${turned}; do sleep 0.1; done
       while ${turning}; do sleep 0.1; done`)
+  }
+
+  /** How large someone has everything, and the text on top of that. Without them it is as it came. */
+  async enlarge(dotsPerInch?: number, text = 1): Promise<void> {
+    await this.shell(`wm density ${dotsPerInch ?? "reset"}; settings put system font_scale ${text}`)
   }
 
   /** As Android does it when it needs the memory. `am force-stop` would switch the service off for good. */

@@ -15,7 +15,6 @@ import { explain } from "./server"
 import {
   Failure,
   Field,
-  FOOT,
   IconButton,
   Input,
   MAY_MOVE,
@@ -328,7 +327,7 @@ function SnippetForm(props: {
   const problemOf = (field: keyof Snippet) => (problem?.field === field ? problem.problem : null)
   return (
     <Held id={id} order={order} foot>
-      <Tall under={FOOT}>
+      <Tall>
         <View style={styles.form}>
           <Field
             label="When you say"
@@ -371,7 +370,15 @@ function SnippetForm(props: {
           </>
         }
       >
-        <Words accessibilityLiveRegion="polite">{asking && "Remove this?"}</Words>
+        {/* It has its room before it is asked, so that the button stays where it is. */}
+        {!isNew && (
+          <Words style={styles.unasked} importantForAccessibility="no">
+            Remove this?
+          </Words>
+        )}
+        <Words style={styles.asked} accessibilityLiveRegion="polite">
+          {asking && "Remove this?"}
+        </Words>
       </StoneFoot>
     </Held>
   )
@@ -458,6 +465,8 @@ const styles = StyleSheet.create({
   centred: { alignItems: "center", justifyContent: "center" },
   circle: { width: 16, height: 16, borderWidth: 1.4, borderRadius: 8, borderColor: colors.quiet },
   asks: { backgroundColor: colors.danger },
+  unasked: { opacity: 0 },
+  asked: { ...StyleSheet.absoluteFill, left: 22 },
   checked: { backgroundColor: colors.primary },
   snippet: {
     minHeight: 48,

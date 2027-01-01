@@ -26,7 +26,7 @@ import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { ConfirmButton, Failure, FOOT, Input, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
+import { ConfirmButton, Failure, Input, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
 /** Something in the list, and what the stone holds when it is open. */
@@ -314,7 +314,7 @@ function useChoices(props: {
             row: opens(own, gateway.on ? gateway.name : `${gateway.name}, off`),
             held: (order: number) => (
               <Held key={own.id} id={own.id} order={order} foot close={close}>
-                <Tall under={FOOT}>
+                <Tall>
                   <Name {...own} close={close} />
                   <OwnModels live={live} gateway={gateway} save={save} />
                 </Tall>

@@ -14,6 +14,7 @@ beforeAll(async () => {
   phone = await Phone.connect()
   await phone.network(true)
   await phone.rotate(false)
+  await phone.enlarge()
   backend = await Backend.start(DEVICE_PORT)
 }, 180_000)
 
@@ -215,6 +216,42 @@ test("should keep the texts and send what waits after signing in again when the 
   await phone.until(({ unsent, signedIn }) => signedIn && unsent === 0, "the recording to be sent", 30_000)
   await phone.see(written(8, 9))
 })
+
+test("should keep its mouth clear of what is beside it, however large everything is", async () => {
+  await signIn()
+  backend.server.provider.hears = 5
+  await dictateTone()
+  await phone.openApp()
+  await giveRecoveryKey()
+  const beside = [/^Try your instructions on this/, "Transcribe again", "Delete", "Copy"]
+  const overlaps: string[] = []
+  try {
+    for (const [dotsPerInch, text] of [
+      [420, 1],
+      [480, 1.3],
+      [540, 1.5],
+    ] as const) {
+      await phone.enlarge(dotsPerInch, text)
+      await phone.openApp()
+      await phone.press(/ZEBRA5/)
+      await phone.see("Close")
+      // Once the stone is there. The button is larger than the mouth that is in the middle of it.
+      await Bun.sleep(1_000)
+      const { at, box } = await phone.see("Close")
+      const [width, height] = [(box[2]! - box[0]!) / 2 - (12 * dotsPerInch) / 160, (4 * dotsPerInch) / 160]
+      for (const name of beside) {
+        const [left, top, right, bottom] = (await phone.see(name)).box as [number, number, number, number]
+        const isBeside = right <= at[0] - width || left >= at[0] + width
+        if (isBeside || bottom <= at[1] - height || top >= at[1] + height) continue
+        overlaps.push(`${name}: ${dotsPerInch} dpi, text ${text}`)
+      }
+    }
+  } finally {
+    backend.server.provider.hears = null
+    await phone.enlarge()
+  }
+  expect(overlaps).toEqual([])
+}, 240_000)
 
 test("should transcribe again and delete a take once the phone has the recovery key", async () => {
   await signIn()

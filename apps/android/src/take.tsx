@@ -8,19 +8,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native"
 import { colors, ColorsProvider, onStone, useWide } from "./look"
 import { SaidText } from "./said-text"
 import { Held, Tall } from "./one-stone"
-import {
-  alignment,
-  Button,
-  ConfirmButton,
-  FOOT,
-  IconButton,
-  MAY_MOVE,
-  pebble,
-  Press,
-  StoneFoot,
-  Switch,
-  Words,
-} from "./ui"
+import { alignment, Button, ConfirmButton, IconButton, MAY_MOVE, pebble, Press, StoneFoot, Switch, Words } from "./ui"
 
 /** Beyond this the stone sets a text smaller. */
 const LONG = 280
@@ -194,7 +182,7 @@ export function HeldTake(props: HeldProps) {
   )
   return (
     <Held id={item.id} order={order} foot={!choice} chews={run && !done} close={close}>
-      {choice ? texts : <Tall under={FOOT}>{texts}</Tall>}
+      {choice ? texts : <Tall>{texts}</Tall>}
       {choice ? (
         <View style={styles.choice} accessibilityLiveRegion="polite">
           <Words size="small" voice="firm" color="quiet">

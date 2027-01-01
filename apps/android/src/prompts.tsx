@@ -7,7 +7,7 @@ import { useState, type Dispatch, type ReactNode, type SetStateAction } from "re
 import { StyleSheet, useWindowDimensions } from "react-native"
 import { Loading, Tall } from "./one-stone"
 import { useTries } from "./tries"
-import { ConfirmButton, Failure, Field, FOOT, IconButton, StoneFoot, Switch, useLoad, Words } from "./ui"
+import { ConfirmButton, Failure, Field, IconButton, StoneFoot, Switch, useLoad, Words } from "./ui"
 
 /** Everything that the models are told, for someone who wants to write it themselves. */
 export function WholePrompts(props: {
@@ -43,7 +43,7 @@ export function WholePrompts(props: {
   )
   return (
     <>
-      <Tall under={FOOT}>
+      <Tall>
         {name}
         {!prompts && !error && <Loading />}
         {(!!prompts || !!error) && <Switch label="What for" options={PROMPT_JOBS} value={id} onChange={setId} />}
