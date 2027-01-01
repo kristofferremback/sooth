@@ -293,6 +293,18 @@ button.mouth-place::after {
   line-height: 1.37;
 }
 
+.languages {
+  margin-top: 12px;
+}
+
+.languages > .about {
+  padding-inline: 18px;
+}
+
+.languages > * + * {
+  margin-top: 10px;
+}
+
 .choice {
   display: grid;
   gap: 8px;
