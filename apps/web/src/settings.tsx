@@ -117,7 +117,7 @@ export function SettingsList({ children }: { children: ReactNode }) {
 
 export function UsageRow({ free, live }: { free: Me["free"]; live: LiveAccount | null }) {
   const { count, failed } = useWordCount(live)
-  const about = [live && (count || !failed) && describeWordCount(count), free && describeAllowance(free)]
+  const about = [live && describeWordCount(count, failed), free && describeAllowance(free)]
   return <LinkRow icon="usage" name="Usage" about={about.filter(Boolean).join(" ") || null} href="/usage" />
 }
 
