@@ -116,11 +116,11 @@ const inWords = (n: number) => `${n.toLocaleString("en-GB")} word${n === 1 ? "" 
 /** Null where none were counted: the recordings may have been deleted before. */
 export const wordsIn = ({ months }: WordCount, month: string) => (months[month] ? inWords(months[month]) : null)
 
-/** `count` is null while nothing was ever counted, and the answer while there is nothing to tell. */
-export function describeWordCount(count: WordCount | null): string | null {
-  if (!count) return "Counting your words…"
+/** `count` is null while nothing was ever counted. There is always something to tell, so that nothing has to move for it. */
+export function describeWordCount(count: WordCount | null, failed: boolean): string {
+  if (!count) return failed ? "Your words couldn’t be counted." : "Counting your words…"
   const all = sum(Object.values(count.months))
-  if (!all) return null
+  if (!all) return "You haven’t said anything yet."
   const now = count.months[monthOf(Date.now())] ?? 0
   const said =
     now === all ? `You’ve said ${inWords(all)}.` : `You’ve said ${inWords(now)} this month, ${inWords(all)} in all.`

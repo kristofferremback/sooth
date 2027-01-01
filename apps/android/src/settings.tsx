@@ -207,11 +207,9 @@ function SaidSoFar({ live }: { live: LiveAccount }) {
   const count = useSyncExternalStore(live.settings.subscribe, live.settings.getWordCount)
   const [failed, setFailed] = useState(false)
   useEffect(() => void live.words.catchUp().catch(() => setFailed(true)), [live])
-  const text = count || !failed ? describeWordCount(count) : null
-  if (!text) return null
   return (
     <Words size="small" voice="firm" color="quiet" style={styles.allowance}>
-      {text}
+      {describeWordCount(count, failed)}
     </Words>
   )
 }

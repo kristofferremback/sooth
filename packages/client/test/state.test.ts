@@ -333,7 +333,7 @@ test("should tell how much longer typing would have taken, for slow and fast typ
   const tell = (words: number, minutes: number) => {
     const month = monthOf(Date.now())
     const timed = { [month]: { words, ms: minutes * 60_000 } }
-    return describeWordCount({ upTo: 1, countedAt: 0, months: { [month]: words }, timed })
+    return describeWordCount({ upTo: 1, countedAt: 0, months: { [month]: words }, timed }, false)
   }
   const said = (words: string, saved: string) => `You’ve said ${words} words. Not typing them saved you ${saved}.`
   expect(tell(10_000, 70)).toBe(said("10,000", "2 to 3½ hours"))
