@@ -104,8 +104,9 @@ export function Transparency() {
         </p>
         <p>
           The server encrypts its own records too, such as your email address and the date of each recording, with a key for
-          each account and each recording. Its backups don’t have those keys. When you delete a recording or your account,
-          its key is destroyed, so nobody can read what a backup still has of it. Older versions of your words,
+          each account and each recording. When you delete a recording or your account, its key is deleted, and about ten
+          minutes later in the backup too, so nobody can read what’s left of it there. On the database’s own disk, traces
+          of a deleted key can stay until something else is written over them. Older versions of your words,
           snippets and settings, and devices you removed, are gone from the backups within three days.
         </p>
         <p>

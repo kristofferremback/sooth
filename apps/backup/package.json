@@ -1,0 +1,11 @@
+{
+  "name": "@sooth/backup",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sooth/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@sooth/protocol": "workspace:*"
+  }
+}

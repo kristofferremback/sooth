@@ -30,6 +30,15 @@
         "@types/react": "^19.2.0",
       },
     },
+    "apps/backup": {
+      "name": "@sooth/backup",
+      "dependencies": {
+        "@sooth/server": "workspace:*",
+      },
+      "devDependencies": {
+        "@sooth/protocol": "workspace:*",
+      },
+    },
     "apps/cli": {
       "name": "@sooth/cli",
       "bin": {
@@ -80,6 +89,7 @@
         "@sooth/crypto": "workspace:*",
         "@sooth/protocol": "workspace:*",
         "@sooth/web": "workspace:*",
+        "postgres": "3.4.12",
         "zod": "^4.0.0",
       },
     },
@@ -355,6 +365,8 @@
     "@sinclair/typebox": ["@sinclair/typebox@0.27.12", "", {}, "sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g=="],
 
     "@sooth/android": ["@sooth/android@workspace:apps/android"],
+
+    "@sooth/backup": ["@sooth/backup@workspace:apps/backup"],
 
     "@sooth/cli": ["@sooth/cli@workspace:apps/cli"],
 
@@ -845,6 +857,8 @@
     "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
     "plist": ["plist@3.1.1", "", { "dependencies": { "@xmldom/xmldom": "^0.9.10", "base64-js": "^1.5.1", "xmlbuilder": "^15.1.1" } }, "sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA=="],
+
+    "postgres": ["postgres@3.4.12", "", {}, "sha512-IQukvvSRey4Lj1HgjK5cdqxMDdt+gmsWGTWudJn0wQc4C/RmokZZ0WouVlwbYCpXQadAPD1S16XTqWCGuDGWRg=="],
 
     "postject": ["postject@1.0.0-alpha.6", "", { "dependencies": { "commander": "^9.4.0" }, "bin": { "postject": "dist/cli.js" } }, "sha512-b9Eb8h2eVqNE8edvKdwqkrY6O7kAwmI8kcnBv1NScolYJbo59XUF0noFq+lxbC1yN20bmC0WBEbDC5H/7ASb0A=="],
 
