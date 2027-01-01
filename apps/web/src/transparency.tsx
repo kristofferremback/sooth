@@ -16,7 +16,7 @@ export function Transparency() {
           <li>Where your own models are and what lets your devices in there, if you connected any.</li>
         </ul>
         <p>
-          All of it is stored locked. Only your recovery key opens it, and that key never reaches the server unlocked. So
+          All of it is stored encrypted. Only your recovery key opens it, and the server never gets that key in a form it can read. So
           whoever runs this server can’t open it either, and can’t help you if you lose the key.
         </p>
       </Section>
@@ -45,7 +45,7 @@ export function Transparency() {
           When you try your instructions on earlier recordings, your device opens those and sends the same along again,
           but not the sound. Nothing new is saved.
         </p>
-        <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording locked.</p>
+        <p>It keeps this in memory only. It doesn’t write it to a disk or a log, and saves the recording encrypted.</p>
       </Section>
       <Section title="The companies that do the work">
         <ul className="points">
@@ -69,7 +69,7 @@ export function Transparency() {
       <Section title="If you use your own models">
         <p>
           Your devices send the sound and everything else to the computer you connected, and not to this server or those
-          companies. That computer locks the recording with your key, and your device brings it here. This server then
+          companies. That computer encrypts the recording with your key, and your device brings it here. This server then
           only sees when you recorded something, for how long, and that it was with your own models.
         </p>
         <p>
@@ -79,7 +79,7 @@ export function Transparency() {
       </Section>
       <Section title="Whoever runs this server">
         <ul className="points">
-          <li>Your email address, your devices and when they were last used, and your passkeys, but not what they lock.</li>
+          <li>Your email address, your devices and when they were last used, and your passkeys, but not what they encrypt.</li>
           <li>The name and picture you have at Google, if you sign in with it.</li>
           <li>How many words, snippets and pinned recordings you have, and when they changed.</li>
           <li>When you recorded something, for how long, and with which models.</li>
@@ -96,13 +96,13 @@ export function Transparency() {
       <Section title="What you have to trust">
         <p>
           Whoever runs this server could change it to keep what passes through while you talk, or change this website to
-          take your key. The locks protect what’s stored, also if the server is broken into, but they can’t rule that out.
+          take your key. The encryption protects what’s stored, also if the server is broken into, but it can’t rule that out.
         </p>
         <p>
           A device that you remove gets nothing new, but it still has your key and what it had already.
         </p>
         <p>
-          The server locks its own records too, such as your email address and the date of each recording, with a key for
+          The server encrypts its own records too, such as your email address and the date of each recording, with a key for
           each account and each recording. Its backups don’t have those keys. When you delete a recording or your account,
           its key is destroyed, so nobody can read what a backup still has of it. Older versions of your words,
           snippets and settings, and devices you removed, are gone from the backups within three days.

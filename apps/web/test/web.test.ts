@@ -250,7 +250,7 @@ test("should let a password manager save the key and fill it in", async () => {
 
 test.each([
   ["it is cancelled", { isUserVerified: false }, "The passkey wasn’t set up."],
-  ["it can’t lock the key", { hasPrf: false }, "This passkey can’t lock anything"],
+  ["it can’t encrypt the key", { hasPrf: false }, "This passkey can’t encrypt anything"],
 ])("should say so when no passkey comes of it because %s", async (_why, abilities, message) => {
   const visitor = await Visitor.open(startServer())
   await visitor.addAuthenticator(abilities)

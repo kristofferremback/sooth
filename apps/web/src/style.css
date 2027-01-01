@@ -1350,6 +1350,10 @@ p.key {
   text-wrap: balance;
 }
 
+.hero .quiet + .quiet {
+  margin-top: 8px;
+}
+
 .hero .sign-in {
   margin: 20px 0 10px;
 }

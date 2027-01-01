@@ -17,15 +17,15 @@ code by email, both through WorkOS: those an owner invited, or anyone when the s
 
 ## Encryption
 
-Your account has a key pair. The public key is on the server and can only lock. The private key is your recovery key: it
+Your account has a key pair. The public key is on the server and can only encrypt. The private key is your recovery key: it
 is made in your browser, never sent to the server, and is the only thing that unlocks your recordings, words and
 settings. If you lose it, nobody can open them again, including whoever runs the server.
 
-When a dictation is done, the server locks its audio and text with your public key and stores only the locked version.
+When a dictation is done, the server encrypts its audio and text with your public key and stores only the encrypted version.
 Reading and searching recordings happens on your own device.
 
 Your custom words, your snippets, your instructions and prompts for the cleanup, which recordings you pinned, your choice
-of models, how to reach your own ones and how many words you've said each month, with how long that took, are locked by
+of models, how to reach your own ones and how many words you've said each month, with how long that took, are encrypted by
 your devices before the server gets them, each as a piece of its own. When one changes, your other devices get that piece
 and not the rest. A device without the recovery key can dictate, but without your words, snippets and settings.
 
@@ -42,9 +42,9 @@ words, with what it was misheard as. You can undo that at once, and switch all o
 You rarely have to type the recovery key:
 
 - A new device or browser makes a key pair for one time and puts the public half in the link that lets it in, after the
-  `#`, which browsers never send to the server. A browser that is unlocked locks the recovery key with it when you press
+  `#`, which browsers never send to the server. A browser that is unlocked encrypts the recovery key with it when you press
   Allow, and the server passes that on without being able to open it. The short code alone isn't enough for this.
-- A passkey can lock a copy of the recovery key, which the server keeps. Only the passkey opens it. Your browser, phone
+- A passkey can encrypt a copy of the recovery key, which the server keeps. Only the passkey opens it. Your browser, phone
   or password manager holds the passkey, and has to support its PRF extension.
 - A password manager can save the recovery key as your password for Sooth, and fill it in when a browser asks for it.
 
@@ -66,7 +66,7 @@ What the server can see:
 - When something goes wrong in the Android app: the kind of error, where in the code it was, why Android ended the app,
   and the phone's model and version. Never anything you said. The server writes these to its logs.
 
-The server also locks everything personal in its database with keys of its own, such as your email address, the names of
+The server also encrypts everything personal in its database with keys of its own, such as your email address, the names of
 your devices and the date of each recording. Only what it counted for usage is stored in the open, by account. Every
 account and every recording has its own key. The backups of the database don't have these keys, so when deleting a
 recording or an account destroys its key, every copy in a backup becomes unreadable too.
@@ -187,7 +187,7 @@ NAME` for someone else's account and `unlink NAME` to cut one off.
 - **Encryption:** the gateway makes its own certificate, and the link carries it, so the apps trust that one and no other.
   With `--no-tls` it uses plain HTTP, for behind a proxy with a certificate of its own or inside a network that already
   encrypts.
-- **What is stored:** the gateway locks each recording with the account's public key and gives it to the device, which
+- **What is stored:** the gateway encrypts each recording with the account's public key and gives it to the device, which
   passes it to the server. It deletes its own copy then, or after a week when no device came for it. It logs no words.
 - **What doesn't work with it:** a browser, which can only connect it, "Only my voice", and a device without the recovery
   key, which uses Sooth's models. So does an app from before 0.11.

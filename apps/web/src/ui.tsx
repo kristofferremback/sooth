@@ -40,7 +40,7 @@ export function explain(error: unknown): string {
     if (why) return why
   }
   if (error instanceof DOMException && error.name === "NotSupportedError") {
-    return "This browser is too old to keep recordings locked. Update it and try again."
+    return "This browser is too old to encrypt recordings. Update it and try again."
   }
   return "Something went wrong. Try again in a moment."
 }

@@ -74,7 +74,7 @@ function ConnectTo({ gateway, settings }: { gateway: Gateway | null; settings: L
           It will hear everything you dictate and see what the apps read on your screen, instead of Sooth’s models. Only
           connect a computer that belongs to you or someone you trust.
         </p>
-        <p>What you’ve said, your words and your settings stay locked in Sooth and on all your devices, as before.</p>
+        <p>What you’ve said, your words and your settings stay encrypted in Sooth and on all your devices, as before.</p>
         {url.startsWith("http:") && (
           <p>The way there isn’t encrypted. That is fine inside a network like Tailscale, and nowhere else.</p>
         )}

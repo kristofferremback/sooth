@@ -47,14 +47,14 @@ export function Privacy() {
         </p>
         <p>
           The server needs the rest to write your text. It keeps it in memory until the recording is saved, and never
-          writes it to a disk or a log unlocked.
+          writes it to a disk or a log unencrypted.
         </p>
       </Section>
       <Section title="With your own models">
         <p>
           You can connect a computer with your own speech model and text model. Your devices then send all of the above
           there instead of to us, and the companies that run models get none of it. That computer gives the recording
-          back locked, and your device sends us only that, with what we need for the list under “What we can see”. Whoever runs that computer can see what goes through it, and
+          back encrypted, and your device sends us only that, with what we need for the list under “What we can see”. Whoever runs that computer can see what goes through it, and
           is responsible for it.
         </p>
         <p>
@@ -63,7 +63,7 @@ export function Privacy() {
           about your models.
         </p>
       </Section>
-      <Section title="What is stored locked">
+      <Section title="What is stored encrypted">
         <ul className="points">
           <li>
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
@@ -163,7 +163,7 @@ export function Privacy() {
             left for up to three days, but nobody can read it.
           </li>
           <li>
-            Older versions of your words, snippets and settings can be in backups for up to three days, still locked.
+            Older versions of your words, snippets and settings can be in backups for up to three days, still encrypted.
           </li>
           <li>Error reports and web logs: up to 30 days.</li>
           <li>
@@ -190,7 +190,7 @@ export function Privacy() {
         <p>
           Everything is sent over an encrypted connection, except to a gateway that was set up without encryption by
           whoever runs it. <a href={SOURCE_URL}>The code is open</a>, so anyone can
-          check what it does. <Link href="/transparency">Who can see what</Link> explains what the locks can and can’t
+          check what it does. <Link href="/transparency">Who can see what</Link> explains what the encryption can and can’t
           protect you from.
         </p>
       </Section>

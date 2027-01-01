@@ -13,14 +13,14 @@ export function NeedsKey({ what, unlock }: { what: string; unlock: () => void })
   if (!account) return null
   return account.me.publicKey ? (
     <>
-      <Words style={styles.why}>{what} are locked. This phone needs your recovery key to open them.</Words>
+      <Words style={styles.why}>{what} are encrypted. This phone needs your recovery key to open them.</Words>
       <Button primary onPress={unlock}>
         Enter your recovery key
       </Button>
     </>
   ) : (
     <>
-      <Words style={styles.why}>First make your recovery key on the web. It locks what you say, and only you have it.</Words>
+      <Words style={styles.why}>First make your recovery key on the web. It encrypts what you say, and only you have it.</Words>
       <Problem>{problem}</Problem>
       <Button primary onPress={async () => setProblem(await openWeb(server))} accessibilityHint="Opens in your browser">
         Make your recovery key
@@ -59,7 +59,7 @@ export function Unlock({ close }: { close: () => void }) {
     <Screen contentContainerStyle={[styles.low, { paddingBottom: useUnder() + 16 }]}>
       <Title>Enter your recovery key</Title>
       <Words style={styles.why}>
-        What you’ve said, your words and your settings are locked with the key you saved when you first signed in on the
+        What you’ve said, your words and your settings are encrypted with the key you saved when you first signed in on the
         web. This phone asks for it once, and never sends it anywhere.
       </Words>
       {/* As a visible password no keyboard learns it, and the bubble stays away. */}

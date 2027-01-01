@@ -419,7 +419,7 @@ test("should change words, settings and devices from the phone", async () => {
   await signIn()
   await phone.openApp()
   await phone.press("Words")
-  await phone.see("Your words are locked. This phone needs your recovery key to open them.")
+  await phone.see("Your words are encrypted. This phone needs your recovery key to open them.")
   await giveRecoveryKey()
   await phone.press("Add a name or term")
   await phone.paste("Seer,Kotlin,Bun,Rust")

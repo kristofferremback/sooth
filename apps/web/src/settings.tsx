@@ -100,7 +100,7 @@ function Locked() {
   const held = (
     <Held>
       <div className="texts">
-        <p>How Sooth listens and writes is locked, and this browser doesn’t have your key yet.</p>
+        <p>Your settings are encrypted, and this browser doesn’t have your key yet.</p>
         <Link className="primary" href="/">
           Unlock this browser
         </Link>
