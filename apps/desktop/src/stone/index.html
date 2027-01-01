@@ -16,12 +16,28 @@
       <div id="line"><span class="hint">Listening</span></div>
     </div>
     <canvas id="stone"></canvas>
-    <button id="pebble" aria-label="Dictate"></button>
-    <div id="buttons">
+    <div id="rest" class="buttons">
+      <button id="settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 8h9M18 8h2M4 16h2M11 16h9" />
+          <circle cx="15.5" cy="8" r="2.5" />
+          <circle cx="8.5" cy="16" r="2.5" />
+        </svg>
+      </button>
+      <button id="pebble" aria-label="Dictate"></button>
+      <button id="next-size" class="size">
+        <svg viewBox="0 0 24 24">
+          <circle cx="18.5" cy="17.5" r="3.2" />
+          <path class="line" d="M3 17.5h8.5" />
+          <path class="text" d="M3 6.5h18M3 12h18" />
+        </svg>
+      </button>
+    </div>
+    <div id="buttons" class="buttons">
       <button id="cancel" aria-label="Throw away">
         <svg viewBox="0 0 24 24"><path d="M7 7L17 17M17 7L7 17" /></svg>
       </button>
-      <button id="size"></button>
+      <button id="size" class="size"></button>
       <button id="finish" aria-label="Finish">
         <svg viewBox="0 0 24 24"><path d="M5 12.5L10 17.5L19.5 7" /></svg>
       </button>

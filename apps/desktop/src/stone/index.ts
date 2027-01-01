@@ -79,9 +79,11 @@ navigator.mediaDevices.addEventListener("devicechange", tellMicrophones)
 tellMicrophones()
 
 const on = (id: string, run: (event: MouseEvent) => void) => document.getElementById(id)!.addEventListener("click", run)
+on("settings", () => sooth.press("settings"))
 on("pebble", () => sooth.press("start"))
 on("cancel", () => sooth.press("cancel"))
 on("finish", () => sooth.press("finish"))
+on("next-size", () => sooth.press("size"))
 on("size", () => sooth.press("size"))
 on("card", () => sooth.press("size"))
 on("notice", ({ target }) => sooth.press((target as Element).closest("#action") ? "act" : "closeNotice"))
@@ -90,11 +92,17 @@ document.getElementById("notice")!.addEventListener("mouseleave", () => sooth.ke
 
 let from: Point | null = null
 let dragging = false
-for (const id of ["pebble", "buttons"]) {
+/** What is pressed while control is held, as it is in the shortcut. A Mac never makes a click of that. */
+let pressed: HTMLElement | null = null
+document.addEventListener("contextmenu", (event) => {
+  event.preventDefault()
+  pressed = (event.target as Element).closest("button, #card, #notice")
+})
+document.addEventListener("pointerdown", () => (dragging = false), { capture: true })
+for (const id of ["rest", "buttons"]) {
   const grip = document.getElementById(id)!
   grip.addEventListener("pointerdown", ({ button, screenX: x, screenY: y }) => {
     if (button === 0) from = { x, y }
-    dragging = false
   })
   grip.addEventListener(
     "click",
@@ -113,13 +121,18 @@ document.addEventListener("pointermove", (event) => {
     dragging = true
     // Not before, as then the buttons would never see a click.
     document.body.setPointerCapture(event.pointerId)
+    panel.hold(true)
     sooth.dragStart(from)
   }
   sooth.dragMove()
 })
 for (const end of ["pointerup", "pointercancel"]) {
   document.addEventListener(end, () => {
-    if (from && dragging) sooth.dragEnd()
-    from = null
+    if (from && dragging) {
+      sooth.dragEnd()
+      panel.hold(false)
+    }
+    if (end === "pointerup" && !dragging) pressed?.click()
+    from = pressed = null
   })
 }

@@ -347,6 +347,42 @@ test("should change its size under a pointer that stays where it is", async () =
   await computer.click(desk, "#cancel")
 })
 
+test("should stretch under the pointer at rest, with the settings and the next size beside its mouth", async () => {
+  const computer = await Computer.ready()
+  await (await computer.window()).close()
+  const { x, y } = await computer.middleOf("#pebble")
+  await desk.point(x, y)
+  await until(() => computer.stone.shows("#rest.reached"), "the stone to stretch")
+  await shoot("reached")
+  const size = await computer.middleOf("#next-size")
+  for (const next of ["full", "minimal", "small"] as const) {
+    await desk.click(size.x, size.y)
+    await until(() => computer.stone.shows(`#next-size[data-size="${next}"]`), next)
+    // The card for a moment, as it will be.
+    if (next !== "minimal") await computer.stone.see("as they will be typed.")
+    expect(await computer.middleOf("#next-size")).toEqual(size)
+    await shoot(`next-${next}`)
+  }
+  await computer.click(desk, "#settings")
+  await (await computer.window()).see("This computer")
+  await desk.point(x, y - 300)
+  await until(() => computer.stone.shows("#rest:not(.reached)"), "the stone to be round again")
+  await shoot("left-alone")
+})
+
+test("should take a click while the keys of the shortcut are held", async () => {
+  const computer = await Computer.ready()
+  await desk.holdShortcut()
+  await computer.hears()
+  for (const size of ["full", "minimal", "small"]) {
+    await computer.click(desk, "#size")
+    await until(async () => (await computer.state()).prefs.size === size, size)
+  }
+  await computer.click(desk, "#cancel")
+  await until(() => computer.stone.shows("#pebble"), "the end")
+  await desk.letGoOfShortcut()
+})
+
 test("should record with the microphone that someone chose, or say that it isn't connected", async () => {
   const computer = await Computer.ready()
   const { stone } = computer
@@ -419,6 +455,14 @@ test("should stay where someone drags it, also after a restart", async () => {
   await computer.hears()
   await shoot("left")
   await computer.click(desk, "#cancel")
+  await until(() => computer.stone.shows("#rest"), "the end")
+  // At the edge itself there is room to stretch, so that what was under the pointer still is.
+  await desk.drag(to, { x: 0, y: to.y })
+  const edge = await computer.middleOf("#pebble")
+  await desk.point(edge.x, edge.y)
+  await until(() => computer.stone.shows("#rest.reached"), "the stone to stretch")
+  expect(await computer.middleOf("#pebble")).toEqual(edge)
+  await shoot("edge")
 })
 
 test("should copy the text and say so when there is nowhere to type it", async () => {

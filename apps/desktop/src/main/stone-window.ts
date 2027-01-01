@@ -1,13 +1,15 @@
 import { join } from "node:path"
 import { app, BrowserWindow, screen, type Display, type Rectangle } from "electron"
+import { LONG, STONE } from "@sooth/web/stone-motion"
 import type { Point, Rect, StoneState, StoneView } from "../shared"
 import type { PrefsFile } from "./prefs"
 
 /** Room for the largest card on every side of the stone, so that the window never has to change its size. */
 const WIDTH = 920
 const HEIGHT = 740
-/** From the stone's middle to the edge of the screen, at least: half of it and some air. */
-const EDGE = 32
+/** Between the stone and the edge of the screen, at least. Sideways there is room for the long one, which never moves. */
+const AIR = 12
+const EDGE = { x: Math.ceil(LONG / 2) + AIR, y: STONE / 2 + AIR }
 /** On Linux the window ends where this does, also for what is drawn: the rim, and a stone that hops. */
 const MARGIN = 14
 
@@ -136,14 +138,13 @@ export class StoneWindow {
   /** Where the page may draw. */
   private free(): Rect {
     const { x, y, width, height } = screen.getDisplayNearestPoint(this.middle).workArea
-    const air = EDGE - 20
-    return { x: x - this.middle.x + air, y: y - this.middle.y + air, width: width - 2 * air, height: height - 2 * air }
+    return { x: x - this.middle.x + AIR, y: y - this.middle.y + AIR, width: width - 2 * AIR, height: height - 2 * AIR }
   }
 }
 
 /** Where the middle of the stone can be. */
 function reach({ workArea: { x, y, width, height } }: Display): Rectangle {
-  return { x: x + EDGE, y: y + EDGE, width: width - 2 * EDGE, height: height - 2 * EDGE }
+  return { x: x + EDGE.x, y: y + EDGE.y, width: width - 2 * EDGE.x, height: height - 2 * EDGE.y }
 }
 
 const widen = ({ x, y, width, height }: Rect): Rectangle => ({

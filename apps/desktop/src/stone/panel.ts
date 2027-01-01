@@ -1,6 +1,6 @@
 import { mix } from "@sooth/client/one-stone"
 import { isRightToLeft } from "@sooth/protocol/writing"
-import type { Rect, StoneSize, StoneState, StoneView } from "../shared"
+import type { Rect, StoneSize, StoneState, StoneView, Words } from "../shared"
 import { lineWords } from "./line-words"
 import { BEND, LONG, moves, RIM, STONE, StoneMotion } from "@sooth/web/stone-motion"
 import { WordLine } from "./word-line"
@@ -19,6 +19,17 @@ const LEAST_RISE = 60
 /** Around the long stone, for leaning, stretching and hopping. */
 const PAD = 18
 
+/** A pointer on its way to somewhere else doesn't wake him, and one that slips off for a moment doesn't lose him. */
+const REACH_AFTER_MS = 150
+const LEAVE_AFTER_MS = 250
+/** How long a size that was chosen at rest shows what it will look like. */
+const SAMPLE_MS = 2_000
+const SAMPLE: Words = {
+  settled: "Your words, as they will be typed.\n\nThey grow while you talk.",
+  partial: "",
+  tidied: null,
+}
+
 const MORPH_MS = 240
 const MORPH = bezier(0.3, 0, 0.2, 1)
 /** How long the words take to slide into the mouth, slowly at first, as they have to get going. */
@@ -33,8 +44,7 @@ const SIZE_LABELS: Record<StoneSize, string> = {
 
 /** What moves. Places are from where the stone rests. */
 interface Shape {
-  /** The middle of the stone. */
-  x: number
+  /** The middle of the stone, which only ever goes down. */
   y: number
   stretch: number
   /** How much of its width the card has. */
@@ -45,8 +55,11 @@ interface Shape {
   note: number
   noteSpace: number
   pane: number
+  /** What is beside his mouth at rest. */
+  sides: number
 }
-const REST: Shape = { x: 0, y: 0, stretch: 0, spread: 0, rise: 0, line: 1, note: 0, noteSpace: 0, pane: 0 }
+const REST: Shape = { y: 0, stretch: 0, spread: 0, rise: 0, line: 1, note: 0, noteSpace: 0, pane: 0, sides: 0 }
+const REACHED: Shape = { ...REST, stretch: 1, sides: 1 }
 
 const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -54,7 +67,8 @@ const find = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 export class Panel {
   readonly motion = new StoneMotion()
   private readonly canvas = find<HTMLCanvasElement>("stone")
-  private readonly pebble = find("pebble")
+  /** At rest, with the pebble that starts a take in the middle. */
+  private readonly rest = find("rest")
   private readonly buttons = find("buttons")
   private readonly card = find("card")
   private readonly written = find("written")
@@ -78,6 +92,13 @@ export class Panel {
   private startedAt = 0
   private moving = false
   private eaten = false
+  /** The pointer is on the stone at rest. */
+  private reached = false
+  /** Someone drags it, and the pointer isn't always on it then. */
+  private held = false
+  private reachTimer: ReturnType<typeof setTimeout> | undefined
+  private sampling = false
+  private sampleTimer: ReturnType<typeof setTimeout> | undefined
   private steppedAt = 0
   private frame = 0
 
@@ -86,10 +107,12 @@ export class Panel {
     const color = (name: string) => style.getPropertyValue(name)
     this.colors = { edge: color("--edge"), stone: color("--stone"), onStone: color("--on-stone") }
     this.lit = color("--stone-lit")
-    for (const grip of [this.pebble, this.buttons]) {
+    for (const grip of [this.rest, this.buttons]) {
       grip.addEventListener("mouseenter", () => this.wake())
       grip.addEventListener("mouseleave", () => this.wake())
     }
+    this.rest.addEventListener("mouseenter", () => this.reach(true, REACH_AFTER_MS))
+    this.rest.addEventListener("mouseleave", () => this.reach(false, LEAVE_AFTER_MS))
     this.wake()
   }
 
@@ -102,7 +125,13 @@ export class Panel {
     const was = this.view
     const wasSize = this.size
     Object.assign(this, { view, size, free })
+    for (const button of document.querySelectorAll<HTMLElement>(".size")) {
+      button.ariaLabel = SIZE_LABELS[size]
+      button.dataset.size = size
+    }
+    if (view.kind !== "rest") this.endSample()
     if (view.kind === "recording") this.record(view, wasSize)
+    else if (view.kind === "rest" && this.reached && size !== wasSize) this.sample(wasSize)
     else if (was.kind === "recording") {
       this.eaten = view.kind === "waiting" && moves() && size !== "minimal"
       // The large card folds down to the line, which is what gets eaten.
@@ -110,9 +139,43 @@ export class Panel {
     }
     this.motion.express(expressionOf(view, was, this.motion.eats))
     this.tell(view)
-    this.pebble.hidden = view.kind === "recording"
+    this.rest.hidden = view.kind === "recording"
     this.buttons.hidden = view.kind !== "recording"
     this.aim()
+  }
+
+  /** While it is dragged it keeps its shape. */
+  hold(held: boolean): void {
+    this.held = held
+    if (!held) this.reach(this.rest.matches(":hover"), LEAVE_AFTER_MS)
+  }
+
+  private reach(reached: boolean, afterMs: number): void {
+    clearTimeout(this.reachTimer)
+    this.reachTimer = setTimeout(() => {
+      if (this.held) return
+      this.reached = reached
+      if (!reached) this.endSample()
+      this.aim()
+    }, afterMs)
+  }
+
+  /** The card for a moment, as it will be during a take. */
+  private sample(wasSize: StoneSize): void {
+    clearTimeout(this.sampleTimer)
+    this.sampling = true
+    this.record({ kind: "recording", take: -1, words: SAMPLE, problem: null }, wasSize)
+    this.sampleTimer = setTimeout(() => {
+      this.endSample()
+      this.aim()
+    }, SAMPLE_MS)
+  }
+
+  private endSample(): void {
+    if (!this.sampling) return
+    clearTimeout(this.sampleTimer)
+    this.sampling = false
+    document.body.classList.remove("full")
   }
 
   private record(view: Extract<StoneView, { kind: "recording" }>, wasSize: StoneSize): void {
@@ -128,7 +191,6 @@ export class Panel {
     if (wasSize !== this.size && (beside || wasSize === "minimal")) this.now = { ...this.now, note: 0 }
     document.body.classList.toggle("full", this.size === "full")
     document.body.classList.toggle("troubled", problem !== null)
-    find("size").ariaLabel = SIZE_LABELS[this.size]
     this.card.hidden = false
     this.problem.hidden = problem === null
     if (problem) this.problem.textContent = problem
@@ -156,7 +218,9 @@ export class Panel {
 
   /** Sets out for the shape that fits what there is to show. */
   private aim(): void {
-    const to = this.view.kind === "recording" ? this.open() : REST
+    const isReached = this.reached && this.view.kind === "rest"
+    this.rest.classList.toggle("reached", isReached)
+    const to = this.view.kind === "recording" || this.sampling ? this.open() : isReached ? REACHED : REST
     const same = (Object.keys(to) as (keyof Shape)[]).every((key) => to[key] === this.to[key])
     if (!same) {
       this.from = this.now
@@ -175,9 +239,7 @@ export class Panel {
     const troubled = !this.problem.hidden
     const onRight = free.x + free.width / 2 <= 0
     const spread = !beside || troubled
-    // Sideways, it stays where the round one was in every size, so that its buttons stay under the pointer.
-    const x = clamp(0, free.x + LONG / 2, free.x + free.width - LONG / 2)
-    const near = x + (onRight ? 1 : -1) * (LONG / 2)
+    const near = (onRight ? 1 : -1) * (LONG / 2)
     const width = Math.min(CARD, onRight ? near - free.x : free.x + free.width - near)
     document.body.classList.toggle("left", !onRight)
     this.motion.ahead = onRight ? -1 : 1
@@ -202,7 +264,6 @@ export class Panel {
       rise += height
     }
     return {
-      x,
       // Down, where there isn't enough room above it.
       y: Math.max(0, free.y + rise + STONE / 2),
       stretch: 1,
@@ -212,6 +273,7 @@ export class Panel {
       note: troubled ? 1 : 0,
       noteSpace,
       pane: size === "full" ? 1 : 0,
+      sides: this.sampling ? 1 : 0,
     }
   }
 
@@ -239,7 +301,7 @@ export class Panel {
 
   private arrived(): void {
     this.touchable(this.shapes(this.to))
-    if (this.view.kind === "recording") return
+    if (this.view.kind === "recording" || this.sampling) return
     this.card.hidden = true
     this.eaten = false
     if (this.view.kind === "waiting") this.motion.express("chewing")
@@ -257,11 +319,13 @@ export class Panel {
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     context.clearRect(0, 0, width, height)
     context.translate(width / 2, height / 2)
-    const isPointedAt = this.pebble.matches(":hover") || this.buttons.matches(":hover")
+    const isPointedAt = this.rest.matches(":hover") || this.buttons.matches(":hover")
     this.motion.draw(context, isPointedAt ? { ...this.colors, stone: this.lit } : this.colors)
-    canvas.style.transform = `translate(${now.x - width / 2}px, ${now.y - height / 2}px)`
-    this.pebble.style.transform = `translate(${now.x - STONE / 2}px, ${now.y - STONE / 2}px)`
-    this.buttons.style.transform = `translate(${now.x - LONG / 2}px, ${now.y - STONE / 2}px)`
+    canvas.style.transform = `translate(${-width / 2}px, ${now.y - height / 2}px)`
+    for (const buttons of [this.rest, this.buttons]) {
+      buttons.style.transform = `translate(${-LONG / 2}px, ${now.y - STONE / 2}px)`
+    }
+    this.rest.style.setProperty("--sides", `${clamp(2 * now.sides - 1, 0, 1)}`)
     this.buttons.style.opacity = `${clamp(2 * now.stretch - 1, 0, 1)}`
     if (!this.card.hidden) this.drawCard()
   }
@@ -271,8 +335,8 @@ export class Panel {
     const { now, card } = this
     const onRight = this.motion.ahead < 0
     // Behind the round stone, which has no flat side to lie against, it ends in the middle.
-    const near = now.x + (onRight ? 1 : -1) * now.stretch * (LONG / 2)
-    const far = mix(now.x, this.farEnd + (onRight ? RIM : -RIM), now.spread)
+    const near = (onRight ? 1 : -1) * now.stretch * (LONG / 2)
+    const far = mix(0, this.farEnd + (onRight ? RIM : -RIM), now.spread)
     // One that is drawn in gets low before it gets narrow.
     const rise = now.rise * now.spread
     const risen = clamp(rise / CORNER, 0, 1)
@@ -298,11 +362,11 @@ export class Panel {
   }
 
   /** What can be clicked in this shape. */
-  private shapes({ x, y, stretch, spread, rise }: Shape): Rect[] {
+  private shapes({ y, stretch, spread, rise }: Shape): Rect[] {
     const width = stretch ? LONG : STONE
-    const shapes = [{ x: x - width / 2, y: y - STONE / 2, width, height: STONE }]
+    const shapes = [{ x: -width / 2, y: y - STONE / 2, width, height: STONE }]
     if (spread) {
-      const near = x + (this.motion.ahead < 0 ? 1 : -1) * (LONG / 2)
+      const near = (this.motion.ahead < 0 ? 1 : -1) * (LONG / 2)
       const left = Math.min(near, this.farEnd)
       shapes.push({ x: left, y: y - STONE / 2 - rise, width: Math.abs(near - this.farEnd), height: STONE + rise })
     }

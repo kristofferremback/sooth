@@ -36,8 +36,7 @@ const DARK = "#0b1424"
 
 type Expression = "rest" | "listening" | "eating" | "chewing" | "written" | "learning"
 
-const reduced = matchMedia("(prefers-reduced-motion: reduce)")
-export const moves = () => !reduced.matches
+export const moves = () => !matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /** How much of the way to where it should be something goes in `ms` when it takes about `time` to get there. */
 export const follow = (ms: number, time: number) => 1 - Math.exp(-ms / time)
