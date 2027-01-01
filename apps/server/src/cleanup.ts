@@ -61,7 +61,7 @@ export interface CleanupService {
   readsAhead?: boolean
   meter: Meter
   /** Asked before each request. */
-  allowed(): boolean
+  allowed(): Promise<boolean>
   log: Log
 }
 export const OPENROUTER = {
@@ -188,7 +188,7 @@ async function readAhead(
   options: CleanupOptions,
   signal: AbortSignal,
 ): Promise<void> {
-  if (!service.allowed()) return
+  if (!(await service.allowed())) return
   const startedAt = performance.now()
   const all = { ...given, transcript: NOT_YET_SAID, previous: "" }
   const input = service.seesOnlyWhatWasSaid ? withoutSurroundings(all) : all
@@ -234,20 +234,21 @@ async function complete(
     const ms = Math.round(performance.now() - startedAt)
     service.log("cleanup_attempt", { outcome, task, model: service.model ?? model, level, ms, inputLength, ...fields })
   }
-  if (!service.allowed()) {
-    report("not_allowed")
-    return null
-  }
   try {
     const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout
+    const ask = async () => {
+      const isAllowed = await service.allowed()
+      signal.throwIfAborted()
+      return isAllowed ? requestCompletion(service, model, asMessages(system, user), temperature, signal) : null
+    }
     signal.throwIfAborted()
-    const messages = asMessages(system, user)
     const stopped = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => stopped.reject(signal.reason), { once: true })
-    const answer = await Promise.race([
-      requestCompletion(service, model, messages, temperature, signal),
-      stopped.promise,
-    ])
+    const answer = await Promise.race([ask(), stopped.promise])
+    if (!answer) {
+      report("not_allowed")
+      return null
+    }
     if ("status" in answer) {
       report("http_error", answer)
       return null

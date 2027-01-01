@@ -585,7 +585,7 @@ const service = {
   ...OPENROUTER,
   apiKey,
   meter: (usage: { costUsd: number }) => void (costUsd += usage.costUsd),
-  allowed: () => true,
+  allowed: async () => true,
   log: () => {},
 }
 

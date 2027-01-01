@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test"
-import { Database } from "bun:sqlite"
-import { join } from "node:path"
 import { toBase64 } from "@sooth/crypto"
 import type {
   ApiError,
@@ -8,14 +6,13 @@ import type {
   Device,
   DeviceStart,
   Invite,
-  LiveMessage,
   Me,
   NewPayload,
   Pieces,
   RecordingPage,
   RecordingSummary,
 } from "@sooth/protocol"
-import { newTakeId, OWNER, speak, TestServer, type TestUser } from "./harness"
+import { newTakeId, openLive, OWNER, speak, TestServer, type TestUser } from "./harness"
 
 const NEW_PAYLOAD: NewPayload = {
   payload: "c2VhbGVk",
@@ -90,20 +87,23 @@ test("should take a code only from the browser that asked for it, and only a few
   expect(await late.json()).toMatchObject({ error: { code: "code_expired" } })
 })
 
-test("should end a code when its time is up or the server stops, and leave no unproven address at WorkOS", async () => {
+test("should end a code when its time is up, also if the server was away then, and leave no unproven address at WorkOS", async () => {
   const server = new TestServer({ timing: { emailCodeMs: 50 } })
   const flow = await server.askForCode(OWNER)
   expect(server.workOs.users.size).toBe(1)
   await server.workOs.isEmpty()
   expect(await (await server.enterCode(flow, "100000")).json()).toMatchObject({ error: { code: "code_expired" } })
 
-  const patient = new TestServer()
+  const patient = new TestServer({ timing: { emailCodeMs: 1_000 } })
   await patient.createUser()
   for (const email of [OWNER, "someone@example.com"]) await patient.askForCode(email)
   const early = await patient.googleLogin("someone@example.com")
   expect([early.status, await early.json()]).toMatchObject([403, { error: { code: "unverified_email" } }])
   await patient.stop()
-  expect([...patient.workOs.users.keys()]).toEqual([OWNER])
+  expect(patient.workOs.users.size).toBe(2)
+  await Bun.sleep(1_000)
+  await patient.start()
+  await patient.workOs.isEmpty(OWNER)
 })
 
 test("should let someone use their newest code after an older one has expired", async () => {
@@ -147,9 +147,7 @@ test("should refuse an address when its invite expired or was withdrawn", async 
   const server = new TestServer()
   const owner = await server.createUser()
   await server.request("POST", "/api/invites", owner.cookie, { email: "late@example.com" })
-  const db = new Database(join(server.dir, "sooth.db"))
-  db.run("UPDATE invites SET expires_at = 1")
-  db.close()
+  await server.db`UPDATE invites SET expires_at = 1`
   expect((await server.googleLogin("late@example.com")).status).toBe(403)
 
   const res = await server.request("POST", "/api/invites", owner.cookie, { email: "gone@example.com" })
@@ -467,38 +465,6 @@ test("should cut off every page of a browser that signs out, and no device", asy
   device.ask(0)
   expect((await device.next()).type).toBe("changes")
 })
-
-/** Leaves out the messages that only say that the server is there. */
-async function openLive(server: TestServer, credentials: string, origin = server.baseUrl) {
-  const headers = credentials.startsWith("sooth_session=")
-    ? { origin, cookie: credentials }
-    : { authorization: `Bearer ${credentials}` }
-  const ws = new WebSocket(`${server.baseUrl}/api/live`, { headers } as never)
-  const received: LiveMessage[] = []
-  let arrived = Promise.withResolvers<void>()
-  ws.addEventListener("message", ({ data }) => {
-    received.push(JSON.parse(data as string))
-    arrived.resolve()
-  })
-  const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()))
-  await new Promise<void>((resolve, reject) => {
-    ws.addEventListener("open", () => resolve())
-    ws.addEventListener("error", () => reject(new Error("Refused")))
-  })
-  return {
-    closed,
-    ask: (after: number) => ws.send(JSON.stringify({ after })),
-    async next(): Promise<LiveMessage & { type: "changes" }> {
-      for (;;) {
-        const message = received.shift()
-        if (message?.type === "changes") return message
-        if (message) continue
-        arrived = Promise.withResolvers()
-        await arrived.promise
-      }
-    },
-  }
-}
 
 test("should keep what a lost device must not do to the browser session", async () => {
   const server = new TestServer()

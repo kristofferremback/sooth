@@ -1,0 +1,22 @@
+name: Postgres
+description: The one that the tests make their databases in, with pg_dump and pg_restore
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18 -c fsync=off -c max_connections=300
+        sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+        sudo apt-get install -y --no-install-recommends postgresql-client-18
+        echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+        until /usr/lib/postgresql/18/bin/pg_isready -h 127.0.0.1; do sleep 1; done
+    - if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        brew install --quiet postgresql@18
+        bin="$(brew --prefix postgresql@18)/bin"
+        brew services start postgresql@18
+        echo "$bin" >> "$GITHUB_PATH"
+        until "$bin/pg_isready"; do sleep 1; done
+        "$bin/createuser" --superuser postgres

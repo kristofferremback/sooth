@@ -1,30 +1,30 @@
 import { fromBase64, toBase64 } from "@sooth/crypto"
 import type { Device, DeviceAnswer, DevicePoll, DeviceRequest, DeviceStart, RequestKind } from "@sooth/protocol"
-import type { Store } from "./db"
+import type { Db, Sql } from "./db"
 import { HttpError } from "./http"
 import { hashSecret, newId, newSecret, randomCode } from "./ids"
-import { findUser } from "./users"
+import { lockText, unlockText } from "./keys"
+import { notify } from "./notices"
+import { findUser, type User } from "./users"
 
 const REQUEST_MS = 10 * 60 * 1000
 
-export function startDeviceRequest(
-  { local }: Store,
+export async function startDeviceRequest(
+  db: Db,
   baseUrl: string,
   { name, kind }: { name: string; kind: RequestKind },
   /** The only account that may answer. Null for a device, which gets the account of whoever does. */
   userId: string | null,
   pollMs: number,
-): DeviceStart {
+): Promise<DeviceStart> {
   const deviceCode = newSecret()
   const code = randomCode(8)
   const userCode = `${code.slice(0, 4)}-${code.slice(4)}`
   const expiresAt = Date.now() + REQUEST_MS
-  local.query("DELETE FROM device_requests WHERE expires_at <= ?").run(Date.now())
-  local
-    .query(
-      "INSERT INTO device_requests (device_code_hash, user_code, name, kind, user_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .run(hashSecret(deviceCode), userCode, name, kind, userId, expiresAt)
+  await db`DELETE FROM device_requests WHERE expires_at <= ${Date.now()}`
+  await db`
+    INSERT INTO device_requests (device_code_hash, user_code, name, kind, user_id, expires_at)
+    VALUES (${hashSecret(deviceCode)}, ${userCode}, ${name}, ${kind}, ${userId}, ${expiresAt})`
   return { deviceCode, userCode, approveUrl: `${baseUrl}/app/device?code=${userCode}`, expiresAt, pollMs }
 }
 
@@ -34,27 +34,29 @@ function normalizeUserCode(typed: string): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`
 }
 
-export function findDeviceRequest({ local }: Store, userId: string, typedCode: string): DeviceRequest | null {
-  return local
-    .query<DeviceRequest, [string, string, number]>(
-      `SELECT user_code AS userCode, name, kind FROM device_requests
-       WHERE user_code = ? AND ifnull(user_id, ?) = ?2 AND status = 'pending' AND expires_at > ?`,
-    )
-    .get(normalizeUserCode(typedCode), userId, Date.now())
+const openRequest = (db: Db, userId: string, typedCode: string) => db`
+  user_code = ${normalizeUserCode(typedCode)} AND coalesce(user_id, ${userId}) = ${userId}
+  AND status = 'pending' AND expires_at > ${Date.now()}`
+
+export async function findDeviceRequest(db: Db, userId: string, typedCode: string): Promise<DeviceRequest | null> {
+  const [request] = await db<DeviceRequest[]>`
+    SELECT user_code AS "userCode", name, kind FROM device_requests WHERE ${openRequest(db, userId, typedCode)}`
+  return request ?? null
 }
 
 /** False when there is no such request. */
-export function answerDeviceRequest(store: Store, userId: string, answer: DeviceAnswer): boolean {
-  const request = findDeviceRequest(store, userId, answer.userCode)
+export async function answerDeviceRequest(db: Db, userId: string, answer: DeviceAnswer): Promise<boolean> {
+  const { userCode, allow, sealedKey } = answer
+  const request = await findDeviceRequest(db, userId, userCode)
   if (!request) return false
-  const { allow, sealedKey } = answer
   if (allow && request.kind === "browser" && !sealedKey) {
     throw new HttpError(400, "bad_request", "A browser can only be given the recovery key")
   }
-  store.local
-    .query("UPDATE device_requests SET status = ?, user_id = ?, sealed_key = ? WHERE user_code = ?")
-    .run(allow ? "approved" : "denied", userId, allow && sealedKey ? fromBase64(sealedKey) : null, request.userCode)
-  return true
+  const { count } = await db`
+    UPDATE device_requests SET status = ${allow ? "approved" : "denied"}, user_id = ${userId},
+      sealed_key = ${allow && sealedKey ? fromBase64(sealedKey) : null}
+    WHERE ${openRequest(db, userId, userCode)}`
+  return count > 0
 }
 
 interface RequestRow {
@@ -66,33 +68,28 @@ interface RequestRow {
 }
 
 /** Approval is consumed by the poll that sees it, so the token is returned exactly once. */
-export function pollDeviceRequest(store: Store, deviceCode: string): DevicePoll {
-  const { db, local, keys } = store
-  return local.transaction((): DevicePoll => {
-    const hash = hashSecret(deviceCode)
-    const request = local
-      .query<RequestRow, [string, number]>(
-        `SELECT name, kind, status, user_id, sealed_key FROM device_requests
-         WHERE device_code_hash = ? AND expires_at > ?`,
-      )
-      .get(hash, Date.now())
-    if (!request) return { status: "expired" }
-    if (request.status === "pending") return { status: "pending" }
-    local.query("DELETE FROM device_requests WHERE device_code_hash = ?").run(hash)
+export function pollDeviceRequest(sql: Sql, deviceCode: string): Promise<DevicePoll> {
+  const hash = hashSecret(deviceCode)
+  return sql.begin(async (tx): Promise<DevicePoll> => {
+    const [request] = await tx<RequestRow[]>`
+      DELETE FROM device_requests
+      WHERE device_code_hash = ${hash} AND status != 'pending' AND expires_at > ${Date.now()}
+      RETURNING name, kind, status, user_id, sealed_key`
+    if (!request) {
+      const { count } = await tx`
+        SELECT 1 FROM device_requests WHERE device_code_hash = ${hash} AND expires_at > ${Date.now()}`
+      return { status: count ? "pending" : "expired" }
+    }
     if (request.status === "denied") return { status: "denied" }
     const sealedKey = request.sealed_key && toBase64(request.sealed_key)
     if (request.kind === "browser") return { status: "unlocked", sealedKey: sealedKey! }
-    const user = findUser(store, request.user_id)
+    const user = await findUser(tx, request.user_id)
     if (!user) return { status: "expired" }
     const token = `sooth_${newSecret()}`
-    db.query("INSERT INTO devices (id, user_id, name, kind, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-      newId("dev"),
-      user.id,
-      keys.lockText(user.id, request.name),
-      request.kind,
-      hashSecret(token),
-      Date.now(),
-    )
+    await tx`
+      INSERT INTO devices (id, user_id, name, kind, token_hash, created_at)
+      VALUES (${newId("dev")}, ${user.id}, ${lockText(user.key, request.name)}, ${request.kind},
+        ${hashSecret(token)}, ${Date.now()})`
     return {
       status: "approved",
       token,
@@ -101,19 +98,24 @@ export function pollDeviceRequest(store: Store, deviceCode: string): DevicePoll 
       publicKey: user.publicKey && toBase64(user.publicKey),
       sealedKey,
     }
-  })()
+  }) as Promise<DevicePoll>
 }
 
-export function listDevices({ db, keys }: Store, userId: string, currentId: string | null): Device[] {
-  return db
-    .query<Omit<Device, "current">, [string]>(
-      `SELECT id, name, kind, created_at AS createdAt, last_used_at AS lastUsedAt FROM devices
-       WHERE user_id = ? ORDER BY created_at DESC`,
-    )
-    .all(userId)
-    .map((device) => ({ ...device, name: keys.unlockText(userId, device.name), current: device.id === currentId }))
+export async function listDevices(db: Db, { id, key }: User, currentId: string | null): Promise<Device[]> {
+  const devices = await db<Omit<Device, "current">[]>`
+    SELECT id, name, kind, created_at AS "createdAt", last_used_at AS "lastUsedAt" FROM devices
+    WHERE user_id = ${id} ORDER BY created_at DESC`
+  return devices.map((device) => ({
+    ...device,
+    name: unlockText(key, device.name),
+    current: device.id === currentId,
+  }))
 }
 
-export function revokeDevice({ db }: Store, userId: string, id: string): boolean {
-  return db.query("DELETE FROM devices WHERE id = ? AND user_id = ?").run(id, userId).changes > 0
+export function revokeDevice(sql: Sql, userId: string, id: string): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    const { count } = await tx`DELETE FROM devices WHERE id = ${id} AND user_id = ${userId}`
+    if (count) await notify(tx, { kind: "signedOut", userId, deviceId: id })
+    return count > 0
+  })
 }

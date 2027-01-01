@@ -6,7 +6,7 @@ const flag = z.stringbool().default(false)
 const envSchema = z.object({
   BASE_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:3000"),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
-  DATA_DIR: text.default("./data"),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   AUTH_DISABLED: flag,
   SESSION_SECRET: z.string().min(32).optional(),
   WORKOS_API_KEY: text.optional(),
@@ -37,7 +37,7 @@ export interface Config {
   /** Origin only, without a trailing slash. */
   baseUrl: string
   port: number
-  dataDir: string
+  databaseUrl: string
   auth: AuthConfig
   ownerEmails: string[]
   /** What everyone who wasn't invited may cost in a month, together. With 0 anyone else gets on the waitlist. */
@@ -79,7 +79,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
   return {
     baseUrl,
     port: env.PORT,
-    dataDir: env.DATA_DIR,
+    databaseUrl: env.DATABASE_URL,
     auth: parseAuth(env, local, ownerEmails),
     ownerEmails,
     freeMonthlyUsd: env.FREE_MONTHLY_USD,
@@ -103,7 +103,11 @@ function parseAuth(env: Env, local: boolean, ownerEmails: string[]): AuthConfig 
   return { kind: "workos", sessionSecret, apiKey, clientId }
 }
 
-function parseBlobs(env: Env, local: boolean): BlobConfig {
+type BlobEnv = Record<string, unknown> & {
+  [name in `S3_${"BUCKET" | "ENDPOINT" | "REGION" | "ACCESS_KEY_ID" | "SECRET_ACCESS_KEY"}` | "BLOB_DIR"]?: string
+}
+
+export function parseBlobs(env: BlobEnv, local: boolean): BlobConfig {
   const { S3_BUCKET: bucket, S3_ENDPOINT: endpoint, S3_REGION: region } = env
   const { S3_ACCESS_KEY_ID: accessKeyId, S3_SECRET_ACCESS_KEY: secretAccessKey, BLOB_DIR: path } = env
   if (path) {

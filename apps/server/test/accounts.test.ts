@@ -1,7 +1,4 @@
 import { expect, test } from "bun:test"
-import { Database } from "bun:sqlite"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { OWN_MODEL, type Invite, type Me, type PersonUsage, type Waiting } from "@sooth/protocol"
 import { packRecording } from "@sooth/protocol/sealed-recording"
 import { newTakeId, speak, TestServer, type TestUser } from "./harness"
@@ -23,23 +20,11 @@ async function dictate(server: TestServer, user: TestUser): Promise<void> {
 const readMe = async (server: TestServer, { token }: TestUser) =>
   (await (await server.request("GET", "/api/me", token)).json()) as Me
 
-function change(server: TestServer, sql: string, ...values: (string | number)[]): void {
-  const db = new Database(join(server.dir, "sooth.db"))
-  db.query(sql).run(...values)
-  db.close()
-}
 /** Someone who talked this much, at this price, at that time. */
-function pretend(server: TestServer, { id }: TestUser, audioMs: number, costUsd: number, at = Date.now()): void {
-  change(
-    server,
-    `INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd)
-     SELECT id, NOT unlimited, 'take', ?, 'speech', 'deepgram/nova-3', ?, 0, 0, ? FROM users WHERE id = ?`,
-    at,
-    audioMs,
-    costUsd,
-    id,
-  )
-}
+const pretend = ({ db }: TestServer, { id }: TestUser, audioMs: number, costUsd: number, at = Date.now()) => db`
+  INSERT INTO usage (user_id, free, take_id, created_at, kind, model, audio_ms, input_tokens, output_tokens, cost_usd)
+  SELECT id, NOT unlimited, 'take', ${at}, 'speech', 'deepgram/nova-3', ${audioMs}, 0, 0, ${costUsd}
+  FROM users WHERE id = ${id}`
 
 test("should give anyone a free hour a month, and no limit to whoever is invited", async () => {
   const server = openServer()
@@ -49,7 +34,7 @@ test("should give anyone a free hour a month, and no limit to whoever is invited
   await dictate(server, stranger)
   const lastMonth = new Date()
   lastMonth.setUTCDate(0)
-  pretend(server, stranger, HOUR, 0.4, lastMonth.getTime())
+  await pretend(server, stranger, HOUR, 0.4, lastMonth.getTime())
   const { free } = await readMe(server, stranger)
   expect(free).toMatchObject({ usedMs: 100, limitMs: HOUR })
   const renews = new Date(free!.renewsAt)
@@ -57,7 +42,7 @@ test("should give anyone a free hour a month, and no limit to whoever is invited
 
   const { take: going } = await startTake(server, stranger)
   await going.waitFor("ready")
-  pretend(server, stranger, HOUR, 0.4)
+  await pretend(server, stranger, HOUR, 0.4)
   going.send({ type: "finish", bytes: 3200 })
   await going.waitFor("saved")
   const { take: refused } = await startTake(server, stranger)
@@ -83,9 +68,7 @@ test("should keep whoever isn't invited on a waitlist, once, until an owner invi
   expect([stranger!.email, second!.email, others]).toEqual([STRANGER, "second@example.com", []])
   expect([...server.workOs.users.keys()]).toEqual(["owner@example.com"])
   expect(JSON.stringify(server.logs)).not.toContain("@example.com")
-  for (const file of ["sooth.db", "sooth.db-wal"]) {
-    expect(readFileSync(join(server.dir, file), "latin1")).not.toContain(STRANGER)
-  }
+  expect(await server.stored()).not.toContain(STRANGER)
 
   await server.request("POST", "/api/invites", owner.cookie, { email: STRANGER })
   expect(await read<Waiting[]>("/api/waitlist")).toEqual([second!])
@@ -115,9 +98,9 @@ test("should stop giving away time when that has cost what it may, also through 
   const server = openServer("1")
   const owner = await server.createUser()
   const [first, second] = [await server.createUser(STRANGER), await server.createUser("second@example.com")]
-  pretend(server, owner, HOUR, 5)
+  await pretend(server, owner, HOUR, 5)
   await dictate(server, second)
-  pretend(server, first, HOUR / 2, 1)
+  await pretend(server, first, HOUR / 2, 1)
   expect((await server.request("DELETE", "/api/me", first.cookie)).status).toBe(204)
   const { take: refused } = await startTake(server, second)
   expect(await refused.waitFor("error")).toMatchObject({ code: "free_budget_used" })
@@ -127,7 +110,7 @@ test("should stop giving away time when that has cost what it may, also through 
 test("should not take a recording that someone's own models made for a take that was let through", async () => {
   const server = openServer()
   const stranger = await server.createUser(STRANGER)
-  pretend(server, stranger, HOUR, 0.4)
+  await pretend(server, stranger, HOUR, 0.4)
   const takeId = newTakeId()
   const models = { transcriptionModel: OWN_MODEL.id, cleanupModel: OWN_MODEL.id, cleanupLevel: "full" } as const
   const about = { createdAt: 1, durationMs: 0, payload: "AAAA", ...models }
@@ -147,16 +130,16 @@ test("should let a take go on after a restart that began within the hour, up to 
   const { takeId, take } = await startTake(server, stranger)
   await take.waitFor("partial")
   await server.restart()
-  pretend(server, stranger, HOUR / 2, 0.2, Date.now() - 1)
-  pretend(server, stranger, HOUR / 2, 0.2, Date.now() - 1)
-  change(server, "UPDATE usage SET id = -id WHERE take_id = 'take'")
+  await pretend(server, stranger, HOUR / 2, 0.2, Date.now() - 1)
+  await pretend(server, stranger, HOUR / 2, 0.2, Date.now() - 1)
+  await server.db`UPDATE usage SET id = -id WHERE take_id = 'take'`
 
   const other = await startTake(server, stranger)
   expect(await other.take.waitFor("error")).toMatchObject({ code: "free_hour_used" })
   const { take: again } = await startTake(server, stranger, takeId)
   again.send({ type: "finish", bytes: 3200 })
   await again.waitFor("saved")
-  change(server, "UPDATE usage SET audio_ms = ? WHERE take_id = ?", HOUR, takeId)
+  await server.db`UPDATE usage SET audio_ms = ${HOUR} WHERE take_id = ${takeId}`
   await server.restart()
   const { take: endless } = await startTake(server, stranger, takeId)
   expect(await endless.waitFor("error")).toMatchObject({ code: "free_hour_used" })
@@ -166,7 +149,7 @@ test("should stop tidying up for someone who makes it expensive, and still write
   const server = openServer()
   const owner = await server.createUser()
   const stranger = await server.createUser(STRANGER)
-  for (const user of [stranger, owner]) pretend(server, user, 0, 2)
+  for (const user of [stranger, owner]) await pretend(server, user, 0, 2)
   const result = async (user: TestUser) => {
     const { take } = await startTake(server, user)
     take.send({ type: "finish", bytes: 3200 })
@@ -206,10 +189,7 @@ test("should delete an account with everything in it but what it cost", async ()
     expect((await server.request("GET", "/api/me", credentials)).status).toBe(401)
   }
 
-  const db = new Database(join(server.dir, "sooth.db"))
-  const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'").all()
-  const rows = JSON.stringify(tables.map(({ name }) => db.query(`SELECT * FROM ${name}`).all()))
-  db.close()
+  const rows = await server.stored()
   expect([...server.workOs.users.keys()]).toEqual(["owner@example.com"])
   expect(rows).toContain(owner.id)
   expect(rows).not.toContain(stranger.id)
@@ -239,8 +219,8 @@ test("should remove the sound of a deleted account later when that couldn't be d
   const server = openServer()
   const user = await server.createUser()
   await dictate(server, user)
-  change(server, "INSERT INTO abandoned_blobs (key) SELECT audio_key FROM recordings")
-  change(server, "DELETE FROM users")
+  await server.db`INSERT INTO abandoned_blobs (key) SELECT audio_key FROM recordings`
+  await server.db`DELETE FROM users`
   expect(server.blobs()).toHaveLength(1)
   await server.restart()
   for (let i = 0; i < 100 && server.blobs().length; i++) await Bun.sleep(10)

@@ -39,6 +39,7 @@ class Visitor {
   }
 
   static async open(server: TestServer, userAgent?: string): Promise<Visitor> {
+    await server.ready
     const context = await browser.newContext({ baseURL: server.baseUrl, userAgent })
     await context.grantPermissions(["clipboard-read", "clipboard-write"])
     context.setDefaultTimeout(WAIT_MS)
@@ -846,6 +847,7 @@ test("should sign in with a code from an email, also when the page was closed to
   await visitor.button("Send a new code or use Google").click()
   await address.fill(OWNER)
   await visitor.button("Send code").click()
+  await visitor.see(`We’ve sent a code to ${OWNER}`)
   await code.fill(`${server.workOs.emails.at(-1)!.code.slice(0, 3)} ${server.workOs.emails.at(-1)!.code.slice(3)}`)
   await code.press("Enter")
   await visitor.see("It will act as owner@example.com")

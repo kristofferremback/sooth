@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ServerWebSocket } from "bun"
@@ -11,6 +11,7 @@ import {
   type DeviceAnswer,
   type DevicePoll,
   type DeviceStart,
+  type LiveMessage,
   type Me,
   type ServerMessage,
   type SettingsPatch,
@@ -18,6 +19,8 @@ import {
 } from "@sooth/protocol"
 import { parseConfig } from "../src/config"
 import type { LogFields } from "../src/log"
+import { connect, type Sql } from "../src/db"
+import { newId } from "../src/ids"
 import { createServer, type ServerDeps, type SoothServer } from "../src/server"
 import type { Timing } from "../src/timing"
 
@@ -226,10 +229,10 @@ class FakeWorkOs {
     this.emails.push({ to: email, code })
     return Response.json({ code, user_id: email }, { status: 201 })
   }
-  async isEmpty(): Promise<void> {
+  async isEmpty(...but: string[]): Promise<void> {
     const deadline = Date.now() + 4_000
-    while (this.users.size && Date.now() < deadline) await Bun.sleep(5)
-    if (this.users.size) throw new Error("WorkOS still has an account")
+    while (this.users.size > but.length && Date.now() < deadline) await Bun.sleep(5)
+    if ([...this.users.keys()].join() !== but.join()) throw new Error("WorkOS still has an account")
   }
   stop(): void {
     void this.server.stop(true)
@@ -268,14 +271,25 @@ const FAST: Partial<Timing> = {
   reopenDelaysMs: [5, 5, 5],
   speculateMs: 20,
   saveRetryDelaysMs: [5, 5],
-  keyRetryMs: 20,
   flushWaitMs: 500,
   devicePollMs: 20,
 }
 
+/** Any Postgres where databases can be made: each server in the tests has its own. */
+const POSTGRES_URL = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/postgres"
+
+async function inPostgres(statement: string): Promise<void> {
+  const sql = connect(POSTGRES_URL)
+  await sql.unsafe(statement)
+  await sql.end()
+}
+
 export class TestServer {
-  readonly dir = mkdtempSync(join(tmpdir(), "sooth-"))
-  readonly blobDir = join(this.dir, "blobs")
+  private readonly database = `sooth_${newId("try")}`
+  readonly databaseUrl = Object.assign(new URL(POSTGRES_URL), { pathname: this.database }).href
+  /** Its database, past the server. */
+  readonly db: Sql = connect(this.databaseUrl)
+  readonly blobDir = mkdtempSync(join(tmpdir(), "sooth-"))
   readonly provider = new FakeProvider()
   readonly openRouter = new FakeOpenRouter()
   readonly logs: { event: string; fields?: LogFields }[] = []
@@ -283,7 +297,11 @@ export class TestServer {
   readonly releases = new FakeReleases()
   readonly tokens: string[] = []
   private readonly port = freePort()
+  /** Where everyone finds it. */
   readonly baseUrl = `http://localhost:${this.port}`
+  /** Where this one is, which something in front of several would know. */
+  readonly url = this.baseUrl
+  private readonly others: TestServer[] = []
   /** Every request waits for it. */
   private server: Promise<SoothServer>
 
@@ -291,17 +309,30 @@ export class TestServer {
     private readonly deps: ServerDeps = {},
     private readonly env: Record<string, string> = {},
   ) {
-    this.server = this.boot()
+    this.server = inPostgres(`CREATE DATABASE ${this.database}`).then(() => this.boot())
   }
 
   /** Stops everything and removes the data. */
   async close(): Promise<void> {
-    await (await this.server).stop()
+    for (const other of this.others) await other.stop()
+    await this.stop()
     this.provider.stop()
     this.openRouter.stop()
     this.workOs.stop()
     this.releases.stop()
-    rmSync(this.dir, { recursive: true, force: true })
+    await this.db.end()
+    await inPostgres(`DROP DATABASE ${this.database} WITH (FORCE)`)
+    rmSync(this.blobDir, { recursive: true, force: true })
+  }
+
+  /** Runs at the same time as this one, with the same database and blobs. */
+  async another(): Promise<TestServer> {
+    await this.server
+    const port = freePort()
+    const other: TestServer = Object.assign(Object.create(this), { port, url: `http://localhost:${port}` })
+    this.others.push(other)
+    await other.start()
+    return other
   }
 
   private boot(): Promise<SoothServer> {
@@ -309,7 +340,7 @@ export class TestServer {
       ...SECRETS,
       BASE_URL: this.baseUrl,
       PORT: String(this.port),
-      DATA_DIR: this.dir,
+      DATABASE_URL: this.databaseUrl,
       BLOB_DIR: this.blobDir,
       WORKOS_CLIENT_ID: "workos-client",
       OWNER_EMAILS: OWNER,
@@ -329,6 +360,11 @@ export class TestServer {
     })
   }
 
+  /** Every request waits for this by itself. */
+  get ready(): Promise<unknown> {
+    return this.server
+  }
+
   /** Same database and blobs, nothing in memory. */
   async restart(): Promise<void> {
     await this.stop()
@@ -339,14 +375,26 @@ export class TestServer {
     await (await this.server).stop()
   }
 
-  /** After `stop`, with what is in its folder by then. */
+  /** After `stop`, with what is in its database by then. */
   async start(): Promise<void> {
     this.server = this.boot()
     await this.server
   }
 
+  /** Everything in the database that gets into its backups, as it is there. */
+  async stored(): Promise<string> {
+    const tables = await this.db<{ name: string }[]>`
+      SELECT tablename AS name FROM pg_tables
+      WHERE schemaname = 'public' AND tablename NOT IN ('device_requests', 'email_codes', 'keys')`
+    const rows = await Promise.all(tables.map(({ name }) => this.db`SELECT * FROM ${this.db(name)}`))
+    return rows
+      .flat()
+      .flatMap((row) => Object.values(row as Record<string, unknown>))
+      .map((value) => (value instanceof Uint8Array ? Buffer.from(value).toString("latin1") : String(value)))
+      .join("\n")
+  }
+
   blobs(): string[] {
-    if (!existsSync(this.blobDir)) return []
     return (readdirSync(this.blobDir, { recursive: true }) as string[]).filter((path) => path.endsWith(".sealed"))
   }
 
@@ -361,13 +409,13 @@ export class TestServer {
     const headers = new Headers({ origin: this.baseUrl, ...extraHeaders })
     if (credentials?.startsWith("sooth_session=")) headers.set("cookie", credentials)
     else if (credentials) headers.set("authorization", `Bearer ${credentials}`)
-    return fetch(this.baseUrl + path, { method, headers, body: body && JSON.stringify(body), redirect: "manual" })
+    return fetch(this.url + path, { method, headers, body: body && JSON.stringify(body), redirect: "manual" })
   }
 
   async googleLogin(email: string, next = "/", address = "192.0.2.1"): Promise<Response> {
     const login = await this.request("GET", `/login?next=${encodeURIComponent(next)}`, null)
     const state = new URL(login.headers.get("location")!).searchParams.get("state")
-    return fetch(`${this.baseUrl}/auth/callback?code=${encodeURIComponent(email)}&state=${state}`, {
+    return fetch(`${this.url}/auth/callback?code=${encodeURIComponent(email)}&state=${state}`, {
       headers: { cookie: login.headers.getSetCookie()[0]!.split(";")[0]!, "x-real-ip": address },
       redirect: "manual",
     })
@@ -418,7 +466,7 @@ export class TestServer {
   async openTake(token: string, start?: Omit<StartMessageInput, "type">): Promise<TestTake> {
     await this.server
     const options = { headers: { authorization: `Bearer ${token}` } }
-    const take = new TestTake(new WebSocket(`${this.baseUrl}/api/take`, options as never))
+    const take = new TestTake(new WebSocket(`${this.url}/api/take`, options as never))
     await take.opened.promise
     if (start) {
       take.send({ type: "start", ...start, settings: { ...TAKE_SETTINGS, ...start.settings } } as ClientMessage)
@@ -499,6 +547,38 @@ export class TestTake {
 
   drop(): void {
     this.ws.close()
+  }
+}
+
+/** Leaves out the messages that only say that the server is there. */
+export async function openLive(server: TestServer, credentials: string, origin = server.baseUrl) {
+  const headers = credentials.startsWith("sooth_session=")
+    ? { origin, cookie: credentials }
+    : { authorization: `Bearer ${credentials}` }
+  const ws = new WebSocket(`${server.url}/api/live`, { headers } as never)
+  const received: LiveMessage[] = []
+  let arrived = Promise.withResolvers<void>()
+  ws.addEventListener("message", ({ data }) => {
+    received.push(JSON.parse(data as string))
+    arrived.resolve()
+  })
+  const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()))
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve())
+    ws.addEventListener("error", () => reject(new Error("Refused")))
+  })
+  return {
+    closed,
+    ask: (after: number) => ws.send(JSON.stringify({ after })),
+    async next(): Promise<LiveMessage & { type: "changes" }> {
+      for (;;) {
+        const message = received.shift()
+        if (message?.type === "changes") return message
+        if (message) continue
+        arrived = Promise.withResolvers()
+        await arrived.promise
+      }
+    },
   }
 }
 

@@ -1,5 +1,7 @@
 import { buildDist, readWeb, serveWeb } from "@sooth/web"
 import { ConfigError, parseConfig, type Config } from "./config"
+import { importSqlite } from "./import-sqlite"
+import { consoleLog } from "./log"
 import { createServer } from "./server"
 
 function loadConfig(): Config {
@@ -23,7 +25,12 @@ async function loadWeb() {
   return serveWeb((path) => (path.includes(".") ? files : (files = files.then(build, build))))
 }
 
-const server = await createServer(loadConfig(), { web: await loadWeb() })
+const config = loadConfig()
+if (process.env.DATA_DIR) {
+  const imported = await importSqlite(config.databaseUrl, process.env.DATA_DIR)
+  consoleLog(imported ? "imported" : "imported_before", imported ?? {})
+}
+const server = await createServer(config, { web: await loadWeb() })
 let stopping = false
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, async () => {

@@ -106,7 +106,7 @@ let costUsd = 0
 const service: Parameters<typeof findLesson>[0] = {
   ...OPENROUTER,
   apiKey,
-  allowed: () => true,
+  allowed: async () => true,
   meter: (use) => void (costUsd += "costUsd" in use ? use.costUsd : 0),
   log: () => {},
 }
