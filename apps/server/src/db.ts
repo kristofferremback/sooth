@@ -157,6 +157,13 @@ const MIGRATIONS: (string | ((db: Database, keys: Keys) => void))[] = [
     worked_at INTEGER
   ) STRICT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS waitlist (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  `,
 ]
 
 /** Recordings were saved with all the settings of their account, where only the models belong. */
@@ -178,7 +185,7 @@ function forgetSettings(db: Database, keys: Keys): void {
   }
 }
 
-/** From here on `email`, `name`, `locked_key` and `content` are locked by the server. See keys.ts. */
+/** From here on every `email`, `name`, `locked_key` and `content` are locked by the server. See keys.ts. */
 function lockEverything(db: Database, keys: Keys): void {
   db.run(`
     DROP TABLE device_requests;
@@ -281,6 +288,9 @@ function deleteWithoutKeys(db: Database, keys: Keys): void {
       .query<{ created_by: string; token: string }, []>("SELECT * FROM invites")
       .all()) {
       if (!keys.has(`${created_by}/${token}`)) db.query("DELETE FROM invites WHERE token = ?").run(token)
+    }
+    for (const { id } of db.query<{ id: string }, []>("SELECT id FROM waitlist").all()) {
+      if (!keys.has(id)) db.query("DELETE FROM waitlist WHERE id = ?").run(id)
     }
   })()
 }

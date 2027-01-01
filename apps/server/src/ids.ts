@@ -7,7 +7,7 @@ export function randomCode(length: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(length)), (byte) => ALPHABET[byte & 31]).join("")
 }
 
-export function newId(prefix: "usr" | "dev" | "inv" | "try"): string {
+export function newId(prefix: "usr" | "dev" | "inv" | "try" | "wait"): string {
   return `${prefix}_${randomCode(26).toLowerCase()}`
 }
 

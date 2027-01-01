@@ -3,7 +3,8 @@
 Sooth is transcription with a cute rock. You talk, it types: live words while you speak, and cleaned-up text when you
 stop. This repository has the server, its web app and a command line client. People sign in with Google or with a
 code by email, both through WorkOS: those an owner invited, or anyone when the server gives away an hour a month
-(`FREE_MONTHLY_USD`).
+(`FREE_MONTHLY_USD`). Without that, everyone else gets on a waitlist that owners see in the settings. Only Google's test
+devices, which try each release of the Android app, get in without an invite. They can't transcribe anything then.
 
 - `apps/server`: the server
 - `apps/web`: the web app: recordings, words, settings, usage, devices and invites

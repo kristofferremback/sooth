@@ -55,10 +55,10 @@ export function Welcome({ expired }: { expired: boolean }) {
         <Title>Transcription with a cute rock</Title>
         <p className="pitch">You talk and it types.</p>
         <p className="quiet">
-          We store your recordings, but we can’t open them. They’re encrypted with a key that only you have.{" "}
+          Your recordings and texts are stored encrypted with a key only you have. We can’t access them.{" "}
           <Link href="/transparency">Who can see what</Link>
         </p>
-        <p className="quiet">Sooth is invite-only for now.</p>
+        <p className="quiet">Invite-only for now. Sign in to join the waitlist.</p>
         <SignIn next={next} />
         <p className="links">
           <Link href="/download">Get the app</Link>
@@ -70,10 +70,11 @@ export function Welcome({ expired }: { expired: boolean }) {
 }
 
 export function SignInFailed({ code, message, next }: { code: string; message: string; next: string }) {
-  const refused = code === "not_invited"
+  const waiting = code === "on_waitlist"
   return (
-    <Screen title={refused ? "You’re not invited yet" : "Signing in didn’t work"}>
+    <Screen title={waiting ? "You’re on the waitlist" : "Signing in didn’t work"}>
       <p className="inset">{message}</p>
+      {waiting && <p className="inset quiet">Were you invited with another address? Sign in with that one.</p>}
       <SignIn next={next} />
     </Screen>
   )

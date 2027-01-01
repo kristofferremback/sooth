@@ -23,7 +23,7 @@ export class BackupError extends Error {
 
 /**
  * The server's own lock on everything personal in the database. Each account has a key, and so does each recording and
- * invite of it, whose ids start with the account's. The database is backed up without the keys, so destroying a key
+ * invite of it, whose ids start with the account's, and everyone on the waitlist. The database is backed up without the keys, so destroying a key
  * also makes every backup of what it locked unreadable, at once.
  *
  * They are used from `local`, which stays on this machine. Each has one copy in the blob storage, for when this machine

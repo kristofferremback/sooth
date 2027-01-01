@@ -89,6 +89,7 @@ export function Privacy() {
             don’t get your password. With Google, we can also see the name and picture you have there, but we don’t use
             them.
           </li>
+          <li>If you’re on the waitlist: your email address and when you joined.</li>
           <li>Your devices and passkeys: their names, and when a device was last used.</li>
           <li>
             When you recorded something, for how long and with which models, what it cost, and how many words,
@@ -132,7 +133,7 @@ export function Privacy() {
           </li>
           <li>
             <a href="https://railway.com/legal/privacy">Railway</a> runs the server, and{" "}
-            <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> stores the locked recordings and backups.
+            <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> stores the encrypted recordings and backups.
             Both store them in the EU.
           </li>
           <li>
@@ -164,6 +165,10 @@ export function Privacy() {
           </li>
           <li>
             Older versions of your words, snippets and settings can be in backups for up to three days, still encrypted.
+          </li>
+          <li>
+            Your place on the waitlist: until we invite you or you ask us to take you off. An invite works for a
+            week, and is deleted some time after that if you don’t use it.
           </li>
           <li>Error reports and web logs: up to 30 days.</li>
           <li>

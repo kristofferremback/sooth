@@ -125,6 +125,13 @@ export interface Invite {
   expiresAt: number
 }
 
+/** Someone who signed in without an invite. */
+export interface Waiting {
+  id: string
+  email: string
+  createdAt: number
+}
+
 /** What was asked of one model in a period. */
 export interface UsageLine {
   kind: "speech" | "tidyUp"

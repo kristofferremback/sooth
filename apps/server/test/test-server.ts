@@ -364,11 +364,11 @@ export class TestServer {
     return fetch(this.baseUrl + path, { method, headers, body: body && JSON.stringify(body), redirect: "manual" })
   }
 
-  async googleLogin(email: string, next = "/"): Promise<Response> {
+  async googleLogin(email: string, next = "/", address = "192.0.2.1"): Promise<Response> {
     const login = await this.request("GET", `/login?next=${encodeURIComponent(next)}`, null)
     const state = new URL(login.headers.get("location")!).searchParams.get("state")
     return fetch(`${this.baseUrl}/auth/callback?code=${encodeURIComponent(email)}&state=${state}`, {
-      headers: { cookie: login.headers.getSetCookie()[0]!.split(";")[0]! },
+      headers: { cookie: login.headers.getSetCookie()[0]!.split(";")[0]!, "x-real-ip": address },
       redirect: "manual",
     })
   }

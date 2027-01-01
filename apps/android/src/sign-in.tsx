@@ -161,7 +161,7 @@ export function SigningIn({ signIn }: { signIn: SignIn }) {
           {userCode}
         </Words>
         <Words size="small" color="quiet">
-          Sooth is by invitation. If the page says you’re not invited, ask whoever runs {hostOf(server)} to invite you.
+          Sooth is invite-only for now. If you aren’t invited yet, signing in puts you on the waitlist.
         </Words>
         <Problem>{problem}</Problem>
         <View style={styles.buttons}>
@@ -191,8 +191,6 @@ export function SigningIn({ signIn }: { signIn: SignIn }) {
     </Step>
   )
 }
-
-const hostOf = (origin: string) => origin.replace(/^https?:\/\//, "")
 
 const styles = StyleSheet.create({
   first: { marginTop: 16 },
