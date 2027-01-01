@@ -53,10 +53,12 @@ export function Welcome({ expired }: { expired: boolean }) {
       <Perch />
       <div>
         <Title>Transcription with a cute rock</Title>
-        <p className="pitch">You talk and it types, in any app, without the ums.</p>
+        <p className="pitch">You talk and it types.</p>
         <p className="quiet">
-          Your recordings are locked, and only you have the key. <Link href="/transparency">See who can see what</Link>
+          We store your recordings, but we can’t open them. They’re encrypted with a key that only you have.{" "}
+          <Link href="/transparency">Who can see what</Link>
         </p>
+        <p className="quiet">Sooth is invite-only for now.</p>
         <SignIn next={next} />
         <p className="links">
           <Link href="/download">Get the app</Link>

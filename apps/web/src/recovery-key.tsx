@@ -196,7 +196,7 @@ function SaveKey(props: {
       <div className="inset">
         <p>
           This key opens your recordings, words and settings. Sooth can’t open them without it, so if you lose it, they can
-          stay locked for good.
+          stay encrypted for good.
         </p>
         <p className="key" aria-label="Recovery key">
           {recoveryKey.split("-").map((group, i) => (
@@ -339,7 +339,7 @@ export function Unlock(props: { publicKey: string; gives?: string; children?: Re
           {replacedFor === me.id
             ? "A key was already made for this account in another window or on another device. Use that one. The " +
               "key you were just shown opens nothing, so throw it away."
-            : "Your recordings, words and settings are locked, and this browser doesn’t have your key yet."}{" "}
+            : "Your recordings, words and settings are encrypted, and this browser doesn’t have your key yet."}{" "}
           {gives}
         </p>
         {me.hasPasskey && (
@@ -379,7 +379,7 @@ export function OfferPasskey({ close }: { close: () => void }) {
       <div className="inset">
         <p>
           A passkey opens your recordings, words and settings in your other browsers with your fingerprint, face or screen
-          lock. The server gets a locked copy of your recovery key that only the passkey can open. Keep the key
+          lock. The server gets an encrypted copy of your recovery key that only the passkey can open. Keep the key
           itself too, in case you lose the passkey.
         </p>
         <p className="problem" role="alert">
@@ -414,7 +414,7 @@ export function useAddPasskey(added: () => void) {
       } catch (error) {
         if (error instanceof UnfitPasskeyError) {
           setProblem(
-            "This passkey can’t lock anything, so it’s of no use here. You can delete it where your passkeys are kept. " +
+            "This passkey can’t encrypt anything, so it’s of no use here. You can delete it where your passkeys are kept. " +
               INSTEAD,
           )
         } else if (isAlreadyThere(error)) setProblem("You already have a passkey for Sooth there.")

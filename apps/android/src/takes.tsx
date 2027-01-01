@@ -270,7 +270,7 @@ function Locked({ unlock }: { unlock: () => void }) {
   return (
     <View style={styles.why}>
       <Words textBreakStrategy="balanced">
-        Your older texts, your words and your settings are locked until this phone has your recovery key.
+        Your older texts, your words and your settings are encrypted, and can’t be read until this phone has your recovery key.
       </Words>
       <Button primary onPress={unlock}>
         Enter your recovery key
