@@ -162,7 +162,7 @@ test("should sign in, keep credentials private and sign out when run headless", 
   const machine = await createMachine()
   const login = await machine.login([], { stdin: machine.recoveryKey.toLowerCase() })
   expect(login).toMatchObject({ code: 0, stdout: "Ready. Try `sooth list`.\n" })
-  expect(login.stderr).toContain(`${machine.server.baseUrl}/device?code=`)
+  expect(login.stderr).toContain(`${machine.server.baseUrl}/app/device?code=`)
   expect(statSync(machine.credentials).mode & 0o777).toBe(0o600)
   expect(statSync(join(machine.credentials, "..")).mode & 0o777).toBe(0o700)
 

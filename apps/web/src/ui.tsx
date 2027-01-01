@@ -79,10 +79,12 @@ function useFocusStays() {
 
 let firstScreen = true
 
+export const titleOf = (heading: string) => (heading === "Sooth" ? heading : `${heading} – Sooth`)
+
 /** The heading takes the focus whenever the page changes, except when the browser has just loaded it. */
 export function Title({ children: title, hidden = false }: { children: string; hidden?: boolean }) {
   useEffect(() => {
-    document.title = title === "Sooth" ? title : `${title} – Sooth`
+    document.title = titleOf(title)
     if (!firstScreen) focusHeading()
     firstScreen = false
   }, [title])

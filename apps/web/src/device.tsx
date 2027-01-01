@@ -28,7 +28,7 @@ function EnterCode({ missing = false }: { missing?: boolean }) {
     event.preventDefault()
     const code = typed.trim()
     if (code.replace(/[\s-]/g, "").length !== 8) return setProblem("The code has eight letters and numbers.")
-    navigate(`/device?${new URLSearchParams({ code })}`)
+    navigate(`/app/device?${new URLSearchParams({ code })}`)
   }
   return (
     <Screen title={missing ? "That code doesn’t work" : "Connect a device"}>
@@ -146,7 +146,7 @@ function Answered({ request, allowed }: Answer) {
   // The code is used up, so reloading the page must not ask about it again.
   useEffect(() => {
     forgetLinkKey()
-    navigate("/device", { replace: true })
+    navigate("/app/device", { replace: true })
   }, [])
   if (!allowed) {
     return (
@@ -167,7 +167,7 @@ function Answered({ request, allowed }: Answer) {
       {!me.publicKey && (
         <>
           <p className="inset">Before you can record, you need a recovery key.</p>
-          <Link className="primary inset" href="/">
+          <Link className="primary inset" href="/app">
             Make your recovery key
           </Link>
         </>

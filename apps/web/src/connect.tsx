@@ -43,7 +43,7 @@ function ConnectTo({ gateway, settings }: { gateway: Gateway | null; settings: L
             Update Sooth on each of them first: an older version doesn’t know about {name} and goes on with Sooth’s
             models.
           </p>
-          <Link className="primary" href="/settings">
+          <Link className="primary" href="/app/settings">
             Go to settings
           </Link>
         </div>
@@ -62,7 +62,7 @@ function ConnectTo({ gateway, settings }: { gateway: Gateway | null; settings: L
     })
   const leave = () => {
     forgetGatewayLink()
-    navigate("/", { replace: true })
+    navigate("/app", { replace: true })
   }
   return (
     <Screen title="Use your own models?">

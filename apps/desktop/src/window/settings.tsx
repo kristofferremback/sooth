@@ -106,7 +106,7 @@ export function SettingsScreen({ live }: { live: LiveAccount }) {
       </Group>
       <ThisComputer />
       <Group title="Recovery key and passkeys">
-        <ButtonRow icon="key" name="Recovery key and passkeys" onClick={() => sooth.openWeb("/settings")} />
+        <ButtonRow icon="key" name="Recovery key and passkeys" onClick={() => sooth.openWeb("/app/settings")} />
       </Group>
       <Group title="Devices">
         <Devices />
@@ -129,7 +129,7 @@ export function SettingsScreen({ live }: { live: LiveAccount }) {
       </Group>
       <SignOut email={me.email} />
       <Group title="Deleting your account">
-        <ButtonRow icon="trash" name="Delete account" onClick={() => sooth.openWeb("/delete-account")} />
+        <ButtonRow icon="trash" name="Delete account" onClick={() => sooth.openWeb("/app/delete-account")} />
       </Group>
     </SettingsList>
   )

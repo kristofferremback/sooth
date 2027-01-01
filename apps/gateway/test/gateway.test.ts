@@ -318,7 +318,7 @@ test("should put everything a device needs in a link, and nothing where a server
     certificate: "TUlJ+/==",
   }
   const url = gatewayLink("https://sooth.example.com", link)
-  expect(new URL(url).pathname + new URL(url).search).toBe("/connect")
+  expect(new URL(url).pathname + new URL(url).search).toBe("/app/connect")
   expect(readGatewayLink(url)).toEqual(link)
   expect(url).toEndWith("certificate=TUlJ-_")
   expect(readGatewayLink(gatewayLink("", { ...link, certificate: null }))).toEqual({ ...link, certificate: null })

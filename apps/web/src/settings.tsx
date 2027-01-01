@@ -64,7 +64,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
             icon="key"
             name="Save your key"
             about="It opens everything you’ve said, anywhere."
-            href="/recovery-key"
+            href="/app/recovery-key"
           />
         )}
         <Passkeys />
@@ -77,6 +77,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
       <Group title="Privacy">
         <LinkRow icon="eye" name="Who can see what" href="/transparency" />
         <LinkRow icon="lock" name="Privacy policy" href="/privacy" />
+        <LinkRow icon="browser" name="Sooth’s website" href="/" />
       </Group>
       <Group title="Signing out">
         <ButtonRow
@@ -90,7 +91,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         />
       </Group>
       <Group title="Deleting your account">
-        <LinkRow icon="trash" name="Delete account" href="/delete-account" />
+        <LinkRow icon="trash" name="Delete account" href="/app/delete-account" />
       </Group>
     </SettingsList>
   )
@@ -101,7 +102,7 @@ function Locked() {
     <Held>
       <div className="texts">
         <p>Your settings are encrypted, and this browser doesn’t have your key yet.</p>
-        <Link className="primary" href="/">
+        <Link className="primary" href="/app">
           Unlock this browser
         </Link>
       </div>
@@ -118,7 +119,7 @@ export function SettingsList({ children }: { children: ReactNode }) {
 export function UsageRow({ free, live }: { free: Me["free"]; live: LiveAccount | null }) {
   const { count, failed } = useWordCount(live)
   const about = [live && describeWordCount(count, failed), free && describeAllowance(free)]
-  return <LinkRow icon="usage" name="Usage" about={about.filter(Boolean).join(" ") || null} href="/usage" />
+  return <LinkRow icon="usage" name="Usage" about={about.filter(Boolean).join(" ") || null} href="/app/usage" />
 }
 
 function useChange(live: LiveSettings) {

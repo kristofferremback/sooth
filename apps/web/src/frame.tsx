@@ -7,23 +7,26 @@ import { NoticeContext, type Notice } from "./ui"
 
 /** In the navigation. The last one is also where the pages are that aren't in it. */
 export const PAGES = [
-  ["/", "History", "history"],
-  ["/words", "Words", "words"],
-  ["/settings", "Settings", "settings"],
+  ["/app", "History", "history"],
+  ["/app/words", "Words", "words"],
+  ["/app/settings", "Settings", "settings"],
 ] as const satisfies [string, string, IconName][]
 
 /** The history, with the cursor in its search field. */
-export const SEARCH = "/#search"
+export const SEARCH = "/app#search"
 
 /** What is around every page: the navigation, for someone who is signed in, and what the app has to say. */
 export function Frame({
   pathname,
   hasNav,
+  menu,
   update,
   children,
 }: {
   pathname: string
   hasNav: boolean
+  /** What is at the top where the navigation isn't, in place of the name. */
+  menu?: ReactNode
   /** Tells about a newer version of an app. */
   update?: ReactNode
   children: ReactNode
@@ -53,7 +56,7 @@ export function Frame({
                 <span>{name}</span>
               </Link>
             ))}
-            {pathname !== "/" && (
+            {pathname !== "/app" && (
               <Link className="find" href={SEARCH}>
                 <Icon name="search" />
                 <span className="unseen">Search</span>
@@ -64,14 +67,20 @@ export function Frame({
           </nav>
         ) : (
           <header>
-            <Link className="brand" href="/">
-              Sooth
-            </Link>
-            {update}
-            <Perch />
+            {menu || (
+              <>
+                <Link className="brand" href="/app">
+                  Sooth
+                </Link>
+                {update}
+                <Perch />
+              </>
+            )}
           </header>
         )}
-        <div className="page">{children}</div>
+        <div id="page" className="page">
+          {children}
+        </div>
         <NoticeBar notice={notice} close={() => setNotice(null)} />
       </WithStone>
     </NoticeContext>

@@ -83,18 +83,18 @@ function SignedIn({ userId, recoveryKey, pathname }: { userId: string; recoveryK
 
   if (error) {
     const failure = <Failure error={error} retry={reload} />
-    if (pathname === "/settings") return <SettingsOffline>{failure}</SettingsOffline>
+    if (pathname === "/app/settings") return <SettingsOffline>{failure}</SettingsOffline>
     return <main className="paper">{failure}</main>
   }
   if (!data) return <LoadingScreen />
   const { me, privateKey, live } = data
   return (
     <SessionContext value={{ api, me, hear }}>
-      {pathname === "/usage" ? (
+      {pathname === "/app/usage" ? (
         <UsageScreen live={live} />
-      ) : pathname === "/settings" ? (
+      ) : pathname === "/app/settings" ? (
         <SettingsScreen live={live} />
-      ) : pathname === "/words" ? (
+      ) : pathname === "/app/words" ? (
         <Words settings={live.settings} />
       ) : (
         <>

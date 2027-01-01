@@ -25,7 +25,7 @@ export function startDeviceRequest(
       "INSERT INTO device_requests (device_code_hash, user_code, name, kind, user_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .run(hashSecret(deviceCode), userCode, name, kind, userId, expiresAt)
-  return { deviceCode, userCode, approveUrl: `${baseUrl}/device?code=${userCode}`, expiresAt, pollMs }
+  return { deviceCode, userCode, approveUrl: `${baseUrl}/app/device?code=${userCode}`, expiresAt, pollMs }
 }
 
 /** Accepts a code as people type it: any case, without the dash, and with O, I or L for 0 and 1. */

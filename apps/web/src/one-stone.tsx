@@ -182,7 +182,7 @@ class Stage {
     if (held) return held
     const perch = [...this.root.querySelectorAll<HTMLElement>(".perch")].findLast((perch) => perch.offsetWidth)
     if (perch) return { kind: "perch", el: perch }
-    const nav = this.root.querySelector("nav")
+    const nav = this.root.querySelector<HTMLElement>("nav:has(> .dock)")
     if (!nav || WIDE.matches) return null
     return { kind: "dock", el: nav, seat: this.seat(nav) }
   }
@@ -234,7 +234,7 @@ class Stage {
   private goal = (): StonePlace => {
     const { stone } = this
     const place = this.place!
-    const nav = this.root.querySelector("nav")
+    const nav = this.root.querySelector<HTMLElement>("nav:has(> .dock)")
     const seat = nav && !stone.beside ? this.seat(nav) : 0
     if (place.kind === "dock") return docked(seat, place.el.getBoundingClientRect().top)
     const box = place.el.getBoundingClientRect()
@@ -515,10 +515,10 @@ export function WithStone({ className, at, children }: { className: string; at: 
 
 /** Where the stone is when it holds nothing, unless it is in the dock. Of several it takes the last. */
 export function Perch() {
-  const { look } = use(StageContext)
+  const stage = use(StageContext)
   useLayoutEffect(() => {
-    look()
-    return look
+    stage.look()
+    return stage.look
   }, [])
   return <span className="perch" aria-hidden="true" />
 }

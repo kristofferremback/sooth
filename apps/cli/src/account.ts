@@ -66,7 +66,7 @@ export const login = command({
     saveCredentials(credentials)
     progress(`Signed in as ${email}.`)
     if (!me.publicKey) {
-      progress(`This account has no recovery key yet. Create it at ${server}, then run \`sooth key\`.`)
+      progress(`This account has no recovery key yet. Create it at ${server}/app, then run \`sooth key\`.`)
     } else if (storedKey && (await unlockAccount(me.publicKey, storedKey).catch(() => false))) {
       progress("Your recovery key is still on this device.")
     } else if (linkedKey) {
@@ -90,7 +90,7 @@ export const key = command({
     const { api, credentials } = requireSession()
     const { publicKey } = await api.me()
     if (!publicKey) {
-      throw new CliError(`This account has no recovery key yet. Create it at ${api.server} first.`, "no_public_key")
+      throw new CliError(`This account has no recovery key yet. Create it at ${api.server}/app first.`, "no_public_key")
     }
     const file = values["key-file"]
     await addKey(credentials, publicKey, file === undefined ? await askForKey() : readKeyFile(file))

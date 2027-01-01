@@ -10,7 +10,7 @@ import { dialerFor } from "./gateway"
 /** An origin of its own for the app's pages, so that they work like those of a website. */
 export const PAGES = "sooth://app"
 /** Those that the window's one page shows. */
-const WINDOW_PATHS = ["/", "/words", "/settings", "/usage"]
+const WINDOW_PATHS = ["/app", "/app/words", "/app/settings", "/app/usage"]
 
 /** Has to run before the app is ready. */
 export function registerScheme(): void {

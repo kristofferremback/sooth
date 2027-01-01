@@ -342,7 +342,7 @@ export class Dictation implements Talks {
       this.around.copy(text)
       if (this.around.mayType()) this.tell({ text: "Couldn’t type it here, so it’s copied. It’s also in Sooth." })
       else {
-        const action = { label: "Let Sooth type", run: () => this.around.openWindow("/") }
+        const action = { label: "Let Sooth type", run: () => this.around.openWindow("/app") }
         this.tell({ text: "Your Mac doesn’t let Sooth type yet, so your text is copied.", action })
       }
     }
@@ -358,7 +358,7 @@ export class Dictation implements Talks {
   }
 
   private refusal(error: unknown): Notice {
-    const openSettings = { label: "Open settings", run: () => this.around.openWindow("/settings") }
+    const openSettings = { label: "Open settings", run: () => this.around.openWindow("/app/settings") }
     const own = explainOwn(error)
     if (own) return { text: own, action: openSettings }
     switch (error instanceof TakeError ? error.code : null) {

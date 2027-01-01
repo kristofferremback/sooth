@@ -19,7 +19,7 @@ export interface GatewayAbout {
   text: string
 }
 
-const PATH = "/connect"
+const PATH = "/app/connect"
 
 /** What comes after the # never reaches the server. */
 export function gatewayLink(server: string, { name, url, secret, certificate }: Gateway): string {

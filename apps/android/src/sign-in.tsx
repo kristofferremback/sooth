@@ -78,7 +78,7 @@ export function useSignIn(): SignIn {
   }, [request])
 
   const openPage = async (url: string) => {
-    const failed = await openWeb(url, `Open ${server}/device somewhere else and enter the code there.`)
+    const failed = await openWeb(url, `Open ${server}/app/device somewhere else and enter the code there.`)
     if (failed) setProblem(failed)
   }
   return {
