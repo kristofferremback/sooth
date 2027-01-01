@@ -15,10 +15,7 @@ export const PAGES = [
 /** The history, with the cursor in its search field. */
 export const SEARCH = "/#search"
 
-/**
- * What is around every page: the navigation, for someone who is signed in, and what the app has to say. As long as
- * nobody knows whether they are, `hasNav` is null.
- */
+/** What is around every page: the navigation, for someone who is signed in, and what the app has to say. */
 export function Frame({
   pathname,
   hasNav,
@@ -26,7 +23,7 @@ export function Frame({
   children,
 }: {
   pathname: string
-  hasNav: boolean | null
+  hasNav: boolean
   /** Tells about a newer version of an app. */
   update?: ReactNode
   children: ReactNode
@@ -37,7 +34,7 @@ export function Frame({
   return (
     <NoticeContext value={setNotice}>
       <WithStone className={hasNav ? "app has-nav" : "app"} at={pathname}>
-        {hasNav && (
+        {hasNav ? (
           <nav>
             <svg className="dock" aria-hidden="true">
               <path />
@@ -65,8 +62,7 @@ export function Frame({
             {update}
             <Perch />
           </nav>
-        )}
-        {hasNav === false && (
+        ) : (
           <header>
             <Link className="brand" href="/">
               Sooth

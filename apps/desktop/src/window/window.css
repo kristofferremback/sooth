@@ -72,16 +72,26 @@
 }
 
 @media (max-width: 759px) {
+  /* It comes at any moment, so it lies over the page, or in the room that a Mac's buttons need anyway. */
   nav > .update {
     position: fixed;
-    top: 17px;
     right: 12px;
+    bottom: 100px;
     pointer-events: auto;
   }
 
-  [data-platform="mac"] .has-nav > .page,
-  .has-nav:has(.update) > .page {
-    padding-top: 56px;
+  :root:not([data-platform="mac"]):has(nav > .update) :is(.list, .paper) {
+    padding-bottom: 144px;
+  }
+
+  [data-platform="mac"] {
+    nav > .update {
+      inset: 17px 12px auto auto;
+    }
+
+    .has-nav > .page {
+      padding-top: 56px;
+    }
   }
 }
 

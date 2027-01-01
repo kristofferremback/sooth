@@ -189,7 +189,8 @@ test("should make a key, keep it out of reach and open the first take when someo
     // Not even the four characters that were typed back.
     expect(text).not.toContain(key.slice(-9))
   }
-  expect(stored).toBe("[{},{}]")
+  // Only that the navigation is there, for the next page to start with.
+  expect(stored).toBe('[{"nav":""},{}]')
 
   const dictate = await visitor.dictation()
   await dictate(8)
@@ -662,6 +663,7 @@ test("should let someone write a whole prompt, try it, and go back to Sooth's ow
   const prompt = page.getByLabel("What the model is told")
   await page.getByRole("link", { name: "Settings" }).click()
   await page.getByRole("button", { name: /^Whole prompts/ }).click()
+  await page.locator("textarea:enabled").waitFor()
   const sooths = await prompt.inputValue()
   expect(sooths).toContain("Hard rules")
   expect(await visitor.button("Save prompt").isDisabled()).toBe(true)
@@ -1451,3 +1453,44 @@ test("should tell whoever runs no scripts the same, as a page and as Markdown", 
   }
   expect((await server.request("HEAD", "/own-models", null)).status).toBe(200)
 })
+
+test("should move nothing that is there when the rest arrives", async () => {
+  const server = startServer()
+  const visitor = await Visitor.open(server)
+  const { page } = visitor
+  const key = await visitor.setUp()
+  const dictate = await visitor.dictation()
+  for (let word = 1; word < 7; word++) await dictate(...range(word, word + 6))
+  await (await visitor.settings(key)).changeWords({ add: ["Threa", "Seer"] })
+  // The first one to look counts the words.
+  await page.goto("/usage")
+  await visitor.see(/42 words/)
+  await page.waitForLoadState("networkidle")
+
+  // Each after the one before it, and the font at once, as it is from the second page on.
+  const waits = ["/api/me", "/api/pieces", "/api/recordings", "/api/devices", "/api/passkeys"]
+  await visitor.context.route(/\/api\//, async (route) => {
+    const { pathname } = new URL(route.request().url())
+    await Bun.sleep(100 + 100 * waits.findIndex((path) => pathname.startsWith(path)))
+    await route.continue().catch(() => {})
+  })
+  await visitor.context.addInitScript(() => {
+    const moved: string[] = []
+    Object.assign(window, { moved })
+    new PerformanceObserver((list) => {
+      for (const { sources } of list.getEntries() as (PerformanceEntry & { sources: { node?: Node }[] })[]) {
+        moved.push(...sources.map(({ node }) => node?.textContent ?? "?"))
+      }
+    }).observe({ type: "layout-shift", buffered: true })
+  })
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const path of ["/", "/words", "/settings", "/usage"]) {
+      await page.goto(path)
+      await Bun.sleep(1_200)
+      expect({ width, path, moved: await page.evaluate("moved") }).toEqual({ width, path, moved: [] })
+    }
+  }
+  await visitor.finish()
+  await server.stop()
+}, 40_000)
