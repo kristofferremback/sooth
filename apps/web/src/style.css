@@ -501,6 +501,11 @@ textarea {
 
 .field textarea {
   max-height: 34dvh;
+
+  /* What comes into it is longer. */
+  &:disabled {
+    height: 34dvh;
+  }
 }
 
 ::placeholder {

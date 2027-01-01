@@ -11,6 +11,7 @@ import { DeviceApproval } from "./device"
 import { Download } from "./download"
 import { Frame, PAGES } from "./frame"
 import { deleteKey, loadKey, saveKey } from "./keys"
+import { hadNav, rememberNav } from "./nav"
 import { canUsePasskeys } from "./passkey"
 import { Privacy } from "./privacy"
 import { MakeKey, OfferPasskey, SaveKeyAgain, Unlock } from "./recovery-key"
@@ -54,6 +55,12 @@ export function App() {
     if (needsAccount && state.kind === "loading") void load()
   }, [needsAccount])
 
+  const isUnknown = needsAccount && (state.kind === "loading" || state.kind === "failed") && !signInError
+  const hasNav = isUnknown ? hadNav() : state.kind === "signedIn" && state.me.publicKey !== null
+  useEffect(() => {
+    if (needsAccount && !isUnknown) rememberNav(hasNav)
+  }, [needsAccount, isUnknown, hasNav])
+
   const page = (): ReactNode => {
     if (pathname === "/auth/callback" && signInError) {
       const { code, next } = signInError.dataset
@@ -73,7 +80,7 @@ export function App() {
         </Screen>
       )
     }
-    if (state.kind === "loading") return <LoadingScreen first />
+    if (state.kind === "loading") return <LoadingScreen alone={!hasNav} />
     if (state.kind === "failed") {
       return (
         <main className="paper">
@@ -101,8 +108,6 @@ export function App() {
     )
   }
 
-  const isUnknown = needsAccount && state.kind === "loading" && !signInError
-  const hasNav = isUnknown ? null : state.kind === "signedIn" && state.me.publicKey !== null
   return (
     <Frame pathname={pathname} hasNav={hasNav}>
       {page()}
@@ -124,7 +129,8 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (pathname === "/delete-account") return <DeleteAccount />
   if (!me.publicKey) return <MakeKey />
   if (offer) return <OfferPasskey close={offer.close} />
-  if (pathname === "/usage") return <UsageScreen live={live} />
+  // Without the words when those can't be had.
+  if (pathname === "/usage" && (live || !key || error)) return <UsageScreen live={live} />
   if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
   if (!key) return <Unlock publicKey={me.publicKey} />
   if (pathname === "/recovery-key") return <SaveKeyAgain />

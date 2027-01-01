@@ -160,14 +160,12 @@ export function Loading({ children = "Loading" }: { children?: string }) {
   )
 }
 
-/** For a page that isn't there yet. Before anything is, the stone has no place either: then it waits in the middle. */
-export function LoadingScreen({ first = false }: { first?: boolean }) {
-  const late = useLate()
-  if (first) {
+/** For a page that isn't there yet, with the navigation or `alone`. */
+export function LoadingScreen({ alone = false }: { alone?: boolean }) {
+  if (alone) {
     return (
       <main className="alone">
         <Loading />
-        {late && <Perch />}
       </main>
     )
   }
@@ -193,12 +191,20 @@ export function Failure({ error, retry }: { error: unknown; retry: () => void })
   )
 }
 
-export function useLoad<T>(load: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: unknown }>({})
+const loaded = new WeakMap<() => Promise<unknown>, unknown>()
+
+/** With `keeps` it shows what the same `load` gave last until that has answered again. */
+export function useLoad<T>(load: () => Promise<T>, { keeps = false } = {}) {
+  const [state, setState] = useState<{ data?: T; error?: unknown }>({
+    data: keeps ? (loaded.get(load) as T | undefined) : undefined,
+  })
   const reload = () =>
     load().then(
-      (data) => setState({ data }),
-      (error: unknown) => setState({ error }),
+      (data) => {
+        if (keeps) loaded.set(load, data)
+        setState({ data })
+      },
+      (error: unknown) => setState(({ data }) => ({ data, error })),
     )
   useEffect(() => void reload(), [])
   return { ...state, reload }

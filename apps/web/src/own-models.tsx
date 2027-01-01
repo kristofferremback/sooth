@@ -1,7 +1,7 @@
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LinkedGateway } from "@sooth/client/live-settings"
 import { OpenableRow, Row, ToggleRow } from "./row"
-import { ConfirmButton, explain, Loading, useLoad, useNotice } from "./ui"
+import { ConfirmButton, explain, useLoad, useNotice } from "./ui"
 
 /** The computer that hears and writes in place of Sooth's models, once someone has connected one. */
 export function OwnModels({ live, gateway }: { live: LiveAccount; gateway: LinkedGateway }) {
@@ -45,11 +45,9 @@ export function OwnModels({ live, gateway }: { live: LiveAccount; gateway: Linke
 /** Also whether it can be reached from here. */
 function About({ live }: { live: LiveAccount }) {
   const { data, error } = useLoad(live.models.about)
-  if (error) return <p className="small">{explain(error)}</p>
-  if (!data) return <Loading />
   return (
-    <p className="small">
-      It hears with {data.speech} and writes with {data.text}.
+    <p className="small" role="status">
+      {error ? explain(error) : data ? `It hears with ${data.speech} and writes with ${data.text}.` : "Looking for it"}
     </p>
   )
 }

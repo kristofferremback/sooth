@@ -35,7 +35,6 @@ export function UsageScreen({ live }: { live: LiveAccount | null }) {
   const { from, to } = monthPeriod(month)
   return (
     <Screen title={`Usage in ${monthName(from)}`}>
-      <Month key={month} month={month} live={live} />
       <div className="inset tools">
         <Link className="tool" href={`/usage?month=${monthOf(from - 1)}`}>
           Earlier
@@ -46,6 +45,7 @@ export function UsageScreen({ live }: { live: LiveAccount | null }) {
           </Link>
         )}
       </div>
+      <Month key={month} month={month} live={live} />
     </Screen>
   )
 }
@@ -53,7 +53,7 @@ export function UsageScreen({ live }: { live: LiveAccount | null }) {
 function Month({ month, live }: { month: string; live: LiveAccount | null }) {
   const { api, me } = useSession()
   const { from, to } = monthPeriod(month)
-  const { count } = useWordCount(live)
+  const { count, failed } = useWordCount(live)
   const { data: people, error, reload } = useLoad(() => api.usage(from, to))
   if (error) {
     return (
@@ -62,7 +62,8 @@ function Month({ month, live }: { month: string; live: LiveAccount | null }) {
       </div>
     )
   }
-  if (!people) return <Loading />
+  // What only their own devices know comes with the rest.
+  if (!people || (live && !count && !failed)) return <Loading />
   if (!people.length) return <p className="inset">Nothing was used this month.</p>
   const total = sum(
     people.flatMap(({ lines }) => lines),

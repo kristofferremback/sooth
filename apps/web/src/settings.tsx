@@ -256,7 +256,7 @@ function useRemove(remove: (id: string) => Promise<unknown>, reload: () => Promi
 
 export function Devices() {
   const { api } = useSession()
-  const { data: devices, error, reload } = useLoad(api.devices)
+  const { data: devices, error, reload } = useLoad(api.devices, { keeps: true })
   const remove = useRemove(api.revokeDevice, reload)
   return (
     <OpenableRow icon="computer" name="Devices" value={devices && (devices.map(({ name }) => name).join(", ") || "None")}>
@@ -283,7 +283,7 @@ export function Devices() {
 
 function Passkeys() {
   const { api, key, refresh } = useAccount()
-  const { data: passkeys, error, reload } = useLoad(api.passkeys)
+  const { data: passkeys, error, reload } = useLoad(api.passkeys, { keeps: true })
   const { add, busy, problem } = useAddPasskey(() => void reload())
   const remove = useRemove(api.deletePasskey, () => Promise.all([reload(), refresh()]))
   return (
@@ -322,7 +322,7 @@ function Passkeys() {
 
 function Invites() {
   const { api } = useAccount()
-  const { data: invites, error, reload } = useLoad(api.invites)
+  const { data: invites, error, reload } = useLoad(api.invites, { keeps: true })
   const [email, setEmail] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, run] = useBusy()

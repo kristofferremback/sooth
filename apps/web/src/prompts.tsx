@@ -45,9 +45,9 @@ function Editor(props: PromptsProps & { drafts: PromptDrafts; setDrafts: Dispatc
   const job = PROMPT_JOBS.find((job) => job.id === id)!
   const { sooths, typed, canSave, draft, patch } = editPrompt(id, prompts, settings, drafts)
   const tries = useTries(live, { tidyUpPrompt: typed.trim() })
-  if (!prompts && !error) return <Loading />
   // What someone wrote is there without Sooth's own, and so is the way back.
-  if (!prompts && !settings[id]) {
+  const missing = !prompts && !settings[id]
+  if (missing && error) {
     return (
       <>
         <Switch label="What for" options={PROMPT_JOBS} value={id} onChange={setId} />
@@ -71,12 +71,14 @@ function Editor(props: PromptsProps & { drafts: PromptDrafts; setDrafts: Dispatc
         }}
       >
         <Switch label="What for" options={PROMPT_JOBS} value={id} onChange={setId} />
-        <Field label="What the model is told" problem={promptProblem(job, typed)}>
+        {missing && <Loading />}
+        <Field label="What the model is told" problem={missing ? null : promptProblem(job, typed)}>
           {(field) => (
             <textarea
               {...field}
               key={id}
               rows={14}
+              disabled={missing}
               maxLength={PROMPT_MAX_LENGTH}
               value={typed}
               onChange={(event) => setDrafts(draft(event.target.value))}
