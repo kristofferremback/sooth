@@ -1,7 +1,8 @@
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LinkedGateway } from "@sooth/client/live-settings"
-import { StyleSheet, View } from "react-native"
+import { StyleSheet, useWindowDimensions, View } from "react-native"
 import { Icon } from "./icon"
+import { sizes } from "./look"
 import { ToggleRow } from "./row"
 import { explain } from "./server"
 import { ConfirmButton, useLoad, Words } from "./ui"
@@ -57,8 +58,11 @@ export function OwnModels(props: {
 /** Also whether it can be reached from here. */
 function About({ live }: { live: LiveAccount }) {
   const { data, error } = useLoad(live.models.about)
+  const { fontScale } = useWindowDimensions()
+  // The answer usually takes two lines.
+  const style = { minHeight: 2 * sizes.small.lineHeight * fontScale }
   return (
-    <Words size="small" voice="firm" color="quiet" accessibilityLiveRegion="polite">
+    <Words size="small" voice="firm" color="quiet" accessibilityLiveRegion="polite" style={style}>
       {data ? `It hears with ${data.speech} and writes with ${data.text}.` : error ? explain(error) : "Looking for it"}
     </Words>
   )

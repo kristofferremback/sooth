@@ -206,6 +206,18 @@ export class Phone {
     throw new Error(`Timed out waiting for ${name}: ${JSON.stringify(last.flatMap(({ names }) => names))}`)
   }
 
+  /** Where everything lies that the app itself shows, by its name. */
+  async places(): Promise<Record<string, number[]>> {
+    const shown = await this.ask<{ window?: string; text?: string; label?: string; at: number[] }[]>("tree")
+    return Object.fromEntries(
+      shown.flatMap(({ window, text, label, at }) => {
+        const name = label ?? text
+        // Its name has the time in it.
+        return window === "Sooth" && name && !name.includes("last used") ? [[name, at]] : []
+      }),
+    )
+  }
+
   /** Once it lies still: rows move out of the stone's way. */
   async press(name: string | RegExp): Promise<void> {
     let { at } = await this.see(name)
@@ -392,6 +404,11 @@ export class Phone {
     await this.shell(`run-as ${APP} kill -9 ${old}`)
     // A question that reaches it while it dies is never answered.
     await this.shell(`while [ "$(pidof ${APP})" = ${old} ]; do sleep 0.1; done; sleep 0.5`)
+  }
+
+  /** Whether it knows at its next start what it showed. */
+  async keepsSeen(): Promise<boolean> {
+    return !!(await this.shell(`run-as ${APP} ls files/seen 2>/dev/null || true`)).trim()
   }
 
   async recordingService(): Promise<boolean> {

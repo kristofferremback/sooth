@@ -8,9 +8,9 @@ import type {
 } from "@sooth/protocol"
 import type { Api } from "./api"
 import { Models, type OwnModels, type Reach } from "./gateway"
-import { LiveSettings, type PieceKeys } from "./live-settings"
+import { LiveSettings, type KeptPieces, type PieceKeys } from "./live-settings"
 import { Runs } from "./runs"
-import { TakePages } from "./take-pages"
+import { TakePages, type Take } from "./take-pages"
 import { Tries } from "./tries"
 import { WordCounter } from "./word-count"
 
@@ -28,6 +28,12 @@ export interface AccountKeys {
   sealTake(id: string, payload: RecordingPayload): Promise<string>
 }
 
+/** What a device keeps of an account, so that its screens are whole before the server has answered. */
+export interface KeptAccount {
+  pieces: KeptPieces
+  takes: Take[]
+}
+
 /**
  * The settings and takes of an account on a device that can open them. While `listen` is on, the server sends each piece
  * that any device changes, and after a pause only those that changed meanwhile.
@@ -43,16 +49,18 @@ export class LiveAccount {
   private attempt = 0
   private lastWord = 0
   private timer: ReturnType<typeof setTimeout> | undefined
+  private catchingUp: Promise<void> | null = null
 
   private constructor(
     private readonly api: Api,
     keys: AccountKeys,
     readonly settings: LiveSettings,
-    /** Everything up to this change is here. */
-    private number: number,
+    /** Everything up to this change is here. Null for what was kept, until the server has said what is new. */
+    private number: number | null,
     reach: Reach | null,
+    takes: Take[] = [],
   ) {
-    this.takes = new TakePages(api, keys.openTake)
+    this.takes = new TakePages(api, keys.openTake, takes, this.catchUp)
     this.runs = new Runs(api, this.takes, settings, keys.sealTake)
     this.models = new Models(api, settings, keys.sealTo, reach)
     this.tries = new Tries(api, settings, this.models, keys.openTake)
@@ -63,6 +71,23 @@ export class LiveAccount {
   static async load(api: Api, keys: AccountKeys, reach: Reach | null): Promise<LiveAccount> {
     const { settings, number } = await LiveSettings.load(api, keys.pieces)
     return new LiveAccount(api, keys, settings, number, reach)
+  }
+
+  /** As it was when it was kept, until the server has answered. */
+  static resume(api: Api, keys: AccountKeys, reach: Reach | null, kept: KeptAccount): LiveAccount {
+    return new LiveAccount(api, keys, LiveSettings.resume(api, keys.pieces, kept.pieces), null, reach, kept.takes)
+  }
+
+  keep = (): KeptAccount => ({ pieces: this.settings.kept(), takes: this.takes.kept() })
+
+  /** Before any takes are asked for, so that what changes after them is sent. */
+  private catchUp = async (): Promise<void> => {
+    if (this.number !== null) return
+    this.catchingUp ??= this.settings
+      .pull()
+      .then((number) => void (this.number ??= number))
+      .finally(() => (this.catchingUp = null))
+    await this.catchingUp
   }
 
   async deleteTake(id: string): Promise<void> {
@@ -113,11 +138,11 @@ export class LiveAccount {
       this.timer = setTimeout(lost, SILENCE_MS)
     }
     expectWord()
-    const ask = () => socket.send(JSON.stringify({ after: this.number } satisfies LiveRequest))
+    const ask = () => socket.send(JSON.stringify({ after: this.number! } satisfies LiveRequest))
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return
       opened = true
-      ask()
+      this.catchUp().then(() => this.socket === socket && ask(), lost)
     })
     socket.addEventListener("message", ({ data }) => {
       if (this.socket !== socket) return
@@ -135,7 +160,7 @@ export class LiveAccount {
   private receive(changes: Change[]): void {
     const takes: RecordingSummary[] = []
     for (const change of changes) {
-      this.number = Math.max(this.number, change.number)
+      this.number = Math.max(this.number!, change.number)
       if (change.kind === "piece") void this.settings.receive(change.piece)
       else if (change.kind === "take") takes.push(change.take)
       else {

@@ -2,13 +2,21 @@ import { describeSearch, findInRecording } from "@sooth/client/find"
 import { fillIn } from "@sooth/client/snippets"
 import type { Take, TakePagesState } from "@sooth/client/take-pages"
 import { day } from "@sooth/client/time"
-import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react"
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native"
 import { never, useConnection, useSnippets } from "./account"
 import type { Tab } from "./home"
-import { useWide } from "./look"
+import { colors, useWide } from "./look"
 import NativeSooth, { type RecentText, type Refusal, type SoothState } from "./NativeSooth"
-import { useNotice } from "./notice"
+import { News, NewsItem, useNotice } from "./notice"
 import { Columns, Held, Loading, Spot, StoneList } from "./one-stone"
 import { Row } from "./row"
 import { useRuns } from "./run-again"
@@ -30,8 +38,9 @@ const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
 function merge(takes: Take[], recent: RecentText[]): Item[] {
   const items = new Map<string, Item>(recent.map((text) => [text.id, { ...text, take: null }]))
   for (const take of takes) {
-    const { id, createdAt, opened } = take
-    items.set(id, { id, createdAt, text: opened?.text ?? items.get(id)?.text ?? null, take })
+    const { id, createdAt, durationMs } = take
+    const { text, raw, cleanup } = take.opened ?? items.get(id) ?? { text: null, raw: null, cleanup: null }
+    items.set(id, { id, createdAt, durationMs, text, raw, cleanup, take })
   }
   return [...items.values()].sort((a, b) => b.createdAt - a.createdAt)
 }
@@ -57,7 +66,7 @@ export function Takes(props: {
   const pages = account?.live?.takes
   const loaded = useSyncExternalStore(pages?.subscribe ?? never, pages?.getState ?? none)
   const { takes, error } = loaded
-  const connecting = state.signedIn && state.unlocked && !pages
+  const connecting = state.signedIn && (!account || (state.unlocked && !pages))
   const status = !connecting ? loaded.status : notConnected ? "failed" : "loading"
   const snippets = useSnippets(account?.live?.settings)
   const fill = (text: string) => fillIn(text, snippets)
@@ -88,9 +97,7 @@ export function Takes(props: {
     if (wide && visible) setOpenId((id) => (id !== null && runs.has(id) ? id : null))
   }, [newest?.id, query])
   const found = query
-    ? items.filter(
-        ({ text, take }) => text !== null && findInRecording({ text: fill(text), raw: take?.opened?.raw ?? "" }, query),
-      )
+    ? items.filter(({ text, raw }) => text !== null && findInRecording({ text: fill(text), raw: raw ?? "" }, query))
     : items
 
   const locked = state.signedIn && !state.unlocked && !!account?.me.publicKey
@@ -111,6 +118,9 @@ export function Takes(props: {
   const closes = !!chosen && chosen !== first && !(wide && chosen === newest)
   const close = () => setOpenId(null)
   useBack(visible && closes, close)
+  const [covered, setCovered] = useState(0)
+  /** The step of it that someone doesn't want to see any more. */
+  const [closedUpdate, setClosedUpdate] = useState<string | null>(null)
 
   const hold = (held: Item | Stands, order: number) =>
     "content" in held ? (
@@ -124,6 +134,7 @@ export function Takes(props: {
       <HeldTake
         key={held.id}
         item={held}
+        expected={status !== "all"}
         order={order}
         close={closes ? close : undefined}
         copied={isCopied && copiedId === held.id}
@@ -154,7 +165,7 @@ export function Takes(props: {
         }}
       />
     )
-  return (
+  const list = (
     <Columns held={held && hold(held, rows.indexOf(held))}>
       <StoneList
         items={rows}
@@ -187,23 +198,14 @@ export function Takes(props: {
         onEndReached={() => status === "more" && void pages?.loadMore()}
         onEndReachedThreshold={1}
         header={
-          <>
-            <Update step={state.update} />
-            {state.signedIn && state.lateTakes > 0 && (
-              <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
-                {recordings(state.lateTakes)} {state.lateTakes === 1 ? "is" : "are"} waiting to be sent.
-              </Words>
-            )}
-            {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
-            {query !== "" && (
-              <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
-                {describeSearch(found.length, items.length, status)}
-              </Words>
-            )}
-          </>
+          query !== "" && (
+            <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
+              {describeSearch(found.length, items.length, status)}
+            </Words>
+          )
         }
         footer={
-          <View style={styles.end}>
+          <View style={[styles.end, { marginBottom: covered }]}>
             {!state.signedIn && <SignOut email={state.email} unsent={state.unsentTakes} signOut={signIn.signOut} />}
             {status === "loading" && <Loading />}
             {pages && status === "failed" && <Failure error={error} retry={pages.loadMore} />}
@@ -212,6 +214,23 @@ export function Takes(props: {
         }
       />
     </Columns>
+  )
+  return (
+    <>
+      {list}
+      {/* It would be in the way of what someone reads. */}
+      {!searching && !closes && (
+        <News setHeight={setCovered}>
+          {state.signedIn && state.refusal && <Refused refusal={state.refusal} choose={choose} />}
+          {state.signedIn && state.lateTakes > 0 && (
+            <NewsItem
+              text={`${recordings(state.lateTakes)} ${state.lateTakes === 1 ? "is" : "are"} waiting to be sent.`}
+            />
+          )}
+          {state.update !== closedUpdate && <Update step={state.update} close={() => setClosedUpdate(state.update)} />}
+        </News>
+      )}
+    </>
   )
 }
 
@@ -273,30 +292,28 @@ function Empty({ shown }: { shown: boolean }) {
   )
 }
 
-function Update({ step }: { step: string }) {
+/** One that can be told from what it lies on. */
+const NewsButton = (props: ComponentProps<typeof Button>) => <Button {...props} style={styles.button} />
+
+function Update({ step, close }: { step: string; close: () => void }) {
   const say = useNotice()
   if (step === "NONE") return null
-  if (step === "COMING") {
-    return (
-      <Words color="quiet" accessibilityLiveRegion="polite" style={styles.line}>
-        Getting the new version.
-      </Words>
-    )
-  }
+  if (step === "COMING") return <NewsItem text="Getting the new version." close={close} />
   const restart = async () => {
     if (!(await NativeSooth.finishUpdate())) say({ text: "Finish what you’re saying first", failed: true })
   }
-  return (
-    <View style={[styles.line, styles.update]}>
-      <Words accessibilityLiveRegion="polite" style={styles.news}>
-        {step === "READY" ? "The new version is here." : "A new version of Sooth is out."}
-      </Words>
-      {step === "READY" ? (
-        <Button onPress={restart}>Restart to update</Button>
-      ) : (
-        <Button onPress={() => NativeSooth.startUpdate()}>Update</Button>
-      )}
-    </View>
+  return step === "READY" ? (
+    <NewsItem
+      text="The new version is here."
+      button={<NewsButton onPress={restart}>Restart to update</NewsButton>}
+      close={close}
+    />
+  ) : (
+    <NewsItem
+      text="A new version is out."
+      button={<NewsButton onPress={() => NativeSooth.startUpdate()}>Update</NewsButton>}
+      close={close}
+    />
   )
 }
 
@@ -304,21 +321,18 @@ function Update({ step }: { step: string }) {
 function Refused({ refusal: { text, action, path }, choose }: { refusal: Refusal; choose: (tab: Tab) => void }) {
   const isHere = path === "/settings"
   const [problem, setProblem] = useState<string | null>(null)
+  const button = action && (
+    <NewsButton
+      onPress={async () => (isHere ? choose("settings") : setProblem(await openWeb(server + path)))}
+      accessibilityHint={isHere ? undefined : "Opens in your browser"}
+    >
+      {action}
+    </NewsButton>
+  )
   return (
-    <View style={styles.line}>
-      <Words accessibilityLiveRegion="polite" textBreakStrategy="balanced">
-        {text}
-      </Words>
+    <NewsItem text={text} button={button}>
       <Problem>{problem}</Problem>
-      {action && (
-        <Button
-          onPress={async () => (isHere ? choose("settings") : setProblem(await openWeb(server + path)))}
-          accessibilityHint={isHere ? undefined : "Opens in your browser"}
-        >
-          {action}
-        </Button>
-      )}
-    </View>
+    </NewsItem>
   )
 }
 
@@ -326,8 +340,7 @@ const styles = StyleSheet.create({
   end: { paddingHorizontal: 14, paddingBottom: 8 },
   day: { paddingTop: 12, paddingBottom: 4, paddingHorizontal: 14 },
   line: { paddingHorizontal: 14, paddingVertical: 8 },
-  update: { flexDirection: "row", alignItems: "center", gap: 12 },
-  news: { flex: 1 },
+  button: { alignSelf: "center", backgroundColor: colors.edge },
   why: { gap: 14 },
   mouth: { alignItems: "center", marginTop: 26 },
 })

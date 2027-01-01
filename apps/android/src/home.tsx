@@ -13,7 +13,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native"
-import { ConnectionProvider } from "./account"
+import { ConnectionProvider, type Account } from "./account"
 import { Icon } from "./icon"
 import { colors, useWide } from "./look"
 import type { RecentText, SoothState } from "./NativeSooth"
@@ -36,8 +36,14 @@ export type Tab = (typeof TABS)[number]["id"]
 const NO_PROMPTS: PromptDrafts = {}
 
 /** Signed out there is only what the phone itself has. */
-export function Home(props: { state: SoothState; recent: RecentText[]; signIn: SignIn; firstTab: Tab }) {
-  const { state, recent, signIn, firstTab } = props
+export function Home(props: {
+  state: SoothState
+  recent: RecentText[]
+  reopened: Account | null
+  signIn: SignIn
+  firstTab: Tab
+}) {
+  const { state, recent, reopened, signIn, firstTab } = props
   const { signedIn, unlocked } = state
   const wide = useWide()
   const { right, bottom, left } = useInsets()
@@ -83,7 +89,7 @@ export function Home(props: { state: SoothState; recent: RecentText[]; signIn: S
   const nav = { tab, choose, search: unlocked ? startSearching : null }
 
   return (
-    <ConnectionProvider state={state}>
+    <ConnectionProvider state={state} reopened={reopened}>
       <NoticeProvider screen={tab}>
         <Stage>
           <KeyboardAvoidingView behavior="padding" style={[styles.fill, { paddingLeft: left, paddingRight: right }]}>

@@ -330,7 +330,7 @@ class TakeList(
                 val isAboutTake = event.problem.code != UNREACHABLE && event.problem.code != FAILED
                 if (isAboutTake && event.attempt >= ATTEMPTS_BEFORE_NEXT) letNextGoFirst(take)
             }
-            is TakeEvent.Result -> receiveText(take, event.text, event.cleanup)
+            is TakeEvent.Result -> receiveText(take, event)
             is TakeEvent.Ended -> {
                 if (event.problem?.code == UNAUTHORIZED) credentials.reject(token)
                 ended(take, event.problem)
@@ -338,10 +338,13 @@ class TakeList(
         }
     }
 
-    private suspend fun receiveText(take: Take, words: String, cleanup: String) {
+    private suspend fun receiveText(take: Take, result: TakeEvent.Result) {
+        val words = result.text
         // Delivered by an earlier process, or cancelled at the same moment.
         if (take.file.delivered || take.file.cancelled) return
-        val text = RecentText(take.file.id, words, take.start.createdAt)
+        val durationMs = take.file.length / BYTES_PER_MS
+        val text =
+            RecentText(take.file.id, words, take.start.createdAt, durationMs, result.raw, result.cleanup)
         take.giveUp?.cancel()
         if (words.isNotEmpty()) {
             try {
@@ -355,7 +358,7 @@ class TakeList(
             }
         }
         // Only a model that saw the selected text can have told an order about it from a text that replaces it.
-        take.replaces = when (cleanup) {
+        take.replaces = when (result.cleanup) {
             "off" -> null
             "cleaned" -> take.context.selected
             else -> ""

@@ -6,11 +6,19 @@ import type { LiveAccount } from "@sooth/client/live-account"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { describePrompts, type PromptDrafts } from "@sooth/client/prompts"
 import { describeWordCount } from "@sooth/client/word-count"
-import type { Device, SettingsPatch, TranscriptionModel } from "@sooth/protocol"
+import type { SettingsPatch, TranscriptionModel } from "@sooth/protocol"
 import { describeLanguages, findLanguage, languagesOf } from "@sooth/protocol/languages"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
-import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react"
 import { StyleSheet, View } from "react-native"
 import { never, useConnection, type Account } from "./account"
 import { Icon } from "./icon"
@@ -68,8 +76,7 @@ export function SettingsScreen(props: {
       )}
     </View>
   )
-  const items: Item[] = [
-    ...(choices ?? [{ id: "instead", row: () => instead }]),
+  const ownItems: Item[] = [
     {
       id: "bubble",
       begins: true,
@@ -155,6 +162,11 @@ export function SettingsScreen(props: {
     },
     { id: "delete", row: () => <WebRow icon="trash" name="Delete account" url={`${server}/delete-account`} /> },
   ]
+  const top: Item[] = choices ?? [{ id: "instead", row: () => instead }]
+  // They would move when what comes before them arrives.
+  const isReady = useRef(false)
+  isReady.current ||= !!account || !!error
+  const items = isReady.current ? [...top, ...ownItems] : top
   const open = items.find(({ id }) => id === openId)
   useBack(!!open, close)
   return (
@@ -487,51 +499,46 @@ function Options<T extends string>(props: {
   )
 }
 
-function Devices({ account: { api } }: { account: Account }) {
+function Devices({ account: { api, devices } }: { account: Account }) {
   const say = useNotice()
-  const [devices, setDevices] = useState<Device[] | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const load = async () => {
-    setError(null)
-    try {
-      setDevices(await api.devices())
-    } catch (error) {
-      setError(error)
-    }
-  }
-  useEffect(() => void load(), [api])
+  const { connect } = useConnection()
+  const [removed, setRemoved] = useState<string[]>([])
+  // Another one may have been added meanwhile.
+  useEffect(() => void connect(), [])
   const remove = async (id: string) => {
     try {
       await api.revokeDevice(id)
-      setDevices((devices) => devices && devices.filter((device) => device.id !== id))
+      setRemoved((removed) => [...removed, id])
+      await connect()
     } catch (error) {
       say({ text: explain(error), failed: true })
     }
   }
   return (
     <>
-      {error ? <Failure error={error} retry={load} /> : !devices && <Loading />}
-      {devices?.map(({ id, name, kind, lastUsedAt, current }) => (
-        <View key={id} style={styles.device}>
-          <Icon name={DEVICE_ICONS[kind]} color="voice" size={20} />
-          <View style={styles.fill}>
-            <Words>{name}</Words>
-            <Words size="small" voice="firm" color="quiet">
-              {current ? "This phone" : describeDevice(kind, lastUsedAt)}
-            </Words>
+      {devices
+        .filter(({ id }) => !removed.includes(id))
+        .map(({ id, name, kind, lastUsedAt, current }) => (
+          <View key={id} style={styles.device}>
+            <Icon name={DEVICE_ICONS[kind]} color="voice" size={20} />
+            <View style={styles.fill}>
+              <Words>{name}</Words>
+              <Words size="small" voice="firm" color="quiet">
+                {current ? "This phone" : describeDevice(kind, lastUsedAt)}
+              </Words>
+            </View>
+            {/* Signing out does it for this one. */}
+            {!current && (
+              <ConfirmButton
+                icon="close"
+                label="Remove"
+                question="Remove for good"
+                name={name}
+                action={() => remove(id)}
+              />
+            )}
           </View>
-          {/* Signing out does it for this one. */}
-          {!current && (
-            <ConfirmButton
-              icon="close"
-              label="Remove"
-              question="Remove for good"
-              name={name}
-              action={() => remove(id)}
-            />
-          )}
-        </View>
-      ))}
+        ))}
     </>
   )
 }
