@@ -692,8 +692,7 @@ textarea {
   background: #0c1220;
 }
 
-.toggle::before {
-  content: "";
+.toggle svg {
   position: absolute;
   left: 4px;
   top: 4px;
@@ -701,14 +700,20 @@ textarea {
   height: 24px;
   border-radius: 50% / 60% 60% 40% 40%;
   background: var(--off);
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2;
+  stroke-linecap: round;
   transition:
     translate 0.28s cubic-bezier(0.3, 1.35, 0.5, 1),
-    background 0.2s;
+    background 0.2s,
+    stroke 0.2s;
 }
 
-:checked ~ .toggle::before {
+:checked ~ .toggle svg {
   translate: 25px 0;
   background: var(--light);
+  stroke: var(--on-light);
 }
 
 .row:has(:disabled) {
@@ -1980,12 +1985,13 @@ p.key {
     outline: 1px solid;
   }
 
-  .toggle::before {
+  .toggle svg {
     background: GrayText;
   }
 
-  :checked ~ .toggle::before {
+  :checked ~ .toggle svg {
     background: Highlight;
+    stroke: HighlightText;
   }
 }
 
