@@ -56,6 +56,8 @@ interface Surroundings {
 class Take {
   words = NO_WORDS
   silenced = false
+  /** The microphone that they chose, where it isn't connected and they don't know that yet. */
+  missing: string | null = null
   trouble: Pick<TakeError, "code" | "gateway"> | null = null
   late = false
   private client: TakeClient | null = null
@@ -118,6 +120,7 @@ export class Dictation implements Talks {
   private lastOver = Promise.resolve()
   /** Nobody is there, and what has the cursor may be the field for their password. */
   private locked = false
+  private knowsMissing = false
   private readonly learning = new Learning(
     (withinMs) => this.around.read(false, withinMs),
     () => this.around.prefs().readScreen && this.around.prefs().learns,
@@ -192,6 +195,13 @@ export class Dictation implements Talks {
   silenced(number: number, silenced: boolean): void {
     const take = this.hearing.get(number)
     if (take) this.change(take, { silenced })
+  }
+
+  /** Once is enough, until it has been there again. */
+  missing(number: number, isMissing: boolean): void {
+    const take = this.hearing.get(number)
+    if (take && isMissing && !this.knowsMissing) this.change(take, { missing: this.around.prefs().microphone })
+    this.knowsMissing = isMissing
   }
 
   /** The microphone has stopped, by itself when there is an error. */
@@ -387,7 +397,7 @@ export class Dictation implements Talks {
     }, LATE_MS)
   }
 
-  private change(take: Take, change: Partial<Pick<Take, "words" | "trouble" | "silenced">>): void {
+  private change(take: Take, change: Partial<Pick<Take, "words" | "trouble" | "silenced" | "missing">>): void {
     Object.assign(take, change)
     if (this.take === take) this.refresh()
   }
@@ -421,9 +431,9 @@ export class Dictation implements Talks {
   }
 }
 
-function problemOf({ silenced, trouble }: Take): string | null {
+function problemOf({ silenced, trouble, missing }: Take): string | null {
   if (silenced) return "The microphone is off or in use by another app."
-  if (!trouble) return null
+  if (!trouble) return missing && `${missing} isn’t connected. Recording with the system’s microphone.`
   const { code, gateway } = trouble
   if (code === "not_linked") return `${gateway} doesn’t know this link any more. Still recording.`
   if (code !== "unreachable") return `${gateway ?? "Sooth"} is having trouble. Still recording.`

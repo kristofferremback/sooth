@@ -90,6 +90,20 @@ export class Page {
     )
   }
 
+  /** One of a few. */
+  async choose(name: string): Promise<void> {
+    await until(
+      () =>
+        this.run((name) => {
+          const all = [...document.querySelectorAll<HTMLElement>("label.option")]
+          const found = all.find((element) => element.innerText.trim().split("\n")[0] === name)
+          found?.click()
+          return Boolean(found)
+        }, name),
+      `an option “${name}”`,
+    )
+  }
+
   /** What someone types in the field with this label. */
   async fill(label: string, text: string): Promise<void> {
     await until(

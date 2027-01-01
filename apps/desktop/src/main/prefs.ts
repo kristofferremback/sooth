@@ -15,6 +15,7 @@ const schema = z.object({
       key: z.object({ code: z.int(), name: z.string() }).nullable(),
     })
     .default(DEFAULT_SHORTCUT),
+  microphone: z.string().nullable().default(null),
   size: z.enum(["minimal", "small", "full"]).default("small"),
   alwaysShown: z.boolean().default(true),
   readScreen: z.boolean().default(true),

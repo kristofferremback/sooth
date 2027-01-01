@@ -8,7 +8,10 @@ const send =
 
 contextBridge.exposeInMainWorld("sooth", {
   onState: (listener) => ipcRenderer.on("state", (_, state: StoneState) => listener(state)),
-  onMicrophone: (listener) => ipcRenderer.on("microphone", (_, take: number | null) => listener(take)),
+  onMicrophone: (listener) =>
+    ipcRenderer.on("microphone", (_, take: number | null, name: string | null) => listener(take, name)),
+  microphones: send("microphones"),
+  missing: send("missing"),
   press: send("press"),
   dragStart: send("dragStart"),
   dragMove: send("dragMove"),

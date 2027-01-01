@@ -55,7 +55,11 @@ export interface StoneState {
 export interface StoneBridge {
   onState(listener: (state: StoneState) => void): void
   /** Records for this take, or no longer. */
-  onMicrophone(listener: (take: number | null) => void): void
+  onMicrophone(listener: (take: number | null, name: string | null) => void): void
+  /** Now, and whenever one comes or goes. */
+  microphones(found: Microphones): void
+  /** Whether the chosen one isn't connected, so that this take is recorded with the system's. */
+  missing(take: number, isMissing: boolean): void
   press(what: "start" | "finish" | "cancel" | "size" | "act" | "closeNotice"): void
   /** The pointer has the stone, by the point on the screen where it was pressed. */
   dragStart(from: Point): void
@@ -76,8 +80,17 @@ export interface StoneBridge {
   keepNotice(keep: boolean): void
 }
 
+/** Those that are connected, by what the system calls them. */
+export interface Microphones {
+  names: string[]
+  /** The one of them that the system would choose. */
+  usual: string | null
+}
+
 export interface Prefs {
   shortcut: Shortcut
+  /** By its name, or null for the one that the system chooses. */
+  microphone: string | null
   size: StoneSize
   /** Or only during a take. */
   alwaysShown: boolean
@@ -93,6 +106,19 @@ export interface Prefs {
   toldVersion: string | null
   /** The version that someone restarted for. When this one is still here after that, it didn't work. */
   triedVersion: string | null
+}
+
+/** What there is to choose from, with the system's choice as an empty `id`. */
+export function microphoneOptions(
+  chosen: string | null,
+  { names, usual }: Microphones,
+): { id: string; name: string; description?: string }[] {
+  const isMissing = chosen !== null && !names.includes(chosen)
+  return [
+    { id: "", name: "System default", description: usual ?? undefined },
+    ...names.map((name) => ({ id: name, name })),
+    ...(isMissing ? [{ id: chosen, name: chosen, description: "Not connected" }] : []),
+  ]
 }
 
 export interface SignedIn {
@@ -111,6 +137,9 @@ export interface NewVersion {
   ready: boolean
 }
 
+/** What a click does about it. */
+export const describeUpdate = ({ version, ready }: NewVersion) => (ready ? "Restart to update" : `Get Sooth ${version}`)
+
 export interface DesktopState {
   platform: "mac" | "linux"
   version: string
@@ -126,6 +155,7 @@ export interface DesktopState {
   /** What this Mac calls the list in which someone lets Sooth type. */
   typingList: string
   prefs: Prefs
+  microphones: Microphones
   openAtLogin: boolean
   /** The next keys that are held together become the shortcut. */
   capturing: boolean
@@ -136,9 +166,6 @@ export const GATEWAY_PATH = "/gateway"
 
 /** An error doesn't get from one process to the other in one piece. */
 export type HearAnswer = { result: Heard } | { error: Pick<TakeError, "code" | "message" | "gateway"> }
-
-/** What a click does about it. */
-export const describeUpdate = ({ version, ready }: NewVersion) => (ready ? "Restart to update" : `Get Sooth ${version}`)
 
 export interface WindowBridge {
   state(): Promise<DesktopState>
@@ -154,7 +181,7 @@ export interface WindowBridge {
   addKey(recoveryKey: string): Promise<boolean>
   allow(what: "microphone" | "typing"): void
   capture(on: boolean): void
-  setPrefs(patch: Partial<Pick<Prefs, "alwaysShown" | "readScreen" | "pasteCopied" | "learns">>): void
+  setPrefs(patch: Partial<Pick<Prefs, "microphone" | "alwaysShown" | "readScreen" | "pasteCopied" | "learns">>): void
   setOpenAtLogin(on: boolean): void
   openWeb(path: string): void
   /** Writes a recording out without saving it, one at a time. */

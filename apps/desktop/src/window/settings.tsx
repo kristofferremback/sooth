@@ -5,6 +5,7 @@ import { ButtonRow, Group, ToggleRow } from "@sooth/web/row"
 import { Choice, Choices, Devices, SettingsList, UsageRow } from "@sooth/web/settings"
 import { useBusy } from "@sooth/web/ui"
 import type { ReactNode } from "react"
+import { microphoneOptions } from "../shared"
 import { sooth, useDesktop } from "./desktop"
 import { SetUp, ShortcutSetting } from "./set-up"
 
@@ -17,10 +18,17 @@ const source = sourceVersion(process.env.COMMIT!)
 
 /** What isn't about the account, and works without the server. */
 function ThisComputer() {
-  const { prefs, openAtLogin, platform } = useDesktop()
+  const { prefs, microphones, openAtLogin, platform } = useDesktop()
   return (
     <Group title="This computer">
       <ShortcutSetting />
+      <Choice
+        icon="microphone"
+        name="Microphone"
+        options={microphoneOptions(prefs.microphone, microphones)}
+        value={prefs.microphone ?? ""}
+        onChange={(name) => sooth.setPrefs({ microphone: name || null })}
+      />
       <Choice
         icon="stone"
         name="The stone"
