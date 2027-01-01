@@ -6,7 +6,8 @@ import type { LiveAccount } from "@sooth/client/live-account"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { describePrompts, type PromptDrafts } from "@sooth/client/prompts"
 import { describeWordCount } from "@sooth/client/word-count"
-import type { Device, SettingsPatch } from "@sooth/protocol"
+import type { Device, SettingsPatch, TranscriptionModel } from "@sooth/protocol"
+import { describeLanguages, findLanguage, languagesOf } from "@sooth/protocol/languages"
 import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import { SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from "react"
@@ -25,7 +26,7 @@ import { SaidText } from "./said-text"
 import { commit, explain, openWeb, server } from "./server"
 import type { SignIn } from "./sign-in"
 import { recordings } from "./takes"
-import { ConfirmButton, Failure, FOOT, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
+import { ConfirmButton, Failure, FOOT, Input, pebble, Press, StoneFoot, useBack, useConfirm, Words } from "./ui"
 import { NeedsKey } from "./unlock"
 
 /** Something in the list, and what the stone holds when it is open. */
@@ -197,6 +198,7 @@ export function SignOut({
   )
 }
 
+const ear: Named = { id: "ear", icon: "ear", name: "Listens" }
 const note: Named = { id: "note", icon: "note", name: "Your instructions" }
 const whole: Named = { id: "prompts", icon: "code", name: "Whole prompts" }
 const own: Named = { id: "own", icon: "computer", name: "Your own models" }
@@ -274,12 +276,16 @@ function useChoices(props: {
   )
   // Someone's own were chosen where they run.
   const models: Item[] = [
-    choice(
-      { id: "ear", icon: "ear", name: "Listens" },
-      TRANSCRIPTION_MODELS,
-      transcriptionModel,
-      (to) => void change({ transcriptionModel: to }),
-    ),
+    {
+      id: ear.id,
+      row: opens(ear, TRANSCRIPTION_MODELS.find(({ id }) => id === transcriptionModel)!.name),
+      held: (order) => (
+        <Held key={ear.id} id={ear.id} order={order} foot={false} close={close}>
+          <Name {...ear} close={close} />
+          <Listens value={transcriptionModel} onChange={(to) => void change({ transcriptionModel: to })} />
+        </Held>
+      ),
+    },
     {
       id: "voice",
       row: () => (
@@ -395,6 +401,53 @@ function Name({ icon, name, close }: Named & { close: () => void }) {
       <Icon name={icon} size={20} />
       <Words color="quiet">{name}</Words>
     </Press>
+  )
+}
+
+/** Looking for a language tells which ones understand it. */
+function Listens({ value, onChange }: { value: TranscriptionModel; onChange: (value: TranscriptionModel) => void }) {
+  const [typed, setTyped] = useState("")
+  const [all, setAll] = useState(false)
+  const language = findLanguage(typed)
+  const languages = languagesOf(value)
+  const options = TRANSCRIPTION_MODELS.map(({ id, name }) => ({
+    id,
+    name,
+    description: describeLanguages(id, language),
+  }))
+  return (
+    <>
+      <Options label={ear.name} options={options} value={value} onChange={onChange} />
+      <View style={styles.languages}>
+        <Input
+          value={typed}
+          onChangeText={setTyped}
+          placeholder="Find a language"
+          accessibilityLabel="Find a language"
+          autoCorrect={false}
+        />
+        {!!typed.trim() && !language && (
+          <Words size="small" voice="firm" color="danger" accessibilityLiveRegion="polite">
+            None of them lists that language.
+          </Words>
+        )}
+        <Press
+          style={styles.all}
+          onPress={() => setAll(!all)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: all }}
+        >
+          <Words size="small" voice="firm" color="quiet">
+            {all ? "Hide languages" : `Show all ${languages.length}`}
+          </Words>
+        </Press>
+        {all && (
+          <Words size="small" voice="firm" color="quiet">
+            {languages.join(", ")}
+          </Words>
+        )}
+      </View>
+    </>
   )
 }
 
@@ -515,6 +568,8 @@ const styles = StyleSheet.create({
     marginTop: -14,
   },
   options: { marginHorizontal: -14 },
+  languages: { paddingTop: 10, gap: 6 },
+  all: { alignSelf: "flex-start", justifyContent: "center", minHeight: 44, paddingHorizontal: 4 },
   sign: { width: 24 },
   example: { paddingTop: 14, paddingHorizontal: 4 },
   instead: { paddingHorizontal: 14, paddingVertical: 8 },

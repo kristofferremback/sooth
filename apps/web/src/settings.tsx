@@ -8,6 +8,7 @@ import type { LiveSettings } from "@sooth/client/live-settings"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { when } from "@sooth/client/time"
 import { describeWordCount } from "@sooth/client/word-count"
+import { describeLanguages, findLanguage, languagesOf } from "@sooth/protocol/languages"
 import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
@@ -15,6 +16,7 @@ import {
   TRANSCRIPTION_MODELS,
   type Me,
   type SettingsPatch,
+  type TranscriptionModel,
 } from "@sooth/protocol"
 import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
@@ -140,10 +142,7 @@ export function Choices({ live, guide }: { live: LiveAccount; guide: ReactNode }
       {gateway ? <OwnModels live={live} gateway={gateway} /> : guide}
       {choosesModels && (
         <>
-          <Choice
-            icon="ear"
-            name="Listens"
-            options={TRANSCRIPTION_MODELS}
+          <Listens
             value={settings.transcriptionModel}
             onChange={(transcriptionModel) => change({ transcriptionModel })}
           />
@@ -186,6 +185,35 @@ export function Choices({ live, guide }: { live: LiveAccount; guide: ReactNode }
         </>
       )}
     </>
+  )
+}
+
+/** Looking for a language tells which ones understand it. */
+function Listens({ value, onChange }: { value: TranscriptionModel; onChange: (value: TranscriptionModel) => void }) {
+  const [typed, setTyped] = useState("")
+  const [all, setAll] = useState(false)
+  const language = findLanguage(typed)
+  const languages = languagesOf(value)
+  return (
+    <Choice
+      icon="ear"
+      name="Listens"
+      options={TRANSCRIPTION_MODELS.map(({ id, name }) => ({ id, name, description: describeLanguages(id, language) }))}
+      value={value}
+      onChange={onChange}
+    >
+      <div className="languages">
+        <Field label="Find a language" problem={typed.trim() && !language ? "None of them lists that language." : null}>
+          {(field) => (
+            <input {...field} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
+          )}
+        </Field>
+        <button className="tool" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Hide languages" : `Show all ${languages.length}`}
+        </button>
+        {all && <p className="about">{languages.join(", ")}</p>}
+      </div>
+    </Choice>
   )
 }
 
