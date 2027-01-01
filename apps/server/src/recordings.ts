@@ -42,7 +42,7 @@ interface Row {
 }
 const COLUMNS = "id, place, number, content"
 /** What a row has locked. The payload in it is also sealed to a key that the server doesn't have. */
-type Content = Omit<RecordingSummary, "id" | "number">
+type Content = Omit<RecordingSummary, "id" | "place" | "number">
 
 const keyId = (userId: string, id: string) => `${userId}/${id}`
 const audioKey = (userId: string, id: string) => `${userId}/${id}.opus.sealed`
@@ -126,9 +126,9 @@ export class Recordings {
     return this.store.keys.lock(keyId(userId, id), Buffer.from(JSON.stringify(content)))
   }
 
-  private unlock(userId: string, { id, number, content }: Row): RecordingSummary {
+  private unlock(userId: string, { id, place, number, content }: Row): RecordingSummary {
     const json = this.store.keys.unlock(keyId(userId, id), content).toString()
-    return { id, number, ...(JSON.parse(json) as Content) }
+    return { id, place, number, ...(JSON.parse(json) as Content) }
   }
 
   /** False when there is no such recording. */
@@ -137,7 +137,7 @@ export class Recordings {
       const take = this.find(userId, id)
       if (!take) return false
       checkPayload(next.payload, take.durationMs)
-      const { id: _, number: __, ...content } = take
+      const { id: _, place: __, number: ___, ...content } = take
       this.store.db
         .query("UPDATE recordings SET content = ?, number = ? WHERE user_id = ? AND id = ?")
         .run(this.lock(userId, id, { ...content, ...next }), nextNumber(this.store.db, userId), userId, id)

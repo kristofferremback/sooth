@@ -72,6 +72,10 @@ export function Privacy() {
             Your words and what they were misheard as, your snippets, instructions, prompts, pinned recordings and
             choice of models, and how your devices reach your own models if you connected any.
           </li>
+          <li>
+            How many words you’ve said each month. Your devices count them. What was counted stays when you delete a
+            recording, and goes when you delete your account.
+          </li>
         </ul>
         <p>
           Only your recovery key opens these. We don’t have it, so we can’t read them, or get them back if you lose the

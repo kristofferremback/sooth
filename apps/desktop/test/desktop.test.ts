@@ -456,6 +456,8 @@ test("should ask for the key when the browser didn’t have it, and forget every
   await window.press("Unlock")
   await window.see("What you say will show up here")
   await window.press("Settings")
+  // Counting the words may have just begun.
+  computer.forgive(/status of 401/)
   await window.press("Sign out")
   await window.see("Sign in")
   expect((await computer.state()).account).toBeNull()

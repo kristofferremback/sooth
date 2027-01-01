@@ -6,6 +6,7 @@ import { Api, ApiRequestError, TakeClient } from "../src"
 import { accountKeys } from "../src/link-device"
 import { LiveAccount } from "../src/live-account"
 import { TakePages, type Take } from "../src/take-pages"
+import { monthOf } from "../src/time"
 import { Proxy } from "./proxy"
 import { settingsOn } from "./settings"
 
@@ -13,9 +14,9 @@ async function setUp() {
   const server = new TestServer()
   const user = await server.createUser()
   const api = new Api(server.baseUrl, user.token)
-  const record = async () => {
+  const record = async (...words: number[]) => {
     const take = new TakeClient(api, { settings: FAKE_PROVIDER }, {})
-    take.push(joinAudio(speak(1), PAUSE))
+    take.push(joinAudio(speak(...(words.length ? words : [1])), PAUSE))
     take.finish()
     await take.done
     return take.id
@@ -259,6 +260,34 @@ test("should put the new text in the place of the old one for every device only 
     raw: "better",
     transcriptionModel: "soniox/stt-rt-v6",
   })
+  stop()
+})
+
+test("should count each word once, whichever device counts, and keep the count when a recording is gone", async () => {
+  const { api, record, load, settings } = await setUp()
+  const month = monthOf(Date.now())
+  const first = await record(1, 2, 3)
+  await record(4, 5)
+  const [phone, laptop] = [await load(api), await load(api)]
+  await Promise.all([phone.words.catchUp(), laptop.words.catchUp()])
+  const saved = async () => (await settings()).getWordCount()!.months
+  expect(await saved()).toEqual({ [month]: 5 })
+
+  await phone.takes.loadMore()
+  const take = phone.takes.getState().takes.find(({ id }) => id === first)!.opened!
+  const text = "one two three four"
+  await phone.runs.start(take, async () => ({ text, raw: text, cleanup: "cleaned", own: false }))
+  const run = phone.runs.getState().get(first)!
+  if (run.state === "done") await phone.runs.keep(take, run)
+  await phone.deleteTake((await api.recordingPage(1)).recordings[0]!.id)
+  await record(6)
+  await laptop.words.catchUp()
+  expect(await saved()).toEqual({ [month]: 6 })
+  // Nobody looks at it, so it waits for the next day.
+  const stop = phone.listen()
+  await record(7)
+  await until(() => phone.takes.getState().takes.length === 3)
+  expect(await saved()).toEqual({ [month]: 6 })
   stop()
 })
 

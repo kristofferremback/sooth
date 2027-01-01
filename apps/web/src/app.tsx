@@ -124,7 +124,7 @@ function Page(props: { pathname: string; error: unknown; retry: () => void; offe
   if (pathname === "/delete-account") return <DeleteAccount />
   if (!me.publicKey) return <MakeKey />
   if (offer) return <OfferPasskey close={offer.close} />
-  if (pathname === "/usage") return <UsageScreen />
+  if (pathname === "/usage") return <UsageScreen live={live} />
   if (pathname === "/settings" && !key) return <SettingsScreen live={null} />
   if (!key) return <Unlock publicKey={me.publicKey} />
   if (pathname === "/recovery-key") return <SaveKeyAgain />

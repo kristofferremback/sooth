@@ -259,11 +259,11 @@ test("should lock what a database from before has in the open, and lose none of 
     const first = { id: "take_first", createdAt: 1000, durationMs: 10, ...models, cleanupLevel: "medium" }
     const page = await read<RecordingPage>(server, "/api/recordings?limit=1", ann)
     expect(page as object).toEqual({
-      recordings: [{ ...second, audioBytes: 200, payload: "AgI=", number: 1 }],
+      recordings: [{ ...second, audioBytes: 200, payload: "AgI=", number: 1, place: 2 }],
       next: "2",
     })
     expect(await read<object>(server, `/api/recordings?limit=1&before=${page.next}`, ann)).toEqual({
-      recordings: [{ ...first, audioBytes: 100, payload: "AQ==", number: 4 }],
+      recordings: [{ ...first, audioBytes: 100, payload: "AQ==", number: 4, place: 1 }],
       next: null,
     })
     const db = new Database(join(server.dir, "sooth.db"))

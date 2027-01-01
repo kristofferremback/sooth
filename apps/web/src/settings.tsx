@@ -7,6 +7,7 @@ import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { when } from "@sooth/client/time"
+import { describeWordCount } from "@sooth/client/word-count"
 import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
@@ -39,6 +40,7 @@ import {
   useLoad,
   useNotice,
 } from "./ui"
+import { useWordCount } from "./usage"
 
 /** What is changed often comes first, and what takes something away last. `live` is null without the recovery key. */
 export function SettingsScreen({ live }: { live: LiveAccount | null }) {
@@ -52,7 +54,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
         {live && (
           <Choices live={live} guide={<LinkRow icon="computer" name="Run your own models" href="/own-models" />} />
         )}
-        <UsageRow free={me.free} />
+        <UsageRow free={me.free} live={live} />
       </Group>
       <Group title="Recovery key and passkeys">
         {live && (
@@ -111,8 +113,10 @@ export function SettingsList({ children }: { children: ReactNode }) {
   return <OpenableRows title="Settings">{children}</OpenableRows>
 }
 
-export function UsageRow({ free }: { free: Me["free"] }) {
-  return <LinkRow icon="usage" name="Usage" about={free && describeAllowance(free)} href="/usage" />
+export function UsageRow({ free, live }: { free: Me["free"]; live: LiveAccount | null }) {
+  const { count, failed } = useWordCount(live)
+  const about = [live && (count || !failed) && describeWordCount(count), free && describeAllowance(free)]
+  return <LinkRow icon="usage" name="Usage" about={about.filter(Boolean).join(" ") || null} href="/usage" />
 }
 
 function useChange(live: LiveSettings) {
