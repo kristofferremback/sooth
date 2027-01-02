@@ -50,6 +50,7 @@
     <string name="refused_free_budget">Sooth has given away all the free time it can this month. Your recording is kept, and sent when you open Sooth next month.</string>
     <string name="refused_not_linked">%s doesn’t know this link any more. Connect it again with a new one. Your recording is sent when you come back to Sooth.</string>
     <string name="refused_broken">Something went wrong with a recording. It’s kept, and Sooth tries again whenever you open the app.</string>
+    <string name="close">Close</string>
     <string name="undo">Undo</string>
     <string name="open_app">Open Sooth</string>
     <string name="sign_in">Sign in</string>

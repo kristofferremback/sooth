@@ -37,8 +37,7 @@ class MainActivity : ReactActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The person may have solved what kept a take from being sent.
-        sooth.takes.retryHeld()
+        sooth.retryHeld()
         sooth.updates.look()
     }
 

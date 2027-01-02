@@ -31,6 +31,8 @@ export class Account {
   private link: AbortController | null = null
   /** Null without the key. It waits for the server when that has never answered yet. */
   live: Promise<LiveAccount> | null = null
+  /** What `live` has become. */
+  private opened: LiveAccount | null = null
   private stopListening: (() => void) | null = null
   linking: DesktopState["linking"] = null
   linkProblem: string | null = null
@@ -49,6 +51,10 @@ export class Account {
     if (!this.credentials) return null
     const { userId, email, recoveryKey } = this.credentials
     return { userId, email, recoveryKey }
+  }
+
+  get showsWords(): boolean {
+    return this.opened?.settings.getShowsWords() ?? true
   }
 
   get token(): string | null {
@@ -148,13 +154,18 @@ export class Account {
     this.stopListening?.()
     this.stopListening = null
     this.live = null
+    this.opened = null
     const { credentials } = this
     if (!credentials?.recoveryKey) return
     const live = this.load(credentials, credentials.recoveryKey)
     this.live = live
     live.then(
       (account) => {
-        if (this.live === live) this.stopListening = account.listen()
+        if (this.live !== live) return
+        this.opened = account
+        const stops = [account.listen(), account.settings.subscribe(this.changed)]
+        this.stopListening = () => stops.forEach((stop) => stop())
+        this.changed()
       },
       (error: unknown) => log("Loading the settings", error),
     )

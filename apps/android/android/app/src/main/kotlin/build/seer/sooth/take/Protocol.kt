@@ -45,6 +45,8 @@ data class TakeSettings(
     val words: List<String>? = null,
     val transcriptionModel: String? = null,
     val onlyMyVoice: Boolean? = null,
+    val languages: List<String>? = null,
+    val onlyLanguages: Boolean? = null,
     val cleanupModel: String? = null,
     val cleanupLevel: String? = null,
     val cleanupInstructions: String? = null,
@@ -114,7 +116,13 @@ sealed interface ServerMessage {
 
     @Serializable
     @SerialName("result")
-    data class Result(val text: String, val raw: String, val cleanup: String) : ServerMessage
+    data class Result(
+        val text: String,
+        val raw: String,
+        val cleanup: String,
+        /** The codes of those that it was surely said in. A gateway may be too old to tell. */
+        val languages: List<String> = emptyList(),
+    ) : ServerMessage
 
     @Serializable
     @SerialName("saved")

@@ -190,7 +190,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     override fun retryHeld() {
-        sooth.scope.launch { sooth.takes.retryHeld() }
+        sooth.retryHeld()
     }
 
     override fun getToken(promise: Promise) = answer(promise) { sooth.credentials.signedIn?.token }

@@ -117,6 +117,30 @@ test("should show more or less when the mouth or the words are tapped, and remem
   await phone.tell("size", { size: "SMALL" })
 })
 
+test("should stay small while what listens shows no words, whatever size was chosen", async () => {
+  // Without the key it can't tell which one they chose.
+  await phone.tell("unlock", { user: backend.user.id, key: backend.user.recoveryKey })
+  const settings = await backend.settings()
+  await settings.change({ transcriptionModel: "deepgram/nova-3-prerecorded" })
+  try {
+    await phone.openField("text")
+    await phone.hear(speak(44))
+    await phone.tap("stone")
+    await phone.until(({ state, targets }) => state === "Recording" && !targets.words, "the stone alone", 20_000)
+    await phone.tap("mouth")
+    await Bun.sleep(1_000)
+    const { size, targets } = await phone.look()
+    expect([size, targets.words]).toEqual(["SMALL", undefined])
+    await phone.tap("cross")
+    await phone.until(({ state }) => state === "Rest", "rest")
+  } finally {
+    await backend.useModel(true)
+  }
+  await record(45)
+  await phone.until(({ targets }) => !!targets.words, "the words to come back")
+  await phone.tap("cross")
+})
+
 test("should only start a take when the bubble is tapped twice in a row", async () => {
   await phone.openField("text")
   await phone.hear(spoken(40))
@@ -195,7 +219,9 @@ test("should copy the text and say so when no field has the focus any more", asy
   await phone.tap("tick")
   const { notice } = await phone.until(({ state }) => state === "Noticing", "the notice")
   expect(notice).toBe(COPIED)
-  await phone.until(({ state }) => state === "Rest", "the notice to go")
+  await phone.tap("close")
+  // Sooner than it would by itself.
+  await phone.until(({ state }) => state === "Rest", "the notice to go", 2_000)
   expect(await phone.pasted()).toBe(written(4, 5))
 })
 
@@ -297,8 +323,15 @@ test("should have every word when the network was away for the middle of the tak
   await phone.until(({ settled }) => settled === said(10, 11), "the first words")
   await phone.network(false)
   await phone.until(({ problem }) => problem === "No connection. Still recording.", "the bubble to notice", 20_000)
+  await phone.tap("close")
+  await phone.until(({ problem }) => !problem, "it to close")
   await phone.network(true)
   await phone.until(({ settled }) => settled === said(10, 11, 12, 13), "the rest of the words", 30_000)
+  // It closed that one, and not the next.
+  await phone.network(false)
+  await phone.until(({ problem }) => !!problem, "the bubble to notice again", 20_000)
+  await phone.network(true)
+  await phone.until(({ problem }) => !problem, "it to be over", 30_000)
   await phone.tap("tick")
   await phone.until(({ state }) => state === "Done", "the tick")
   expect(await phone.typed()).toBe(written(10, 11, 12, 13))

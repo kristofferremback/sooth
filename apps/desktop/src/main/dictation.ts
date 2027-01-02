@@ -60,6 +60,8 @@ class Take {
   missing: string | null = null
   trouble: Pick<TakeError, "code" | "gateway"> | null = null
   late = false
+  /** What they have closed, and don't have to see again until it is over and comes back. */
+  closed: string | null = null
   private client: TakeClient | null = null
   private early: Uint8Array[] = []
   private finished = false
@@ -250,6 +252,11 @@ export class Dictation implements Talks {
     this.refresh()
   }
 
+  closeProblem = (): void => {
+    if (this.take) this.take.closed = problemOf(this.take)
+    this.refresh()
+  }
+
   /** Until it is read. */
   keepNotice(keep: boolean): void {
     clearTimeout(this.noticeTimer)
@@ -294,6 +301,7 @@ export class Dictation implements Talks {
         },
         interrupted: (_, trouble) => this.change(take, { trouble }),
         limit: () => this.limit(take),
+        spoke: (languages) => void settings.hearLanguages(languages).catch((error) => log("Learning a language", error)),
       },
     )
     take.connect(client)
@@ -399,6 +407,7 @@ export class Dictation implements Talks {
 
   private change(take: Take, change: Partial<Pick<Take, "words" | "trouble" | "silenced" | "missing">>): void {
     Object.assign(take, change)
+    if (!problemOf(take)) take.closed = null
     if (this.take === take) this.refresh()
   }
 
@@ -419,7 +428,7 @@ export class Dictation implements Talks {
 
   private view(): StoneView {
     const { take, notice } = this
-    if (take) return { kind: "recording", take: take.number, words: take.words, problem: problemOf(take) }
+    if (take) return { kind: "recording", take: take.number, words: take.words, problem: shownProblemOf(take) }
     if (notice) {
       // What he learned shows only once he gets it.
       const ms = Math.max(notice.learned ? 6_000 : 4_000, 70 * notice.text.length)
@@ -429,6 +438,11 @@ export class Dictation implements Talks {
     if (this.waiting.size) return { kind: "waiting" }
     return { kind: this.doneTimer ? "done" : "rest" }
   }
+}
+
+function shownProblemOf(take: Take): string | null {
+  const problem = problemOf(take)
+  return problem === take.closed ? null : problem
 }
 
 function problemOf({ silenced, trouble, missing }: Take): string | null {

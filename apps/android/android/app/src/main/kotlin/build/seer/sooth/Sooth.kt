@@ -61,6 +61,7 @@ class Sooth(private val context: Context) {
     val credentials = Credentials(File(context.filesDir, "account"), sealer)
     val vault = Vault(File(context.filesDir, "key"), sealer)
     private val accountSettings = AccountSettings(File(context.filesDir, "settings"), sealer, vault)
+    val showsWords = accountSettings.showsWords
     val recent = RecentTexts(File(context.filesDir, "recent"), sealer, ::changed)
     val seen = Seen(File(context.filesDir, "seen"), sealer, credentials)
     val settings = Settings(context, ::changed)
@@ -212,9 +213,21 @@ class Sooth(private val context: Context) {
 
     fun unlock(userId: String, publicKey: ByteArray, recoveryKey: String): Vault.Answer =
         vault.unlock(userId, publicKey, recoveryKey).also {
-            scope.launch { takes.retryHeld() }
+            retryHeld()
             changed()
         }
+
+    /** The person may have solved what kept a take from being sent, like with another model. */
+    fun retryHeld() {
+        scope.launch { takes.retryHeld() }
+        refreshSettings()
+    }
+
+    /** So that the bubble knows before the next take whether it will have words. */
+    fun refreshSettings() {
+        val token = credentials.signedIn?.token ?: return
+        scope.launch { accountSettings.latest(Server(http, BuildConfig.SERVER, token)) }
+    }
 
     /** Called on the main thread after anything that the app's screens show may have changed. */
     fun addListener(listener: () -> Unit) {

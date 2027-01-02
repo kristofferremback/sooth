@@ -45,7 +45,10 @@ export type StoneSize = "minimal" | "small" | "full"
 
 export interface StoneState {
   view: StoneView
+  /** The smallest one while it doesn't show words. */
   size: StoneSize
+  /** What hears them may have none until someone has stopped talking. */
+  showsWords: boolean
   /** Where the page may draw, from the middle of the window, which is where the stone rests. */
   free: Rect
   /** Nobody sees the stone yet: time to draw everything once. */
@@ -60,7 +63,7 @@ export interface StoneBridge {
   microphones(found: Microphones): void
   /** Whether the chosen one isn't connected, so that this take is recorded with the system's. */
   missing(take: number, isMissing: boolean): void
-  press(what: "start" | "finish" | "cancel" | "size" | "settings" | "act" | "closeNotice"): void
+  press(what: "start" | "finish" | "cancel" | "size" | "settings" | "act" | "closeNotice" | "closeProblem"): void
   /** The pointer has the stone, by the point on the screen where it was pressed. */
   dragStart(from: Point): void
   dragMove(): void

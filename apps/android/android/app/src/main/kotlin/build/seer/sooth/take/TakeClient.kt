@@ -59,8 +59,14 @@ sealed interface TakeEvent {
     /** It will be tried again. `attempt` starts over when the take gets further than before. */
     data class Interrupted(val attempt: Int, val problem: Problem) : TakeEvent
 
-    /** [own] when someone's own models made it. */
-    data class Result(val text: String, val raw: String, val cleanup: String, val own: Boolean) : TakeEvent
+    /** [own] when someone's own models made it. [languages] are for [AccountSettings.hearLanguages]. */
+    data class Result(
+        val text: String,
+        val raw: String,
+        val cleanup: String,
+        val own: Boolean,
+        val languages: List<String> = emptyList(),
+    ) : TakeEvent
 
     /** Saved, cancelled, or nothing to save when `problem` is null. Otherwise trying again can't help. */
     data class Ended(val problem: Problem?) : TakeEvent
@@ -286,7 +292,8 @@ class TakeClient(
                 if (!hasResult) {
                     attempt = 0
                     hasResult = true
-                    emit(TakeEvent.Result(message.text, message.raw, message.cleanup, own != null))
+                    val (text, raw, cleanup, languages) = message
+                    emit(TakeEvent.Result(text, raw, cleanup, own != null, languages))
                 }
                 if (message.raw.isEmpty() || !save) end(null)
             }

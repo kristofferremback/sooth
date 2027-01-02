@@ -84,6 +84,15 @@ button {
   stroke: none;
 }
 
+/* There is nothing to choose. */
+.wordless .size {
+  visibility: hidden;
+}
+
+.wordless #card {
+  cursor: default;
+}
+
 /* What it doesn't show. */
 #next-size[data-size="minimal"] .line,
 #next-size:not([data-size="full"]) .text {
@@ -191,7 +200,34 @@ button {
 }
 
 #problem {
+  padding-right: 28px;
   color: var(--quiet);
+}
+
+/* Beside the first line of what it closes. */
+.close {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  color: var(--quiet);
+}
+
+.close svg {
+  display: block;
+  width: 16px;
+  margin: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#problem:hover .close,
+#notice:hover .close {
+  color: var(--ink);
 }
 
 #card #written {
@@ -249,9 +285,10 @@ button {
 #notice {
   width: max-content;
   max-width: 340px;
-  padding: 14px 18px;
+  padding: 14px 46px 14px 18px;
   border-radius: 20px;
   background: var(--lifted);
+  cursor: pointer;
   box-shadow: 0 0 0 1.5px var(--edge);
   text-wrap: balance;
   animation: appear 0.24s linear;
@@ -266,7 +303,12 @@ button {
   display: none;
 }
 
-#notice button {
+#notice .close {
+  top: 11px;
+  right: 12px;
+}
+
+#action {
   display: block;
   height: 36px;
   margin-top: 12px;

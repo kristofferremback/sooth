@@ -10,7 +10,7 @@ const BUILT = join(import.meta.dir, "../android")
 
 export type Size = "MINIMAL" | "SMALL" | "FULL"
 /** `stone` is the round one. The long one has the cross, the mouth and the tick. */
-type Target = "stone" | "cross" | "mouth" | "tick" | "words"
+type Target = "stone" | "cross" | "mouth" | "tick" | "words" | "close"
 
 /** What the debug build tells about itself. */
 export interface Inside {

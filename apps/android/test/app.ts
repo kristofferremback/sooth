@@ -227,7 +227,7 @@ test("should say why a recording waits until the server takes it", async () => {
     await phone.press("Open settings")
     // Another model solves it, without leaving the app.
     await phone.press("Listens")
-    await phone.press("Deepgram Nova-3")
+    await phone.press("Nova-3 Live")
     await phone.until(({ unsent }) => unsent === 0, "the recording to be saved")
   } finally {
     await backend.useModel(true)

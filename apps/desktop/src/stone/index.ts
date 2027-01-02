@@ -87,6 +87,10 @@ on("next-size", () => sooth.press("size"))
 on("size", () => sooth.press("size"))
 on("card", () => sooth.press("size"))
 on("notice", ({ target }) => sooth.press((target as Element).closest("#action") ? "act" : "closeNotice"))
+on("problem", (event) => {
+  event.stopPropagation()
+  sooth.press("closeProblem")
+})
 document.getElementById("notice")!.addEventListener("mouseenter", () => sooth.keepNotice(true))
 document.getElementById("notice")!.addEventListener("mouseleave", () => sooth.keepNotice(false))
 
@@ -96,7 +100,7 @@ let dragging = false
 let pressed: HTMLElement | null = null
 document.addEventListener("contextmenu", (event) => {
   event.preventDefault()
-  pressed = (event.target as Element).closest("button, #card, #notice")
+  pressed = (event.target as Element).closest("button, #problem, #card, #notice")
 })
 document.addEventListener("pointerdown", () => (dragging = false), { capture: true })
 for (const id of ["rest", "buttons"]) {

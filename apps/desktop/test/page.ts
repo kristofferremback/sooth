@@ -71,9 +71,12 @@ export class Page {
     })
   }
 
-  /** Whether it is there and takes up room. */
+  /** Whether it is there, takes up room and can be seen. */
   shows(selector: string): Promise<boolean> {
-    return this.run((selector) => Boolean(document.querySelector<HTMLElement>(selector)?.offsetWidth), selector)
+    return this.run((selector) => {
+      const element = document.querySelector<HTMLElement>(selector)
+      return Boolean(element?.offsetWidth && element.checkVisibility({ visibilityProperty: true }))
+    }, selector)
   }
 
   /** A button, a switch or a link, by its label or the first line of its text. */

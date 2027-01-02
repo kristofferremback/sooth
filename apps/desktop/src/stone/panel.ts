@@ -121,10 +121,11 @@ export class Panel {
     this.frame ||= requestAnimationFrame(this.step)
   }
 
-  show({ view, size, free }: StoneState): void {
+  show({ view, size, showsWords, free }: StoneState): void {
     const was = this.view
     const wasSize = this.size
     Object.assign(this, { view, size, free })
+    document.body.classList.toggle("wordless", !showsWords)
     for (const button of document.querySelectorAll<HTMLElement>(".size")) {
       button.ariaLabel = SIZE_LABELS[size]
       button.dataset.size = size
@@ -193,7 +194,8 @@ export class Panel {
     document.body.classList.toggle("troubled", problem !== null)
     this.card.hidden = false
     this.problem.hidden = problem === null
-    if (problem) this.problem.textContent = problem
+    // Every word that is heard comes through here, and the button may be under the pointer.
+    if (problem && this.problem.textContent !== problem) this.problem.replaceChildren(problem, closeButton())
     const written = words.tidied?.text ?? words.settled
     this.line.show(lineWords(words), isRightToLeft(written + words.partial))
     this.pane.show(written)
@@ -201,7 +203,7 @@ export class Panel {
 
   private tell(view: StoneView): void {
     if (view.kind !== "notice") return this.notice.replaceChildren()
-    this.notice.replaceChildren(view.text)
+    this.notice.replaceChildren(view.text, closeButton())
     this.notice.classList.toggle("learned", view.learned)
     if (view.action) {
       const button = document.createElement("button")
@@ -377,6 +379,15 @@ export class Panel {
     const [middleX, middleY] = [innerWidth / 2, innerHeight / 2]
     return shapes.map((shape) => ({ ...shape, x: shape.x + middleX, y: shape.y + middleY }))
   }
+}
+
+/** A click on what it closes does the same, but nobody would know. */
+function closeButton(): HTMLElement {
+  const button = document.createElement("button")
+  button.className = "close"
+  button.ariaLabel = "Close"
+  button.append(document.querySelector("#cancel svg")!.cloneNode(true))
+  return button
 }
 
 function expressionOf(view: StoneView, was: StoneView, eats: boolean) {

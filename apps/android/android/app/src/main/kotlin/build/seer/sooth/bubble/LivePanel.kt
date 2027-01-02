@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import android.view.MotionEvent
+import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -35,7 +36,13 @@ private const val LEAST_RISE_DP = 60f
 
 private const val ICON_DP = 24f
 private const val ICON_UNITS = 24f
-private const val CROSS = "M7 7L17 17M17 7L7 17"
+
+/** Of what closes something. */
+const val SMALL_ICON_DP = 18f
+
+/** As high as a line of the note. */
+private const val NOTE_LINE_DP = 20f
+const val CROSS = "M7 7L17 17M17 7L7 17"
 private const val TICK = "M5 12.5L10 17.5L19.5 7"
 
 /** How long the words take to slide into the mouth. */
@@ -61,6 +68,8 @@ class LivePanel(
         fun finish()
 
         fun nextSize()
+
+        fun closeProblem()
 
         /** Sees every touch on the stone. True when it moves the stone. */
         fun drag(event: MotionEvent): Boolean
@@ -149,7 +158,7 @@ class LivePanel(
         }
     }
     private val line = WordLine(context, look)
-    private val note = look.text(15f).apply { setTextColor(look.quiet) }
+    private val note = Note()
     private val pane = WrittenText(context, look, actions::nextSize)
 
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -208,11 +217,12 @@ class LivePanel(
 
     fun show(state: BubbleState.Recording) {
         val words = state.words
+        mouth.visibility = if (state.showsWords) VISIBLE else INVISIBLE
         line.hint = state.problem == null
         val written = words.tidied?.text ?: words.settled
         line.show(lineWords(words), isRightToLeft(written + words.partial))
         pane.show(written)
-        if (state.problem != null) note.text = state.problem
+        if (state.problem != null) note.words.text = state.problem
         val visibility = if (state.problem == null) INVISIBLE else VISIBLE
         if (note.visibility != visibility) {
             note.visibility = visibility
@@ -264,7 +274,8 @@ class LivePanel(
 
     fun targets(): Map<String, View> {
         val stone = mapOf("cross" to cross, "mouth" to mouth, "tick" to tick)
-        return if (size == Size.MINIMAL) stone else stone + ("words" to line)
+        val note = if (note.visibility == VISIBLE) mapOf("close" to note.cross) else emptyMap()
+        return stone + note + if (size == Size.MINIMAL) emptyMap() else mapOf("words" to line)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -309,6 +320,11 @@ class LivePanel(
         val noteLeft = if (beside) row.left else cardLeft + look.dp(SIDE_DP)
         put(note, noteLeft, noteTop + if (beside) 0 else look.dp(NOTE_TOP_DP))
         put(pane, cardLeft, row.top - noteSpace() - pane.measuredHeight)
+        // A single line of it is less than a finger needs.
+        val around = look.dp(NOTE_TOP_DP)
+        touchDelegate = TouchDelegate(
+            Rect(note.left, note.top - around, note.right + look.dp(SIDE_DP), note.bottom + around), note,
+        ).takeIf { note.visibility == VISIBLE }
 
         to.line = if (beside) 0f else 1f
         to.note = if (note.visibility == VISIBLE) 1f else 0f
@@ -364,6 +380,22 @@ class LivePanel(
         // Its top is the card's, so that what was written before moves up with it when there is more.
         pane.translationY = pane.height + now.noteSpace - now.height
         invalidate()
+    }
+
+    /** Why the words may be missing. A tap anywhere on it closes it. */
+    private inner class Note : LinearLayout(context) {
+        val words = look.text(15f).apply { setTextColor(look.quiet) }
+        val cross = IconButton(context, look, CROSS, look.quiet, SMALL_ICON_DP).apply {
+            contentDescription = context.getString(R.string.close)
+            setOnClickListener { actions.closeProblem() }
+        }
+
+        init {
+            addView(words, LayoutParams(0, -2, 1f))
+            val side = look.dp(NOTE_LINE_DP)
+            addView(cross, LayoutParams(side, side).apply { marginStart = look.dp(GAP_DP) })
+            setOnClickListener { actions.closeProblem() }
+        }
     }
 
     private fun limitTouches() {
@@ -434,11 +466,17 @@ class LivePanel(
 
 /** A sign on the stone, which is easier to hit than it looks. */
 @SuppressLint("ViewConstructor")
-private class IconButton(context: Context, look: Look, icon: String) : View(context) {
+class IconButton(
+    context: Context,
+    look: Look,
+    icon: String,
+    color: Int = look.onStone,
+    sizeDp: Float = ICON_DP,
+) : View(context) {
     private val icon = PathParser.createPathFromPathData(icon)
-    private val scale = look.px(ICON_DP) / ICON_UNITS
+    private val scale = look.px(sizeDp) / ICON_UNITS
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = look.onStone
+        this.color = color
         style = Paint.Style.STROKE
         strokeWidth = 2f
         strokeCap = Paint.Cap.ROUND
