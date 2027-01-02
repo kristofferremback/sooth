@@ -24,7 +24,8 @@ export function Privacy() {
             The app you’re in, the text around your cursor, the text you’ve selected and names on the screen, so that
             names are spelled right, the text fits in and you can say how to change what you selected. On Android, Sooth
             reads this through the accessibility service, and on a Mac through the Accessibility permission, which macOS
-            27.3 calls System & App Protection Override. On Linux it only gets the name of the app. You can switch this
+            27.3 calls System & App Protection Override. The Sooth keyboard for Android works without that service, and
+            then it doesn’t get the names on the screen. On Linux it only gets the name of the app. You can switch this
             off in the app’s settings.
           </li>
           <li>Your own words, your instructions or prompts, the phrases of your snippets and your choice of models.</li>

@@ -20,6 +20,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
+import build.seer.sooth.Host
 import build.seer.sooth.R
 import build.seer.sooth.Settings
 import build.seer.sooth.Size
@@ -98,7 +99,8 @@ interface BubbleActions {
  * The stone and what opens from it, as windows over everything else that never take the focus. Only draws and places.
  * While someone speaks, the panel draws the stone, and the round one's window waits unseen in its place.
  */
-class Bubble(private val context: Context, private val settings: Settings, private val actions: BubbleActions) {
+class Bubble(private val host: Host, private val settings: Settings, private val actions: BubbleActions) {
+    private val context = host.context
     private val windows = context.getSystemService(WindowManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private var look = Look(context)
@@ -134,6 +136,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             val closing = field?.takeIf { value == null }
             if (closing != null) keyboardTop = keyboardTop?.takeIf { it < closing.startsAt }
             field = value
+            // Its windows went with the keyboard that they belong to.
+            if (value != null && !added && !host.floats) recreate()
             typingChanged()
         }
     private var hidden = false
@@ -487,8 +491,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun place() {
-        if (!wanted) return leave()
         val dock = dock
+        if (!wanted || dock == null && !host.floats) return leave()
         val docked = dock?.middle
         // It tells when it has a place.
         if (dock != null && docked == null) return
@@ -653,7 +657,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun layoutParams(name: String, width: Int, height: Int) = LayoutParams(
-        width, height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        width, height, host.windowType,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
     ).apply {
@@ -661,6 +665,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         gravity = Gravity.LEFT or Gravity.TOP
         layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         title = name
+        token = host.windowToken
     }
 
     /** Moves the stone with the finger, and lets it go to the nearer edge. In a dock it stays. */

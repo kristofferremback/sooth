@@ -102,12 +102,30 @@ class Sooth(private val context: Context) {
             changed()
         }
 
+    /** There while the stone has something to lie on. */
+    var dictation: Dictation? = null
+        private set
+
     /** Set while the Sooth keyboard is open. */
     var dock: Dock? = null
         set(value) {
             field = value
-            bubble?.dictation?.bubble?.dock = value
+            dictation?.dockChanged()
         }
+
+    /** There is one stone, so it goes from wherever it was. What was being said there is still turned into text. */
+    fun putStoneOn(host: Host) {
+        dictation?.close()
+        dictation = Dictation(host, this).also(Dictation::open)
+        changed()
+    }
+
+    fun takeStoneOff(host: Host) {
+        val gone = dictation?.takeIf { it.host === host } ?: return
+        dictation = null
+        gone.close()
+        changed()
+    }
 
     fun start() {
         diagnostics.start(context)
@@ -141,7 +159,7 @@ class Sooth(private val context: Context) {
 
     /** Takes everything of the account off the phone, also what was never sent. */
     fun signOut() {
-        bubble?.dictation?.stopForSignOut()
+        dictation?.stopForSignOut()
         takes.clear()
         forgetRecordings()
         credentials.clear()

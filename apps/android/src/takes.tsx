@@ -109,7 +109,7 @@ export function Takes(props: {
       : locked
         ? { id: "locked", content: <Locked unlock={unlock} /> }
         : !items.length && status === "all"
-          ? { id: "empty", content: <Empty shown={state.bubbleShown} /> }
+          ? { id: "empty", content: <Empty state={state} /> }
           : null
   const rows: (Item | Stands)[] = first ? [first, ...found] : found
   const chosen = visible ? rows.find(({ id }) => id === props.openId) : undefined
@@ -256,8 +256,8 @@ function SignedOut({ unsent, signIn }: { unsent: number; signIn: SignIn }) {
       <Title>You’re signed out</Title>
       <Words textBreakStrategy="balanced">
         {unsent
-          ? `Sign in again to use the bubble and to send ${recordings(unsent)}.`
-          : "Sign in again to use the bubble."}
+          ? `Sign in again to use Sooth and to send ${recordings(unsent)}.`
+          : "Sign in again to use Sooth."}
       </Words>
       <Problem>{signIn.problem}</Problem>
       <SignInButton signIn={signIn} />
@@ -279,14 +279,16 @@ function Locked({ unlock }: { unlock: () => void }) {
   )
 }
 
-function Empty({ shown }: { shown: boolean }) {
+function Empty({ state: { accessibility, bubbleShown } }: { state: SoothState }) {
   return (
     <>
       <Title>What you say will show up here</Title>
       <Words>
-        {shown
-          ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap the checkmark. Sooth types what you meant."
-          : "The bubble is switched off. Switch it on in Settings, and it appears when you tap a text field."}
+        {accessibility === "off"
+          ? "Tap a text field in any app, then the keyboard icon at the bottom of the screen, and choose Sooth. Tap the stone, talk, and tap the checkmark. Sooth types what you meant."
+          : bubbleShown
+            ? "Tap a text field in any app, and the bubble appears with the keyboard. Tap it, talk, and tap the checkmark. Sooth types what you meant."
+            : "The bubble is switched off. Switch it on in Settings, and it appears when you tap a text field."}
       </Words>
     </>
   )

@@ -59,30 +59,15 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
 
         fun enter()
 
-        fun finishSetUp()
-
         /** The stone has to follow. */
         fun moved()
     }
 
-    private val finishSetUp = look.text(16f).apply {
-        setText(R.string.finish_set_up)
-        setTextColor(look.onStone)
-        gravity = Gravity.CENTER
-        setPadding(look.dp(KEY_DP / 3), 0, look.dp(KEY_DP / 3), 0)
-        accessibilityDelegate = AsButton
-        setOnClickListener { actions.finishSetUp() }
-    }
-
     private val stoneRow = FrameLayout(context)
-    private val space = key(SPACE, R.string.key_space)
+    private val leave = key(KEYS, R.string.key_leave)
 
-    /** False while Android doesn't let the bubble onto the screen. Only the app can change that. */
-    var hasStone = true
-        set(value) {
-            field = value
-            finishSetUp.visibility = if (value) GONE else VISIBLE
-        }
+    /** Under [leave], and as wide. */
+    private val space = key(SPACE, R.string.key_space)
 
     override val startsAt: Int
         get() = heightOf(this)
@@ -105,7 +90,6 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
         setBackgroundColor(look.ground)
         isForceDarkAllowed = false
         orientation = VERTICAL
-        val leave = key(KEYS, R.string.key_leave)
         leave.setOnClickListener { actions.leave() }
         val delete = key(DELETE, R.string.key_delete)
         delete.repeats(actions::delete)
@@ -122,10 +106,10 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
         val wordsRow = LinearLayout(context).apply { gravity = Gravity.END }
         for (key in listOf(leave, delete)) wordsRow.addView(key, LayoutParams(look.dp(KEY_DP), -1))
         addView(wordsRow, LayoutParams(-1, look.dp(WORDS_ROW_DP)))
-        stoneRow.addView(finishSetUp, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         stoneRow.addView(
             space,
-            FrameLayout.LayoutParams(0, look.dp(SPACE_HIGH_DP), Gravity.START or Gravity.CENTER_VERTICAL),
+            FrameLayout.LayoutParams(0, look.dp(SPACE_HIGH_DP), Gravity.END or Gravity.CENTER_VERTICAL)
+                .apply { marginEnd = look.dp(KEY_DP) },
         )
         stoneRow.addView(enter, FrameLayout.LayoutParams(look.dp(KEY_DP), -1, Gravity.END))
         addView(stoneRow, LayoutParams(-1, look.dp(STONE_ROW_DP)))
@@ -134,7 +118,8 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val room = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - look.dp(LONG_VIEW_DP)
-        space.layoutParams.width = (room / 2 - look.dp(MARGIN_DP)).coerceIn(0, look.dp(SPACE_DP))
+        val width = (room / 2 - look.dp(KEY_DP) - look.dp(MARGIN_DP)).coerceIn(0, look.dp(SPACE_DP))
+        for (key in listOf(leave, space)) key.layoutParams.width = width
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 

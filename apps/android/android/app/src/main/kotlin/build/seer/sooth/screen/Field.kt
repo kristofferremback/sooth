@@ -1,6 +1,5 @@
 package build.seer.sooth.screen
 
-import android.accessibilityservice.InputMethod
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.SurroundingText
@@ -32,10 +31,9 @@ fun EditorInfo?.isReadable(): Boolean =
     this != null && inputType and InputType.TYPE_MASK_CLASS != 0 && !isPassword()
 
 /** Null when there is none that lets itself be read. Blocks, so not for the main thread. */
-fun InputMethod?.readField(): Field? {
-    val connection = this?.currentInputConnection
-    if (connection == null || !currentInputEditorInfo.isReadable()) return null
-    val text = connection.getSurroundingText(CONTEXT_TEXT_MAX, CONTEXT_TEXT_MAX, 0) ?: return null
+fun Input?.readField(): Field? {
+    if (this == null || !editor.isReadable()) return null
+    val text = read(CONTEXT_TEXT_MAX) ?: return null
     return Field(text.before(), text.selected() + text.after())
 }
 

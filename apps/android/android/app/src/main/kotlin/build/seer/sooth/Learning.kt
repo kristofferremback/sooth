@@ -1,7 +1,7 @@
 package build.seer.sooth
 
-import android.accessibilityservice.InputMethod
 import android.os.SystemClock
+import build.seer.sooth.screen.Input
 import build.seer.sooth.screen.readField
 import build.seer.sooth.take.Change
 import build.seer.sooth.take.TypedText
@@ -26,7 +26,7 @@ private const val LOOK_FOR_MS = 3 * 60_000L
 class Learning(
     private val sooth: Sooth,
     private val scope: CoroutineScope,
-    private val input: () -> InputMethod?,
+    private val input: () -> Input?,
     private val learned: (word: String, undo: () -> Unit) -> Unit,
 ) {
     /** The text that is watched now. */

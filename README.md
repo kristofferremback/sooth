@@ -212,9 +212,12 @@ Tap a text field in any app and a bubble appears with the keyboard. Tap it, talk
 in the field. It works without the app being open: the bubble, recording and typing are Kotlin, and React Native only
 draws the app's own screens.
 
-Settings also has a Sooth keyboard, for more room to read while you talk. It has the stone in the middle with your words
+There is also a Sooth keyboard, for more room to read while you talk. It has the stone in the middle with your words
 above it, and a spacebar, delete, enter and a way back to your other keyboard around it. Hold the bubble to switch to it,
 also in the middle of a recording.
+
+The bubble needs Android's accessibility permission. The keyboard works without it, and then can't read names on the
+screen or learn the ones you correct.
 
 You need JDK 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`). From `apps/android/android`:
 

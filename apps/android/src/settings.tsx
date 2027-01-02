@@ -59,6 +59,8 @@ export function SettingsScreen(props: {
   state: SoothState
   signIn: SignIn
   unlock: () => void
+  /** Where Android doesn't let it float yet. */
+  addBubble: () => void
   openId: string | null
   setOpenId: Dispatch<SetStateAction<string | null>>
   /** The instructions that someone hasn't saved. Null when they are as they were. */
@@ -67,7 +69,7 @@ export function SettingsScreen(props: {
   prompts: PromptDrafts
   setPrompts: Dispatch<SetStateAction<PromptDrafts>>
 }) {
-  const { state, signIn, unlock, openId, setOpenId, note, setNote, prompts, setPrompts } = props
+  const { state, signIn, unlock, addBubble, openId, setOpenId, note, setNote, prompts, setPrompts } = props
   const { account, error, connect } = useConnection()
   const live = account?.live
   const close = () => setOpenId(null)
@@ -84,11 +86,19 @@ export function SettingsScreen(props: {
       )}
     </View>
   )
+  const floats = state.accessibility === "on"
   const ownItems: Item[] = [
     {
       id: "bubble",
       begins: true,
-      row: () => <ToggleRow icon="stone" name="Bubble" on={state.bubbleShown} change={NativeSooth.setBubbleShown} />,
+      row: () => (
+        <ToggleRow
+          icon="stone"
+          name="Bubble"
+          on={floats && state.bubbleShown}
+          change={floats ? NativeSooth.setBubbleShown : addBubble}
+        />
+      ),
     },
     {
       id: "keyboard",
@@ -96,7 +106,7 @@ export function SettingsScreen(props: {
         <ToggleRow
           icon="keyboard"
           name="Sooth keyboard"
-          about="A low one, with the stone in it and no letters. Hold the bubble to switch to it."
+          about={`A low one, with the stone in it and no letters.${floats ? " Hold the bubble to switch to it." : ""}`}
           on={state.keyboard}
           change={NativeSooth.setKeyboard}
         />
@@ -122,14 +132,18 @@ export function SettingsScreen(props: {
       row: () => (
         <ToggleRow
           icon="screen"
-          name="Read the screen"
-          about="To spell names as they’re written there, go on with your sentence and change text you’ve selected."
+          name={floats ? "Read the screen" : "Read the text around the cursor"}
+          about={
+            floats
+              ? "To spell names as they’re written there, go on with your sentence and change text you’ve selected."
+              : "To go on with your sentence and change text you’ve selected."
+          }
           on={state.readScreen}
           change={NativeSooth.setReadScreen}
         />
       ),
     },
-    ...(state.readScreen
+    ...(state.readScreen && floats
       ? [
           {
             id: "learns",
