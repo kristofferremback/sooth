@@ -84,16 +84,18 @@ export const codeOfLanguage = (name: string) => CODES.get(name)!
 /** Undefined when it isn't one that any of them lists. */
 export const nameOfLanguage = (code: string) => NAMES.get(code)
 
-/** The first one that someone may be typing the name of. */
-export function findLanguage(typed: string): string | null {
+/** Those that someone may be typing the name of, the likeliest first. */
+export function findLanguages(typed: string): string[] {
   const start = plain(typed)
-  if (!start) return null
+  if (!start) return []
   const inside = (name: string) =>
     plain(name)
       .split(/[ ()]+/)
       .some((part) => part.startsWith(start))
-  return ALL.find((name) => plain(name).startsWith(start)) ?? ALL.find(inside) ?? null
+  return [...new Set([...ALL.filter((name) => plain(name).startsWith(start)), ...ALL.filter(inside)])]
 }
+
+export const findLanguage = (typed: string): string | null => findLanguages(typed)[0] ?? null
 
 /** Māori is found without the line on it. */
 const plain = (name: string) => name.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")

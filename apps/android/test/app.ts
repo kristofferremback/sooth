@@ -450,6 +450,13 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.press("Tidies up")
   await phone.press("Light")
   await phone.see(/^So, um, can we move the meeting/)
+  await phone.press("Languages")
+  await phone.press("Add a language")
+  await phone.paste("sw")
+  // Right under the field, above the keyboard.
+  await phone.press("Add Swedish")
+  await phone.see("Remove Swedish")
+  await phone.closeKeyboard()
   await phone.scrollTo("Your instructions")
   await phone.press("Your instructions")
   await phone.press("How should your text turn out?")
@@ -465,8 +472,9 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.seeGo(/^Remove for good, /)
   await phone.scrollTo("Delete account")
   expect(await backend.devices()).toHaveLength(devices.length - 1)
-  const { words, cleanupModel, cleanupLevel, cleanupInstructions } = (await backend.settings()).get()
-  expect({ words: words.toSorted(), cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({
+  const { words, languages, cleanupModel, cleanupLevel, cleanupInstructions } = (await backend.settings()).get()
+  expect({ words: words.toSorted(), languages, cleanupModel, cleanupLevel, cleanupInstructions }).toEqual({
+    languages: ["sv"],
     words: ["Anna", "Kotlin", "Threa"],
     cleanupModel: "anthropic/claude-haiku-5.5",
     cleanupLevel: "light",
