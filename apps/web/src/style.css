@@ -294,12 +294,44 @@ button.mouth-place::after {
   line-height: 1.37;
 }
 
+.ways {
+  display: grid;
+  gap: 6px;
+  padding: 0 18px 4px;
+  font-size: var(--text-small);
+  list-style: none;
+}
+
+.ways > li {
+  display: flex;
+  gap: 12px;
+}
+
+.maker > h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 18px 2px;
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .languages {
   margin-top: 12px;
 }
 
 .languages > .about {
   padding-inline: 18px;
+}
+
+.languages > .tool {
+  margin-left: 14px;
+}
+
+.spoken > li {
+  padding: 0;
 }
 
 .languages > * + * {
@@ -553,6 +585,16 @@ textarea {
 .add > button {
   grid-area: 2 / 2;
   align-self: start;
+}
+
+.language {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.language .field {
+  width: 100%;
 }
 
 .secret {

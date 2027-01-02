@@ -5,6 +5,7 @@ import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
 import type { LiveSettings } from "@sooth/client/live-settings"
+import { WAYS, wayOf } from "@sooth/client/listens"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { when } from "@sooth/client/time"
 import { describeWordCount } from "@sooth/client/word-count"
@@ -13,6 +14,7 @@ import {
   CLEANUP_LEVELS,
   CLEANUP_MODELS,
   tellsVoicesApart,
+  TRANSCRIPTION_MAKERS,
   TRANSCRIPTION_MODELS,
   type Me,
   type SettingsPatch,
@@ -21,7 +23,9 @@ import {
 import { useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from "react"
 import { useAccount, useSession } from "./account"
 import { BesideList, Held, useWide } from "./one-stone"
+import { Icon } from "./icon"
 import { Instructions } from "./instructions"
+import { Languages } from "./languages"
 import { OwnModels } from "./own-models"
 import { Prompts } from "./prompts"
 import { useAddPasskey } from "./recovery-key"
@@ -85,9 +89,7 @@ export function SettingsScreen({ live }: { live: LiveAccount | null }) {
           name="Sign out"
           about={`You’re ${me.email}. To come back here you need your key, a passkey or another unlocked browser.`}
           disabled={busy}
-          onClick={() =>
-            run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))
-          }
+          onClick={() => run(() => signOut().catch((error: unknown) => say({ text: explain(error), failed: true })))}
         />
       </Group>
       <Group title="Deleting your account">
@@ -125,9 +127,7 @@ export function UsageRow({ free, live }: { free: Me["free"]; live: LiveAccount |
 function useChange(live: LiveSettings) {
   const say = useNotice()
   return (patch: SettingsPatch) =>
-    live
-      .change(patch)
-      .catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
+    live.change(patch).catch((error: unknown) => say({ text: `That wasn’t saved. ${explain(error)}`, failed: true }))
 }
 
 /** `guide` leads to how someone runs their own models, for as long as they don't. */
@@ -147,6 +147,7 @@ export function Choices({ live, guide }: { live: LiveAccount; guide: ReactNode }
             value={settings.transcriptionModel}
             onChange={(transcriptionModel) => change({ transcriptionModel })}
           />
+          <Languages live={live.settings} settings={settings} />
           <ToggleRow
             icon="voice"
             name="Only my voice"
@@ -196,13 +197,36 @@ function Listens({ value, onChange }: { value: TranscriptionModel; onChange: (va
   const language = findLanguage(typed)
   const languages = languagesOf(value)
   return (
-    <Choice
-      icon="ear"
-      name="Listens"
-      options={TRANSCRIPTION_MODELS.map(({ id, name }) => ({ id, name, description: describeLanguages(id, language) }))}
-      value={value}
-      onChange={onChange}
-    >
+    <OpenableRow icon="ear" name="Listens" value={TRANSCRIPTION_MODELS.find(({ id }) => id === value)!.name} chooses>
+      <ul className="ways">
+        {WAYS.map(({ icon, name, about }) => (
+          <li key={name}>
+            <Icon name={icon} size={20} />
+            <span>
+              {name} <span className="quiet">{about}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div role="radiogroup" aria-label="Listens">
+        {TRANSCRIPTION_MAKERS.map(({ maker, models }) => (
+          <section key={maker} className="maker" aria-label={maker}>
+            <h3>
+              {maker}
+              <span className="about">{describeLanguages(models[0]!.id, language)}</span>
+            </h3>
+            {models.map((model) => (
+              <Option
+                key={model.id}
+                group="Listens"
+                option={{ id: model.id, name: model.name, way: wayOf(model) }}
+                value={value}
+                onChange={onChange}
+              />
+            ))}
+          </section>
+        ))}
+      </div>
       <div className="languages">
         <Field label="Find a language" problem={typed.trim() && !language ? "None of them lists that language." : null}>
           {(field) => (
@@ -214,7 +238,7 @@ function Listens({ value, onChange }: { value: TranscriptionModel; onChange: (va
         </button>
         {all && <p className="about">{languages.join(", ")}</p>}
       </div>
-    </Choice>
+    </OpenableRow>
   )
 }
 
@@ -260,22 +284,15 @@ export function Devices() {
   const { data: devices, error, reload } = useLoad(api.devices, { keeps: true })
   const remove = useRemove(api.revokeDevice, reload)
   return (
-    <OpenableRow icon="computer" name="Devices" value={devices && (devices.map(({ name }) => name).join(", ") || "None")}>
+    <OpenableRow
+      icon="computer"
+      name="Devices"
+      value={devices && (devices.map(({ name }) => name).join(", ") || "None")}
+    >
       {error ? <Failure error={error} retry={reload} /> : !devices && <Loading />}
       {devices?.map(({ id, name, kind, lastUsedAt }) => (
-        <Row
-          key={id}
-          icon={DEVICE_ICONS[kind]}
-          name={name}
-          about={describeDevice(kind, lastUsedAt)}
-        >
-          <ConfirmButton
-            icon="close"
-            label="Remove"
-            question="Remove for good"
-            name={name}
-            action={() => remove(id)}
-          />
+        <Row key={id} icon={DEVICE_ICONS[kind]} name={name} about={describeDevice(kind, lastUsedAt)}>
+          <ConfirmButton icon="close" label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
         </Row>
       ))}
     </OpenableRow>
@@ -296,13 +313,7 @@ function Passkeys() {
       {error ? <Failure error={error} retry={reload} /> : !passkeys && <Loading />}
       {passkeys?.map(({ id, name, createdAt }) => (
         <Row key={id} icon="fingerprint" name={`Passkey made in ${name}`} about={when(createdAt)}>
-          <ConfirmButton
-            icon="close"
-            label="Remove"
-            question="Remove for good"
-            name={name}
-            action={() => remove(id)}
-          />
+          <ConfirmButton icon="close" label="Remove" question="Remove for good" name={name} action={() => remove(id)} />
         </Row>
       ))}
       {key && (

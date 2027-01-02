@@ -7,7 +7,8 @@ import {
   type TakeErrorCode,
   type TakeResult,
 } from "@sooth/protocol"
-import { joinPieces } from "@sooth/protocol/writing"
+import { nameOfLanguage } from "@sooth/protocol/languages"
+import { joinPieces, splitWords } from "@sooth/protocol/writing"
 import type { TakeCleanup } from "./cleanup"
 import { describeError, type Log } from "./log"
 import { PcmBuffer } from "./pcm"
@@ -18,6 +19,8 @@ import { Feed } from "./transcription/feed"
 import { MyVoice } from "./transcription/my-voice"
 
 const MAX_BYTES = MAX_TAKE_MS * BYTES_PER_MS
+/** The models often take a shorter text for another language. */
+const SURE_OF_LANGUAGE_WORDS = 8
 
 export interface TakeClient {
   send(message: ServerMessage): void
@@ -55,6 +58,7 @@ export class Take {
   private readonly feed: Feed
   private readonly transcribed = Promise.withResolvers<void>()
   private settled: string[] = []
+  private readonly languages = new Set<string>()
   private shownPartial = ""
   private finishBytes: number | null = null
   private limited = false
@@ -80,7 +84,11 @@ export class Take {
     const mine = options.onlyMyVoice ? new MyVoice(this.audio, words) : null
     this.feed = new Feed(this.audio, deps.upstream, deps.timing, {
       partial: (...heard) => (mine ?? words).partial(...heard),
-      final: (...heard) => (mine ?? words).final(...heard),
+      final: (text, spoken, language) => {
+        // It may have been someone else who said it.
+        if (!mine) this.noteLanguage(text, language)
+        ;(mine ?? words).final(text, spoken)
+      },
       sameVoice: (from, to) => mine?.sameVoice(from, to),
       done: () => this.transcribed.resolve(),
       unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
@@ -113,7 +121,7 @@ export class Take {
         this.send({ type: "changed", settled: joinPieces(this.settled) })
       return
     }
-    this.send({ type: "result", ...this.result })
+    this.sendResult(this.result)
     if (!this.options.publicKey) this.client.close()
     else if (this.saved) this.sendSaved()
     else if (!this.saving) this.work = this.persist()
@@ -187,6 +195,14 @@ export class Take {
     this.send({ type: "final", text })
   }
 
+  private noteLanguage(text: string, heardAs?: string): void {
+    // Some say "swe", or "pt-BR".
+    const code = /^[a-z]{2,3}/i.exec(heardAs ?? "")?.[0]
+    if (!code || splitWords(text).filter((word) => /\p{L}/u.test(word)).length < SURE_OF_LANGUAGE_WORDS) return
+    const { language } = new Intl.Locale(code)
+    if (nameOfLanguage(language)) this.languages.add(language)
+  }
+
   private resettle(finals: string[]): void {
     this.settled = finals
     this.shownPartial = ""
@@ -205,7 +221,7 @@ export class Take {
 
     const raw = joinPieces(this.settled)
     if (!raw) {
-      this.send({ type: "result", text: "", raw: "", cleanup: "off" })
+      this.sendResult({ text: "", raw: "", cleanup: "off" })
       const { client } = this
       this.drop()
       client?.close()
@@ -217,7 +233,7 @@ export class Take {
     this.result = { text, raw, cleanup: outcome }
     this.phase = "done"
     this.ended.resolve()
-    this.send({ type: "result", ...this.result })
+    this.sendResult(this.result)
     this.deps.log("take_result", {
       takeId: this.options.id,
       transcriptionModel: this.options.settings.transcriptionModel,
@@ -259,6 +275,10 @@ export class Take {
       this.send({ type: "error", code: "save_failed", message: "The recording couldn't be saved" })
       this.client?.close()
     }
+  }
+
+  private sendResult(result: TakeResult): void {
+    this.send({ type: "result", ...result, languages: [...this.languages] })
   }
 
   private sendSaved(): void {

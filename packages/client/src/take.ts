@@ -37,6 +37,8 @@ export interface TakeEvents {
   tidied?(tidied: TidiedText | null): void
   /** The hour is up. The take finishes by itself with the audio it has. */
   limit?(): void
+  /** The codes of the languages that it was surely said in, for `hearLanguages`. */
+  spoke?(languages: string[]): void
   /**
    * The connection failed and will be tried again. `attempt` counts from 1 and starts over when the take gets
    * further than before. Call `giveUp` to stop trying.
@@ -216,8 +218,11 @@ export class TakeClient {
         return this.events.limit?.()
       case "result": {
         if (this.cancelled) return
-        const { text, raw, cleanup } = message
-        if (!this.hasResult) this.attempt = 0
+        const { text, raw, cleanup, languages } = message
+        if (!this.hasResult) {
+          this.attempt = 0
+          this.events.spoke?.(languages)
+        }
         this.hasResult = true
         this.resultReady.resolve({ text, raw, cleanup })
         if (!raw || this.options.save === false) this.end()

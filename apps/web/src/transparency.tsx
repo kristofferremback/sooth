@@ -23,7 +23,7 @@ export function Transparency() {
       <Section title="The server, while you talk">
         <p>
           To turn your voice into text, the server has to hear it. Until the recording is saved it has the sound, the
-          text, your words and instructions, and what your device sends along to get names right and to change what you
+          text, your words, languages and instructions, and what your device sends along to get names right and to change what you
           selected: the app you’re in, the text around your cursor, the text you’ve selected and names on the screen.
         </p>
         <p>
@@ -50,7 +50,7 @@ export function Transparency() {
       <Section title="The companies that do the work">
         <ul className="points">
           <li>
-            Speech to text: the company whose model you chose gets the sound, your words and the names on the screen. With
+            Speech to text: the company whose model you chose gets the sound, your words, your languages and the names on the screen. With
             “Only my voice” on, it also tells the voices in the recording apart. The server drops the quieter ones and
             keeps nothing about anyone’s voice. What they say before you do can still get to the tidy-up.
           </li>

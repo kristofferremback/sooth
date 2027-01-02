@@ -1,7 +1,7 @@
 # Sooth
 
-Sooth is transcription with a cute rock. You talk, it types: live words while you speak, and cleaned-up text when you
-stop. This repository has the server, its web app and a command line client. People sign in with Google or with a
+Sooth is transcription with a cute rock. You talk, it types: cleaned-up text when you stop, and live words while you
+speak if you pick a model that gives them. This repository has the server, its web app and a command line client. People sign in with Google or with a
 code by email, both through WorkOS: those an owner invited, or anyone when the server gives away an hour a month
 (`FREE_MONTHLY_USD`). Without that, everyone else gets on a waitlist that owners see in the settings. Only Google's test
 devices, which try each release of the Android app, get in without an invite. They can't transcribe anything then.
@@ -73,14 +73,14 @@ account and every recording has its own key. The backups have one copy of the ke
 deleting a recording or an account deletes its key, every copy in a backup becomes unreadable too, within about ten
 minutes. On the database's own disk, traces of a deleted key can stay until Postgres writes over them.
 
-The transcription provider you choose hears the audio and gets your words list. OpenRouter and the cleanup model get the
+The transcription provider you choose hears the audio and gets your words list and languages. OpenRouter and the cleanup model get the
 text, your words list and the screen text, unless cleanup is off. What they keep is up to them.
 
 With "Only my voice" on, the transcription provider also says which words come from the same voice. The server puts that
 together with how loud each word is, keeps the loudest speaker's words and drops the others. Until you say something,
 someone else is the loudest, so their words can reach the cleanup, but they are gone from the result. It has no voice
-print: it doesn't know who you are, only who is loudest, and it keeps nothing about a voice. It works with ElevenLabs and
-Soniox. The audio is saved whole.
+print: it doesn't know who you are, only who is loudest, and it keeps nothing about a voice. It works with the live models
+of ElevenLabs and Soniox. The audio is saved whole.
 
 So this protects what is stored. It does not protect you from a server that has been changed to record what passes
 through it.
@@ -126,6 +126,7 @@ sooth search "release notes"
 sooth show 3f9a2c10
 sooth compare 3f9a2c10             # the same recording through other models
 sooth words add Threa getUserById
+sooth languages add Swedish English
 sooth snippets add "my email address" you@example.com
 sooth settings level light
 sooth settings only-my-voice on

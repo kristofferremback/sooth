@@ -17,7 +17,7 @@ export const sessionOf = (voice: string) => voice.split(":")[0]!
 /** What is said about words counts for the whole take: their times, and the names of voices. */
 export interface FeedEvents {
   partial(text: string, words?: SpokenWord[]): void
-  final(text: string, words?: SpokenWord[]): void
+  final(text: string, words?: SpokenWord[], language?: string): void
   sameVoice(from: string, to: string): void
   /** Everything up to `finishAt` has been transcribed. */
   done(): void
@@ -128,8 +128,8 @@ export class Feed {
         this.pump()
       },
       partial: (text, words) => this.show(text, inTake(words)),
-      final: (text, endMs, words) =>
-        this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs), inTake(words)),
+      final: (text, endMs, words, language) =>
+        this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs), inTake(words), language),
       sameVoice: (from, to) => this.events.sameVoice(nameOf(from), nameOf(to)),
       failed: () => this.retry(),
       ended: () => this.complete(),
@@ -141,7 +141,7 @@ export class Feed {
     this.events.partial(text, words)
   }
 
-  private settle(text: string, end?: number, words?: SpokenWord[]): void {
+  private settle(text: string, end?: number, words?: SpokenWord[], language?: string): void {
     // Repeating a word is better than losing one.
     const covered = end ?? this.sent - toBytes(UNKNOWN_LAG_MS * this.upstream.maxSpeed)
     if (covered > this.covered) {
@@ -151,7 +151,7 @@ export class Feed {
     }
     if (text) {
       this.partial = { text: "" }
-      this.events.final(text, words)
+      this.events.final(text, words, language)
     } else {
       this.show("")
     }

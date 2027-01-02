@@ -4,6 +4,7 @@ import type { TranscriptionModel } from "@sooth/protocol"
 import { DEFAULT_TIMING, type Timing } from "../src/timing"
 import type { Use } from "../src/usage"
 import { createTranscription, PROVIDERS, type ProviderName } from "../src/transcription"
+import type { SpokenLanguages } from "../src/transcription/session"
 
 /** A provider that records what it gets and says what the test tells it to. */
 class ScriptedProvider {
@@ -52,6 +53,7 @@ async function connect(
   terms: string[] = [],
   timing: Partial<Timing> = {},
   tellVoicesApart = false,
+  languages: SpokenLanguages = { codes: [], only: false },
 ) {
   const provider = new ScriptedProvider()
   providers.push(provider)
@@ -60,10 +62,11 @@ async function connect(
   const used: Use[] = []
   const overrides = { [name]: { url: provider.endpoint } }
   const find = createTranscription({ [name]: "key" }, overrides, { ...DEFAULT_TIMING, ...timing }, (...entry) => logs.push(entry))
-  const session = find(model, { terms, tellVoicesApart, meter: (use) => used.push(use) })!.connect({
+  const session = find(model, { terms, languages, tellVoicesApart, meter: (use) => used.push(use) })!.connect({
     opened: () => events.push("opened"),
     partial: (...heard) => events.push(["partial", ...heard.filter((part) => part !== undefined)]),
-    final: (text, endMs, words) => events.push(["final", text, endMs, ...(words ? [words] : [])]),
+    final: (text, endMs, words, language) =>
+      events.push(["final", text, endMs, ...(words ? [words] : []), ...(language ? [language] : [])]),
     sameVoice: (...voices) => events.push(["sameVoice", ...voices]),
     failed: () => events.push("failed"),
     ended: () => events.push("ended"),
@@ -324,6 +327,53 @@ test("should ask Soniox who says what, in words", async () => {
     { text: "Yes", startMs: 400, endMs: 460, voice: "2" },
   ]
   expect(events).toEqual(["opened", ["final", "Hello youYes", 460, words], "ended"])
+})
+
+const LEARNED = { codes: ["en", "sq", "sv"], only: false }
+const CHOSEN = { ...LEARNED, only: true }
+
+test("should tell every provider what someone speaks, English last, and report which one it was", async () => {
+  const opened = async (...[name, model]: Parameters<typeof connect>) => {
+    const { provider, session, events } = await connect(name, model, [], {}, false, CHOSEN)
+    session.flush()
+    await until(() => provider.received.length > 0)
+    return { provider, events, asked: provider.url.searchParams }
+  }
+  const all = await Promise.all([
+    opened("elevenlabs", "elevenlabs/scribe-v3-live"),
+    opened("deepgram", "deepgram/nova-3"),
+    opened("assemblyai", "assemblyai/stt-3.7-realtime"),
+    opened("soniox", "soniox/stt-rt-v6"),
+  ])
+  const [scribe, nova, assembly, soniox] = all
+  // Only Soniox understands Albanian.
+  expect([scribe.asked.get("language_code"), ...scribe.asked.getAll("secondary_languages")]).toEqual(["sv", "en"])
+  expect(nova.asked.getAll("language_hint")).toEqual(["sv", "en"])
+  expect(JSON.parse(assembly.asked.get("language_codes")!)).toEqual(["sv", "en"])
+  const hints = { language_hints: ["sq", "sv", "en"], language_hints_strict: true }
+  expect(JSON.parse(soniox.provider.received[0] as string)).toMatchObject(hints)
+
+  const text = "Hej hej"
+  const words = [{ text, start: 0, end: 0 }]
+  scribe.provider.say({ message_type: "committed_transcript_with_timestamps", text, words: null, language_code: "swe" })
+  nova.provider.say({ type: "Results", is_final: true, channel: { alternatives: [{ transcript: text, languages: ["sv", "en"] }] } })
+  assembly.provider.say({ type: "Turn", transcript: text, end_of_turn: true, words, language_code: "sv" })
+  const tokens = ["sv", "en", "sv"].map((language, i) => ({ text: text.slice(i * 3, i * 3 + 3), is_final: true, end_ms: 0, language }))
+  soniox.provider.say({ tokens, finished: true })
+  await until(() => all.every(({ events }) => events.flat().includes("final")))
+  expect(all.map(({ events }) => (events.find((event) => Array.isArray(event) && event[0] === "final") as unknown[]).at(-1))).toEqual(
+    ["swe", "sv", "sv", "sv"],
+  )
+})
+
+test("should still hear another language when those that are known were only learned", async () => {
+  const one = await connect("elevenlabs", "elevenlabs/scribe-v3-live", [], {}, false, { codes: ["sv"], only: false })
+  expect(one.provider.url.searchParams.has("language_code")).toBe(false)
+  const chosen = await connect("elevenlabs", "elevenlabs/scribe-v3-live", [], {}, false, { codes: ["sv"], only: true })
+  expect(chosen.provider.url.searchParams.get("language_code")).toBe("sv")
+  const soniox = await connect("soniox", "soniox/stt-rt-v6", [], {}, false, LEARNED)
+  await until(() => soniox.provider.received.length > 0)
+  expect(JSON.parse(soniox.provider.received[0] as string)).toMatchObject({ language_hints_strict: false })
 })
 
 test.each([

@@ -19,9 +19,9 @@ interface Heard {
   partial(text: string, words?: SpokenWord[]): void
   /**
    * `endMs` is where the audio that the text covers ends, counted from the start of the session. It is left out when the
-   * provider didn't say.
+   * provider didn't say. `language` is the code of the one that most of it is in, as the provider writes it.
    */
-  final(text: string, endMs?: number, words?: SpokenWord[]): void
+  final(text: string, endMs?: number, words?: SpokenWord[], language?: string): void
   /** All words by `from`, also earlier ones, are by `to`. */
   sameVoice(from: string, to: string): void
 }
@@ -46,12 +46,27 @@ export interface RealtimeProtocol {
   handleMessage(message: unknown, events: ProtocolEvents): void
 }
 
+/** What someone speaks, as far as the model understands it. */
+export interface SpokenLanguages {
+  /** Their codes. English comes last: the models hear it anyway, and short words in another language only when it is first. */
+  codes: readonly string[]
+  /** They never speak another one. Otherwise another one should still be heard. */
+  only: boolean
+}
+
+/**
+ * For models that hear nothing but the languages they are given. With only one that was learned, they would never find
+ * out that someone speaks another one too.
+ */
+export const restrictTo = ({ codes, only }: SpokenLanguages) => (only || codes.length > 1 ? codes : [])
+
 export interface ProtocolOptions {
   url: string
   apiKey: string
   model: string
   /** Names and words to listen for, most important first. */
   terms: readonly string[]
+  languages: SpokenLanguages
   /** Only for models that can, see `tellsVoicesApart` in the list of them. */
   tellVoicesApart: boolean
 }
@@ -63,7 +78,27 @@ export interface Provider {
   readonly maxSpeed: number
   /** How much audio it accepts at once on top of that, when it's more than the feed always sends ahead. */
   readonly aheadMs?: number
+  /** Where its models that aren't live hear a piece of audio. */
+  readonly piecesUrl: string
   protocol(options: ProtocolOptions): RealtimeProtocol
+  pieces(options: PiecesOptions): PieceModel
+}
+
+/** Times are in seconds, from the start of the audio. The texts are what was said when they are put together. */
+export interface HeardPiece {
+  words: { text: string; start?: number | null; end?: number | null }[]
+  /** As in `Heard`. */
+  language?: string
+}
+
+/** One that isn't live: it hears all of the audio at once. */
+export interface PieceModel {
+  hear(pcm: Uint8Array, signal: AbortSignal): Promise<HeardPiece>
+  /** The list price, as of January 2027. */
+  readonly usdPerHour: number
+}
+export interface PiecesOptions extends Omit<ProtocolOptions, "tellVoicesApart"> {
+  log: Log
 }
 
 /** After `failed` or `ended` nothing more is reported. */

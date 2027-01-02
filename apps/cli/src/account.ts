@@ -3,6 +3,7 @@ import { hostname } from "node:os"
 import { Api, ApiRequestError } from "@sooth/client"
 import { LinkError, linkDevice, unlockAccount, type LinkedDevice } from "@sooth/client/link-device"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
+import { spokenLanguages } from "@sooth/client/listens"
 import { asPhrase, readSnippet } from "@sooth/client/snippets"
 import { InvalidRecoveryKeyError } from "@sooth/crypto"
 import {
@@ -17,6 +18,7 @@ import {
   wordSchema,
   type SettingsPatch,
 } from "@sooth/protocol"
+import { codeOfLanguage, findLanguage } from "@sooth/protocol/languages"
 import { CliError, command, UsageError } from "./command"
 import {
   deleteCredentials,
@@ -159,6 +161,33 @@ export const words = command({
   },
 })
 
+export const languages = command({
+  usage: "languages [add LANGUAGE... | remove LANGUAGE...]",
+  summary:
+    "Show or change the languages that you speak. Sooth adds one once it has heard you speak it a few times.\n" +
+    "When you add some yourself, it only listens for those.",
+  example: "sooth languages add Swedish English",
+  args: [0, 100],
+  async run({ args: [action, ...given], print }) {
+    if (action && action !== "add" && action !== "remove") {
+      throw new UsageError("Use `languages add` or `languages remove`.")
+    }
+    if (action && !given.length) throw new UsageError(`Say which languages to ${action}.`)
+    const codes = given.map((typed) => {
+      const name = findLanguage(typed)
+      if (!name)
+        throw new UsageError(`No model lists "${typed}". See what they understand at ${DEFAULT_SERVER}/app/settings.`)
+      return codeOfLanguage(name)
+    })
+    const settings = await loadSettings(await requireKey())
+    for (const code of codes) await (action === "add" ? settings.addLanguage(code) : settings.removeLanguage(code))
+    const names = spokenLanguages(settings.get()).map(({ name }) => name)
+    if (names.length) print(names.join("\n"))
+    else progress("None yet, so Sooth listens for any. Add yours with `sooth languages add LANGUAGE`.")
+    return { json: { languages: names, only: settings.get().onlyLanguages } }
+  },
+})
+
 export const snippets = command({
   usage: "snippets [add PHRASE TEXT | remove PHRASE]",
   summary:
@@ -201,7 +230,7 @@ export const settings = command({
     Object.entries(SETTINGS)
       .map(([name, { choices }]) => `  ${name.padEnd(14)}${choices.join(", ")}`)
       .join("\n") +
-    "\n  instructions  how the tidy-up should write, in your own words. \"\" takes them away",
+    '\n  instructions  how the tidy-up should write, in your own words. "" takes them away',
   example: 'sooth settings instructions "Never end with a period."',
   args: [0, 2],
   async run({ args: [name, value], print }) {

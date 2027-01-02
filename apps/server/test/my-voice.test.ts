@@ -144,7 +144,13 @@ test("should type, tidy up and save only the user's words when they want that", 
     { type: "final", text: "mine9" },
   ])
   const raw = "mine4 mine5 mine6 mine9"
-  expect(mine.find("result")).toEqual({ type: "result", text: raw.toUpperCase(), raw, cleanup: "cleaned" })
+  expect(mine.find("result")).toEqual({
+    type: "result",
+    text: raw.toUpperCase(),
+    raw,
+    cleanup: "cleaned",
+    languages: [],
+  })
   expect(server.openRouter.requests.at(-1)!.transcript).toBe(raw)
 
   const everyone = await run(false)

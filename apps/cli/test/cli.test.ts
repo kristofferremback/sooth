@@ -548,7 +548,7 @@ test("should show help with an example for every command", async () => {
   const { stdout, code } = await machine.run("--help")
   expect(code).toBe(0)
   const names = [...stdout.matchAll(/^  (\w+)/gm)].map((match) => match[1]!)
-  expect(names).toHaveLength(15)
+  expect(names).toHaveLength(16)
   for (const help of await Promise.all(names.map((name) => machine.run(name, "--help")))) {
     expect(help.code).toBe(0)
     expect(help.stdout).toMatch(/^Example: sooth /m)

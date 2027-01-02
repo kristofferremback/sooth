@@ -14,6 +14,7 @@
     "./hear": "./src/hear.ts",
     "./icons": "./src/icons.ts",
     "./link-device": "./src/link-device.ts",
+    "./listens": "./src/listens.ts",
     "./live-account": "./src/live-account.ts",
     "./live-settings": "./src/live-settings.ts",
     "./my-voice": "./src/my-voice.ts",

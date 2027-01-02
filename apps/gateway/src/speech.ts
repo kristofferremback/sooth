@@ -1,6 +1,6 @@
-import { BYTES_PER_MS, SAMPLE_RATE } from "@sooth/protocol"
+import { BYTES_PER_MS } from "@sooth/protocol"
 import { describeError, type Log } from "@sooth/server/log"
-import { PcmBuffer } from "@sooth/server/pcm"
+import { loudness, PcmBuffer, toWav } from "@sooth/server/pcm"
 import type { FindUpstream } from "@sooth/server/transcription/index"
 import { selectTerms, type Session, type SessionEvents } from "@sooth/server/transcription/session"
 
@@ -226,14 +226,6 @@ function quietestAt(levels: number[]): number {
   return best + CUT / 2
 }
 
-/** The root mean square of its samples. */
-function loudness(pcm: Uint8Array): number {
-  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
-  let sum = 0
-  for (let at = 0; at + 1 < pcm.length; at += 2) sum += view.getInt16(at, true) ** 2
-  return Math.sqrt(sum / (pcm.length / 2))
-}
-
 class SpeechError extends Error {
   constructor(readonly code: string | number) {
     super(`The speech model answered ${code}`)
@@ -247,7 +239,7 @@ export async function transcribe(
   signal: AbortSignal,
 ): Promise<string> {
   const form = new FormData()
-  form.set("file", new Blob([wavHeader(pcm.length), pcm as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), "said.wav")
+  form.set("file", toWav(pcm), "said.wav")
   form.set("model", model)
   form.set("response_format", "json")
   form.set("temperature", "0")
@@ -267,22 +259,4 @@ export async function transcribe(
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^(\[[^\]]*\]|\([^)]*\))$/, "")
-}
-
-function wavHeader(length: number): ArrayBuffer {
-  const header = new DataView(new ArrayBuffer(44))
-  const write = (at: number, text: string) => [...text].forEach((c, i) => header.setUint8(at + i, c.charCodeAt(0)))
-  write(0, "RIFF")
-  header.setUint32(4, 36 + length, true)
-  write(8, "WAVEfmt ")
-  header.setUint32(16, 16, true)
-  header.setUint16(20, 1, true)
-  header.setUint16(22, 1, true)
-  header.setUint32(24, SAMPLE_RATE, true)
-  header.setUint32(28, SAMPLE_RATE * 2, true)
-  header.setUint16(32, 2, true)
-  header.setUint16(34, 16, true)
-  write(36, "data")
-  header.setUint32(40, length, true)
-  return header.buffer
 }

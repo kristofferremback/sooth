@@ -195,7 +195,12 @@ export class TakeSockets {
     const { context, phrases } = message
     const { meter } = owner
     const terms = [...settings.words, ...context.terms]
-    const upstream = findUpstream(settings.transcriptionModel, { terms, tellVoicesApart: settings.onlyMyVoice, meter })
+    const upstream = findUpstream(settings.transcriptionModel, {
+      terms,
+      languages: { codes: settings.languages, only: settings.onlyLanguages },
+      tellVoicesApart: settings.onlyMyVoice,
+      meter,
+    })
     if (!upstream) {
       refuse(ws, "transcription_unavailable", `This server isn't set up for ${settings.transcriptionModel}`)
       return null

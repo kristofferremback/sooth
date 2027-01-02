@@ -16,7 +16,7 @@ import { Recordings } from "./recordings"
 import { newTakeSocket, TakeSockets, type TakeSocketData } from "./take-socket"
 import { LiveSockets, newLiveSocket, type LiveSocketData } from "./live-socket"
 import { DEFAULT_TIMING, type Timing } from "./timing"
-import { createTranscription, type ProviderOverrides } from "./transcription"
+import { createTranscription, keepProvidersEmpty, type ProviderOverrides } from "./transcription"
 import { Usage } from "./usage"
 import { findUser } from "./users"
 import { WORKOS_URL, WorkOs } from "./workos"
@@ -99,6 +99,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
     timing,
     log,
   })
+  const emptying = keepProvidersEmpty(config.providerKeys, providers, timing, log)
   await listen(
     sql,
     (notice) => {
@@ -222,6 +223,7 @@ export async function createServer(config: Config, deps: ServerDeps = {}): Promi
       // Closes at once. Its promise never resolves after a server-side ws.close() (Bun 1.3.14), so it isn't awaited.
       void server.stop(true)
       signIn?.emailCodes.close()
+      clearInterval(emptying)
       await sql.end({ timeout: STOP_SECONDS })
     },
   }

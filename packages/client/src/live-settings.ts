@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   EXAMPLES_MAX,
   HEARD_AS_MAX,
+  isLive,
   PROMPT_MAX_LENGTH,
   WORDS_MAX,
 } from "@sooth/protocol/models"
@@ -27,6 +28,18 @@ interface Word {
   heardAs?: string[]
 }
 
+/** Something someone speaks, or doesn't. */
+interface Language {
+  kind: "language"
+  code: string
+  /** In how many takes. It isn't counted past what it takes to be sure. */
+  heard: number
+  /** Whether they added it or removed it themselves. */
+  use?: boolean
+}
+/** A model now and then takes one language for another. */
+const SURE_AFTER_TAKES = 3
+
 /** Someone's own models, for every device of theirs. */
 export interface LinkedGateway extends Gateway {
   /** Without it, Sooth's models are used and the link is only kept. */
@@ -45,7 +58,8 @@ const PROMPT_MAX_BYTES = 16_000
 type Content =
   | Word
   /** Only what someone chose, so that new defaults reach everyone else. */
-  | ({ kind: "choices" } & Partial<Omit<Settings, "words" | "mishearings" | "cleanupInstructions" | PromptSetting>>)
+  | ({ kind: "choices" } & Omit<SettingsPatch, "cleanupInstructions" | PromptSetting>)
+  | Language
   | { kind: "instructions"; text: string }
   | { kind: "prompt"; setting: PromptSetting; text: string }
   | ({ kind: "gateway" } & LinkedGateway)
@@ -129,6 +143,8 @@ export class LiveSettings {
   /** Null when there is none. One that is off is there. */
   getGateway = () => this.shown.gateway
   getWordCount = () => this.shown.wordCount
+  /** Or only when someone has stopped talking. */
+  getShowsWords = () => this.shown.gateway?.on || isLive(this.shown.settings.transcriptionModel)
 
   change = (patch: SettingsPatch): Promise<void> => {
     const { cleanupInstructions: text, tidyUpPrompt, changePrompt, learnPrompt, ...choices } = patch
@@ -157,15 +173,13 @@ export class LiveSettings {
     const remove = (change.remove ?? []).map((word): Edit => ({ name: wordName(word), next: () => null }))
     // The last spelling of a word counts.
     const added = new Map((change.add ?? []).map((word) => [wordName(word), word]))
-    const add = [...added].map(
-      ([name, word], i): Edit => ({
-        name,
-        next: (known) => {
-          if (known?.kind !== "word") return { kind: "word", word, addedAt: now + i / 1_000 }
-          return known.word === word ? known : { ...known, word }
-        },
-      }),
-    )
+    const add = [...added].map(([name, word], i): Edit => ({
+      name,
+      next: (known) => {
+        if (known?.kind !== "word") return { kind: "word", word, addedAt: now + i / 1_000 }
+        return known.word === word ? known : { ...known, word }
+      },
+    }))
     return this.save({
       apply: ({ settings, ...others }) => ({
         ...others,
@@ -193,6 +207,45 @@ export class LiveSettings {
       return { ...old, word, heardAs }
     })
     return () => put(() => before)
+  }
+
+  /** What was heard in a take. Nothing is learned once they have said which languages they speak. */
+  hearLanguages = async (codes: readonly string[]): Promise<void> => {
+    if (this.saved().settings.onlyLanguages) return
+    const edits = codes.map((code): Edit => ({
+      name: languageName(code),
+      next: (known) => {
+        const { heard, use } = known?.kind === "language" ? known : { heard: 0 }
+        const isSettled = use !== undefined || heard >= SURE_AFTER_TAKES
+        return isSettled ? known : { kind: "language", code, heard: heard + 1 }
+      },
+    }))
+    await this.save({ apply: (state) => state, send: () => this.writeAll(edits) })
+  }
+
+  addLanguage = (code: string): Promise<void> => this.useLanguage(code, true)
+  /** It isn't learned again either. */
+  removeLanguage = (code: string): Promise<void> => this.useLanguage(code, false)
+
+  private useLanguage(code: string, use: boolean): Promise<void> {
+    return this.save({
+      apply: ({ settings, ...others }) => {
+        const languages = settings.languages.filter((other) => other !== code)
+        return {
+          ...others,
+          settings: {
+            ...settings,
+            languages: use ? [...languages, code] : languages,
+            onlyLanguages: use || settings.onlyLanguages,
+          },
+        }
+      },
+      send: () =>
+        this.write({
+          name: languageName(code),
+          next: (known) => ({ kind: "language", code, heard: known?.kind === "language" ? known.heard : 0, use }),
+        }),
+    })
   }
 
   /** `old` is the phrase that it had, when it takes the place of another one. */
@@ -242,7 +295,10 @@ export class LiveSettings {
         if (examples.length >= EXAMPLES_MAX && !examples.includes(recordingId)) {
           throw new ApiRequestError(400, "too_many_examples", `There is room for ${EXAMPLES_MAX}. Unpin one first.`)
         }
-        await this.write({ name: exampleName(recordingId), next: (known) => known ?? { kind: "example", recordingId, addedAt } })
+        await this.write({
+          name: exampleName(recordingId),
+          next: (known) => known ?? { kind: "example", recordingId, addedAt },
+        })
       },
     })
   }
@@ -363,11 +419,13 @@ export class LiveSettings {
     let gateway = null as LinkedGateway | null
     let wordCount = null as WordCount | null
     const words: Word[] = []
+    const languages: Language[] = []
     const snippets: (Content & { kind: "snippet" })[] = []
     const examples: (Content & { kind: "example" })[] = []
     for (const { content } of this.known.values()) {
       // A newer app may have added kinds that this one doesn't know.
       if (content?.kind === "word") words.push(content)
+      else if (content?.kind === "language") languages.push(content)
       else if (content?.kind === "snippet") snippets.push(content)
       else if (content?.kind === "example") examples.push(content)
       else if (content?.kind === "instructions") settings.cleanupInstructions = content.text
@@ -383,6 +441,8 @@ export class LiveSettings {
     const kept = words.sort(byAge).slice(0, WORDS_MAX)
     settings.words = kept.map(({ word }) => word)
     settings.mishearings = kept.flatMap(({ word, heardAs = [] }) => heardAs.map((heard) => ({ word, heard })))
+    settings.languages = languages.filter(isSpoken).map(({ code }) => code)
+    settings.onlyLanguages = languages.some(({ use }) => use)
     return {
       settings,
       snippets: snippets.sort(byAge).slice(0, SNIPPETS_MAX),
@@ -398,9 +458,11 @@ export class LiveSettings {
   }
 }
 
+const isSpoken = ({ use, heard }: Language) => use ?? heard >= SURE_AFTER_TAKES
 const byAge = (a: { addedAt: number }, b: { addedAt: number }) => a.addedAt - b.addedAt
 /** Without a TextEncoder, which the Android app doesn't have. */
 const utf8Length = (text: string) => encodeURI(text).replace(/%../g, "-").length
 const wordName = (word: string) => `word|${word.toLowerCase()}`
+const languageName = (code: string) => `language|${code}`
 const exampleName = (recordingId: string) => `example|${recordingId}`
 const snippetName = (phrase: string) => `snippet|${phrase.toLowerCase()}`
