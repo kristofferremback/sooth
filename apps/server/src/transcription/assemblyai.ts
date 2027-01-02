@@ -1,10 +1,16 @@
-import { SAMPLE_RATE } from "@sooth/protocol"
+import { BYTES_PER_MS, SAMPLE_RATE } from "@sooth/protocol"
 import { toWav } from "../pcm"
 import { ask, withSpaces } from "./pieces"
 import { restrictTo, selectTerms, type Provider } from "./session"
 
 /** It refuses a longer list. */
 const MAX_LANGUAGES = 10
+
+/**
+ * When it has to choose between languages, it translates: English into Swedish for someone who speaks both. By itself it
+ * hears the language right, except in a word or two.
+ */
+const SHORT_BYTES = 3_000 * BYTES_PER_MS
 
 /** Frames must be 20 to 1000 ms, which the feed's fixed 100 ms chunks satisfy. */
 export const assemblyai: Provider = {
@@ -57,16 +63,17 @@ export const assemblyai: Provider = {
   pieces({ url, apiKey, model, terms, languages }) {
     const codes = restrictTo(languages)
     const keyterms = selectTerms(terms, { maxTerms: 100, maxLength: 50, maxTotal: Infinity })
-    const config = JSON.stringify({
-      timestamps: true,
-      ...(codes.length && { language_codes: codes }),
-      ...(keyterms.length && { keyterms_prompt: keyterms }),
-    })
+    const configFor = (pcm: Uint8Array) =>
+      JSON.stringify({
+        timestamps: true,
+        ...(codes.length && (codes.length === 1 || pcm.length < SHORT_BYTES) && { language_codes: codes }),
+        ...(keyterms.length && { keyterms_prompt: keyterms }),
+      })
     return {
       usdPerHour: 0.3,
       async hear(pcm, signal) {
         const body = new FormData()
-        body.set("config", new Blob([config], { type: "application/json" }))
+        body.set("config", new Blob([configFor(pcm)], { type: "application/json" }))
         body.set("audio", toWav(pcm), "said.wav")
         // It doesn't say in which language that is. The times are in milliseconds, and some words have none.
         const { text, words } = await ask<{ text: string; words: { text: string; start?: number; end?: number }[] }>(
