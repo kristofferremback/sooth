@@ -58,6 +58,9 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         var trouble: Problem? = null
         var silenced = false
         var unprotected = false
+
+        /** What they have closed, and don't have to see again until it is over and comes back. */
+        var closed: String? = null
     }
 
     /** Whatever goes wrong here may not take the process down: Android would leave the person without a bubble. */
@@ -84,6 +87,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     private var noticeTimer: Job? = null
     private var done: Job? = null
     private var closed = false
+    private var showsWords = true
 
     /** Nobody can see the bubble, or anybody can: the screen is off or the phone is locked. */
     private val away: Boolean
@@ -107,6 +111,13 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         sooth.takes.showOn(this)
         settingsChanged()
         refresh()
+        sooth.refreshSettings()
+        scope.launch {
+            sooth.showsWords.collect {
+                showsWords = it
+                refresh()
+            }
+        }
     }
 
     /** The service is going away. What was said so far is still turned into text. */
@@ -282,9 +293,9 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     override fun changed() = refresh()
 
-    override fun touchNotice() {
-        // The first touch keeps it for as long as it takes to read, the next one closes it.
-        if (noticeTimer?.isActive == true) noticeTimer?.cancel() else closeNotice()
+    override fun closeProblem() {
+        recording?.let { it.closed = problem(it) }
+        refresh()
     }
 
     override fun closeNotice() {
@@ -314,6 +325,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     private fun refresh() {
         if (closed) return
         val spoken = recording
+        if (spoken != null && problem(spoken) == null) spoken.closed = null
         val away = away
         val notice = notice.takeIf { spoken == null && !away }
         val waiting = ending != null || sooth.takes.waiting
@@ -327,8 +339,11 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         bubble.show(
             when {
                 // Whoever has the phone can see the lock screen.
-                spoken != null && away -> BubbleState.Recording(problem = problem(spoken))
-                spoken != null -> BubbleState.Recording(spoken.words, problem(spoken))
+                spoken != null -> BubbleState.Recording(
+                    if (away) Words() else spoken.words,
+                    shownProblem(spoken),
+                    showsWords,
+                )
                 notice != null -> BubbleState.Noticing(notice)
                 waiting -> BubbleState.Waiting
                 done != null -> BubbleState.Done
@@ -336,6 +351,8 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             },
         )
     }
+
+    private fun shownProblem(spoken: Recording) = problem(spoken).takeIf { it != spoken.closed }
 
     private fun problem(spoken: Recording): String? {
         val trouble = spoken.trouble

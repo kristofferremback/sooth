@@ -24,6 +24,9 @@ private const val PADDING_DP = 18f
 private const val CORNER_DP = 24f
 private const val BUTTON_DP = 48f
 
+/** So that it is level with the first line. */
+private const val CROSS_TOP_DP = 4f
+
 /** The slab that opens from the stone. */
 @SuppressLint("ViewConstructor")
 open class Panel(context: Context, look: Look) : LinearLayout(context) {
@@ -49,18 +52,26 @@ class Notice(val text: String?, val action: Action? = null, val copied: Boolean 
 }
 
 @SuppressLint("ViewConstructor")
-class NoticePanel(context: Context, look: Look, notice: Notice, onAction: () -> Unit) : Panel(context, look) {
+class NoticePanel(context: Context, look: Look, notice: Notice, close: () -> Unit) : Panel(context, look) {
+    private val cross = IconButton(context, look, CROSS, look.quiet, SMALL_ICON_DP).apply {
+        contentDescription = context.getString(R.string.close)
+        setOnClickListener { close() }
+    }
+
     init {
+        setOnClickListener { close() }
         val padding = look.dp(PADDING_DP)
         if (notice.text != null) {
-            addView(
-                look.text(17f).apply {
-                    text = notice.text
-                    breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-                    setLineSpacing(0f, 1.15f)
-                },
-                LayoutParams(-1, -2).apply { setMargins(padding, padding, padding, padding) },
-            )
+            val words = look.text(17f).apply {
+                text = notice.text
+                breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+                setLineSpacing(0f, 1.15f)
+            }
+            val side = look.dp(BUTTON_DP)
+            val row = LinearLayout(context)
+            row.addView(words, LayoutParams(0, -2, 1f).apply { setMargins(padding, padding, 0, padding) })
+            row.addView(cross, LayoutParams(side, side).apply { topMargin = look.dp(CROSS_TOP_DP) })
+            addView(row, LayoutParams(-1, -2))
         }
         if (notice.action != null) {
             val button = Button(context, null, 0).apply {
@@ -77,7 +88,7 @@ class NoticePanel(context: Context, look: Look, notice: Notice, onAction: () -> 
                 minHeight = look.dp(BUTTON_DP)
                 setPadding(look.dp(22f), 0, look.dp(22f), 0)
                 setOnClickListener {
-                    onAction()
+                    close()
                     notice.action.run()
                 }
             }
@@ -87,4 +98,6 @@ class NoticePanel(context: Context, look: Look, notice: Notice, onAction: () -> 
             )
         }
     }
+
+    fun targets(): Map<String, View> = if (cross.isAttachedToWindow) mapOf("close" to cross) else emptyMap()
 }

@@ -330,7 +330,7 @@ class TakeList(
                 val isAboutTake = event.problem.code != UNREACHABLE && event.problem.code != FAILED
                 if (isAboutTake && event.attempt >= ATTEMPTS_BEFORE_NEXT) letNextGoFirst(take)
             }
-            is TakeEvent.Result -> receiveText(take, event)
+            is TakeEvent.Result -> receiveText(take, event, token)
             is TakeEvent.Ended -> {
                 if (event.problem?.code == UNAUTHORIZED) credentials.reject(token)
                 ended(take, event.problem)
@@ -338,7 +338,7 @@ class TakeList(
         }
     }
 
-    private suspend fun receiveText(take: Take, result: TakeEvent.Result) {
+    private suspend fun receiveText(take: Take, result: TakeEvent.Result, token: String) {
         val words = result.text
         // Delivered by an earlier process, or cancelled at the same moment.
         if (take.file.delivered || take.file.cancelled) return
@@ -346,6 +346,7 @@ class TakeList(
         val text =
             RecentText(take.file.id, words, take.start.createdAt, durationMs, result.raw, result.cleanup)
         take.giveUp?.cancel()
+        learnLanguages(result.languages, token)
         if (words.isNotEmpty()) {
             try {
                 // In this order: a process that dies in between shows the text twice in one place, not never.
@@ -367,6 +368,15 @@ class TakeList(
         take.text = text.copy(text = fillIn(words, take.snippets))
         if (take in front) deliver() else if (words.isNotEmpty()) notifyReady(text)
         sendNext()
+    }
+
+    /** The text doesn't wait for that. */
+    private fun learnLanguages(codes: List<String>, token: String) = scope.launch {
+        try {
+            settings.hearLanguages(Server(http, origin, token), codes)
+        } catch (error: IOException) {
+            logFailure("Learning a language", error)
+        }
     }
 
     private fun deliver() {

@@ -49,6 +49,7 @@ const actions: Record<string, () => unknown> = {
     await settings.saveSnippet({ phrase: "zebra2", text: "Ada" })
     await settings.change({ cleanupLevel: "off" })
   },
+  "speaks-english": async () => (await backend.settings()).addLanguage("en"),
   lesson: () => {
     server.openRouter.lesson = () => LESSON
     gateway.models.tidyUp = () => completion(LESSON)

@@ -5,6 +5,10 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,6 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -25,6 +30,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val WORDS_MAX = 100
 private const val HEARD_AS_MAX = 3
+
+/** A model now and then takes one language for another. */
+private const val SURE_AFTER_TAKES = 3
+
+/** Those that aren't `live` in packages/protocol/src/models.ts. */
+private val WORDLESS_MODELS = setOf(
+    "elevenlabs/scribe-v3",
+    "assemblyai/universal-3.6-pro",
+    "soniox/stt-async-v6",
+    "deepgram/nova-3-prerecorded",
+)
 
 /** Another device would have to change the same word again and again. */
 private const val WRITE_ATTEMPTS = 3
@@ -81,7 +97,14 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         val certificate: String? = null,
         val on: Boolean = false,
         val meanwhile: Boolean = false,
-    )
+        val code: String = "",
+        val heard: Int = 0,
+        val use: Boolean? = null,
+    ) {
+        /** Of a language: nothing that is heard changes whether someone speaks it. */
+        val isSettled: Boolean
+            get() = use != null || heard >= SURE_AFTER_TAKES
+    }
 
     @Serializable
     private class NewPiece(val version: Int, val content: String?)
@@ -99,6 +122,10 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     @Serializable
     private class Lesson(val word: String?, val heard: String?)
 
+    private val withWords = MutableStateFlow(true)
+
+    /** What hears someone may have no words until they have stopped talking. */
+    val showsWords: Flow<Boolean> = withWords.onStart { known() }.flowOn(Dispatchers.IO)
     private val refreshing = Mutex()
     private var stored: Stored? = null
     private var isRead = false
@@ -145,7 +172,9 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         .readTimeout(CERTAIN_WITHIN_MS, TimeUnit.MILLISECONDS)
         .build()
 
-    private fun open(): Known = vault.userId?.let { open(read(it)) } ?: Known()
+    private fun open(): Known = (vault.userId?.let { open(read(it)) } ?: Known()).also {
+        withWords.value = it.own != null || it.settings.transcriptionModel !in WORDLESS_MODELS
+    }
 
     /** Without the recovery key nobody can tell what they say. */
     val areOpen: Boolean
@@ -198,6 +227,25 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             word to { later -> withContext(Dispatchers.IO) { write(later, name) { before } } }
         }
 
+    /** What was heard in a take. Nothing is learned once they have said which languages they speak. */
+    suspend fun hearLanguages(server: Server, codes: List<String>) = withContext(Dispatchers.IO) {
+        val userId = vault.userId ?: return@withContext
+        val known = contentsOf(read(userId)).filter { it.kind == "language" }
+        if (known.any { it.use == true }) return@withContext
+        for (code in codes - known.filter { it.isSettled }.map { it.code }.toSet()) {
+            write(server, "language|$code") { old ->
+                val before = old?.let { json.decodeFromJsonElement<Content>(it) }
+                // Another device may have known more.
+                if (before?.isSettled == true) return@write old
+                buildJsonObject {
+                    put("kind", "language")
+                    put("code", code)
+                    put("heard", (before?.heard ?: 0) + 1)
+                }
+            }
+        }
+    }
+
     /** By whatever may have heard the text. */
     private suspend fun findLesson(server: Server, gateway: Gateway?, correction: Correction): Lesson {
         if (gateway != null) {
@@ -225,7 +273,9 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
             refresh(server, userId)
             val id = box.idOf(name)
             val old = read(userId).pieces.find { it.id == id }
-            val content = next(old?.content?.let { json.parseToJsonElement(box.open(id, old.version, it)).jsonObject })
+            val before = old?.content?.let { json.parseToJsonElement(box.open(id, old.version, it)).jsonObject }
+            val content = next(before)
+            if (content == before) return
             val version = (old?.version ?: 0) + 1
             val piece = NewPiece(version, content?.let { box.seal(id, version, it.toString()) })
             val (code) = server.http.newCall(server.request("/api/pieces/$id").put(piece.toBody()).build()).answer()
@@ -277,9 +327,10 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         isRead = true
     }
 
-    private fun open(stored: Stored): Known {
-        val box = vault.pieces ?: return Known()
-        val contents = stored.pieces.mapNotNull { (id, version, content) ->
+    /** None without the recovery key. */
+    private fun contentsOf(stored: Stored): List<Content> {
+        val box = vault.pieces ?: return emptyList()
+        return stored.pieces.mapNotNull { (id, version, content) ->
             try {
                 content?.let { json.decodeFromString<Content>(box.open(id, version, it)) }
             } catch (error: GeneralSecurityException) {
@@ -287,12 +338,20 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
                 null
             }
         }
+    }
+
+    private fun open(stored: Stored): Known {
+        if (vault.pieces == null) return Known()
+        val contents = contentsOf(stored)
         val choices = contents.find { it.kind == "choices" }
+        val languages = contents.filter { it.kind == "language" }
         val words = contents.filter { it.kind == "word" }.sortedBy { it.addedAt }.take(WORDS_MAX)
         val settings = TakeSettings(
             words = words.map { it.word },
             transcriptionModel = choices?.transcriptionModel,
             onlyMyVoice = choices?.onlyMyVoice,
+            languages = languages.filter { it.use ?: it.isSettled }.map { it.code },
+            onlyLanguages = languages.any { it.use == true },
             cleanupModel = choices?.cleanupModel,
             cleanupLevel = choices?.cleanupLevel,
             cleanupInstructions = contents.find { it.kind == "instructions" }?.text,

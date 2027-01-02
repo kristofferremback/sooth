@@ -61,7 +61,6 @@ function start(): void {
   const file = (name: string) => join(app.getPath("userData"), name)
 
   const prefs = new PrefsFile(file("prefs.json"), () => {
-    stone.update()
     showMenu()
     changed()
   })
@@ -102,6 +101,7 @@ function start(): void {
   })
   function changed(): void {
     main.send(state())
+    stone.update()
   }
 
   let asked = false
@@ -161,7 +161,7 @@ function start(): void {
     () => capturing && capture(false),
   )
 
-  const stone = new StoneWindow(prefs, `${PAGES}/stone/index.html`)
+  const stone = new StoneWindow(prefs, () => account.showsWords, `${PAGES}/stone/index.html`)
   // It has to be there already. See helper/mac/panel.m.
   if (isMac) process.dlopen({ exports: {} }, builtPath("sooth-panel.node"))
   const page = stone.window.webContents
@@ -220,8 +220,9 @@ function start(): void {
   )
 
   page.ipc.on("press", (_, what: Parameters<StoneBridge["press"]>[0]) => {
-    if (what === "size") prefs.set({ size: NEXT_SIZE[prefs.get().size] })
-    else if (what === "settings") main.open("/app/settings")
+    if (what === "size") {
+      if (account.showsWords) prefs.set({ size: NEXT_SIZE[prefs.get().size] })
+    } else if (what === "settings") main.open("/app/settings")
     else dictation[what]()
   })
   page.ipc.on("audio", (_, take: number, pcm: ArrayBuffer) => dictation.audio(take, new Uint8Array(pcm)))

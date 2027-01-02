@@ -370,6 +370,36 @@ test("should stretch under the pointer at rest, with the settings and the next s
   await shoot("left-alone")
 })
 
+test("should stay small, with no sizes to choose from, while what listens shows no words", async () => {
+  const computer = await Computer.ready()
+  const { server, stone } = computer
+  const user = computer.user
+  const api = new Api(server.baseUrl, user.token)
+  const { settings } = await LiveSettings.load(api, accountKeys(user.id, user.identity).pieces)
+  await settings.change({ transcriptionModel: "deepgram/nova-3-prerecorded" })
+  await until(() => stone.run(() => document.body.classList.contains("wordless")), "the model to change")
+  await (await computer.window()).close()
+  const { x, y } = await computer.middleOf("#pebble")
+  await desk.point(x, y)
+  await until(() => stone.shows("#rest.reached"), "the stone to stretch")
+  expect(await stone.shows("#next-size")).toBe(false)
+  await shoot("wordless-rest")
+  await desk.click(x, y)
+  await until(() => stone.shows("#finish"), "#finish")
+  expect(await stone.shows("#size")).toBe(false)
+  await desk.click(x, y)
+  await shoot("wordless")
+  await computer.click(desk, "#cancel")
+
+  // The size that someone chose is still there for a model that shows them.
+  await settings.change({ transcriptionModel: "deepgram/nova-3" })
+  await until(() => stone.run(() => !document.body.classList.contains("wordless")), "the model to change back")
+  await computer.click(desk, "#pebble")
+  await stone.see("zebra1")
+  expect(await stone.shows("#size")).toBe(true)
+  await computer.click(desk, "#cancel")
+})
+
 test("should take a click while the keys of the shortcut are held", async () => {
   const computer = await Computer.ready()
   await desk.holdShortcut()
@@ -408,8 +438,12 @@ test("should record with the microphone that someone chose, or say that it isn't
     await desk.write("text")
     await desk.holdShortcut()
     await computer.hears()
-    if (problem) await stone.see(problem)
-    else expect(await stone.shows("#problem")).toBe(false)
+    if (problem) {
+      await stone.see(problem)
+      await shoot("missing")
+      await computer.click(desk, "#problem .close")
+      await until(async () => !(await stone.shows("#problem")), "the problem to close")
+    } else expect(await stone.shows("#problem")).toBe(false)
     await desk.letGoOfShortcut()
     await typed()
   }
@@ -429,7 +463,6 @@ test("should record with the microphone that someone chose, or say that it isn't
   await plug(other)
   await window.see("Not connected")
   await dictate(`${other} isn’t connected. Recording with the system’s microphone.`)
-  await shoot("missing")
   expect(await records()).not.toBe(other)
   // They know by now.
   await dictate(null)
@@ -475,6 +508,8 @@ test("should copy the text and say so when there is nowhere to type it", async (
   await computer.stone.see("Couldn’t type it here, so it’s copied. It’s also in Sooth.")
   await shoot("notice")
   expect(await desk.pasted()).toBe("Zebra1.")
+  await computer.click(desk, "#notice .close")
+  await until(async () => !(await computer.stone.shows("#notice")), "the notice to close")
 })
 
 test.if(hasOwnMac)("should say that the Mac doesn't let it type, and notice when it does", async () => {

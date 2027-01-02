@@ -26,6 +26,7 @@ export class StoneWindow {
 
   constructor(
     private readonly prefs: PrefsFile,
+    private readonly showsWords: () => boolean,
     url: string,
   ) {
     this.window = new BrowserWindow({
@@ -90,7 +91,8 @@ export class StoneWindow {
     if (this.window.isDestroyed()) return
     this.window.webContents.send("state", {
       view: this.view,
-      size: this.prefs.get().size,
+      size: this.showsWords() ? this.prefs.get().size : "minimal",
+      showsWords: this.showsWords(),
       free: this.free(),
       rehearsing: this.rehearsing,
     } satisfies StoneState)

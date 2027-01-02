@@ -261,6 +261,22 @@ class TakesTest {
     }
 
     @Test
+    fun `should learn a language from some takes, and none once someone chose theirs`() {
+        val server = Server(http, backend.origin, backend.token)
+        fun hear(vararg codes: String) = runBlocking { phone.settings.hearLanguages(server, codes.toList()) }
+        fun languages() = runBlocking { phone.settings.latest(server) }.settings.run { languages to onlyLanguages }
+        hear("sv")
+        hear("sv", "nn")
+        assertEquals(emptyList<String>() to false, languages())
+        repeat(2) { hear("sv") }
+        assertEquals(listOf("sv") to false, languages())
+        backend.tell("speaks-english")
+        assertEquals(setOf("sv", "en") to true, languages().let { (codes, only) -> codes?.toSet() to only })
+        repeat(3) { hear("nn") }
+        assertEquals(2, languages().first?.size)
+    }
+
+    @Test
     fun `should go on where it was when the connection is cut mid-take`() {
         val take = phone.start()
         take.say(speak(1, 2, 3) + PAUSE)

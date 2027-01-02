@@ -56,7 +56,12 @@ private const val LEAVE_AFTER_MS = 150L
 sealed interface BubbleState {
     data object Rest : BubbleState
 
-    data class Recording(val words: Words = Words(), val problem: String? = null) : BubbleState
+    data class Recording(
+        val words: Words = Words(),
+        val problem: String? = null,
+        /** Or there are none to choose how many to see of. */
+        val showsWords: Boolean = true,
+    ) : BubbleState
 
     data object Waiting : BubbleState
 
@@ -74,10 +79,10 @@ interface BubbleActions {
 
     fun cancel()
 
-    fun touchNotice()
-
-    /** Its button was used. */
     fun closeNotice()
+
+    /** What is wrong with the recording. It goes on. */
+    fun closeProblem()
 }
 
 /**
@@ -116,6 +121,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         get() = state !is BubbleState.Rest || !hidden && typing
     private val typing: Boolean
         get() = fieldFocused && keyboardTop != null
+    private val showsWords: Boolean
+        get() = (state as? BubbleState.Recording)?.showsWords != false
+    private val size: Size
+        get() = if (showsWords) settings.size else Size.MINIMAL
     private val menuOpen: Boolean
         get() = (state as? BubbleState.Noticing)?.notice?.isMenu == true
 
@@ -151,7 +160,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         }
         stone.expression = expression
         live?.stone?.expression = expression
-        if (state is BubbleState.Recording) live?.show(state)
+        if (state is BubbleState.Recording) {
+            val size = size
+            live?.takeIf { it.size != size }?.size = size
+            live?.show(state)
+        }
     }
 
     fun level(level: Float) {
@@ -219,6 +232,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val views = mutableMapOf<String, View>()
         val live = live
         if (live != null && !live.closing) views += live.targets() else if (added && !leaving) views["stone"] = stone
+        (panel as? NoticePanel)?.let { views += it.targets() }
         return views.mapValues { (_, view) ->
             val at = IntArray(2).also(view::getLocationOnScreen)
             at[0] + view.width / 2 to at[1] + view.height / 2
@@ -291,8 +305,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
         override fun finish() = once(actions::finish)
 
+        override fun closeProblem() = actions.closeProblem()
+
         override fun nextSize() {
-            if (tappedJustNow()) return
+            if (tappedJustNow() || !showsWords) return
             val size = settings.size.next
             settings.size = size
             live?.size = size
@@ -343,11 +359,9 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         when (val state = state) {
             is BubbleState.Recording -> {
                 removeLive()
-                live = LivePanel(context, look, motion, liveActions).apply { size = settings.size }
+                live = LivePanel(context, look, motion, liveActions).also { it.size = size }
             }
-            is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice).apply {
-                setOnClickListener { actions.touchNotice() }
-            }
+            is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice)
             else -> {}
         }
     }
