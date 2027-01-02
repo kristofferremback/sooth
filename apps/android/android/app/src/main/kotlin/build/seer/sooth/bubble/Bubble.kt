@@ -35,8 +35,8 @@ private const val PANEL_DP = 320f
 /** Enough for the panel with one line. Over a keyboard that leaves less, as some do in landscape, it is drawn. */
 private const val ROOM_DP = 112f
 
-/** For the text above the long stone. */
-private const val ROOM_ABOVE_DP = 96f
+/** For what is wrong with the recording, in two lines above the long stone. */
+private const val PROBLEM_DP = 56f
 
 /**
  * OxygenOS and ColorOS take a window over nearly the whole screen for a fraud, and switch the service off two seconds
@@ -136,8 +136,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             old is BubbleState.Noticing && next is BubbleState.Noticing && old.notice === next.notice
         if (stays) {
             val problem = (next as? BubbleState.Recording)?.problem
-            if (problem != (old as? BubbleState.Recording)?.problem) say(problem)
-            return update()
+            val isNew = problem != (old as? BubbleState.Recording)?.problem
+            if (isNew) say(problem)
+            update()
+            if (isNew) place()
+            return
         }
         closePanels()
         describe()
@@ -445,10 +448,11 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val spot = settings.spot(landscape())
         val x = if (spot.right) free.right - stoneSize else free.left
         // A keyboard that closes under an open panel leaves both where they are.
-        val speaking = state is BubbleState.Recording
-        val top = if (speaking) free.top + look.dp(ROOM_ABOVE_DP) else free.top
+        val recording = state as? BubbleState.Recording
+        // Otherwise he stays where someone put him, and shows as many words as fit above him there.
+        val top = if (recording?.problem != null && size != Size.MINIMAL) free.top + look.dp(PROBLEM_DP) else free.top
         val lowest = maxOf(free.top, free.bottom - stoneSize)
-        val open = speaking || panel != null
+        val open = recording != null || panel != null
         val stays = added && open && stoneAt.y in top..lowest && stoneAt.x == x
         val y = if (stays) {
             stoneAt.y

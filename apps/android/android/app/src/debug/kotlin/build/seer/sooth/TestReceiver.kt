@@ -62,7 +62,7 @@ class TestReceiver : BroadcastReceiver() {
             "crash" -> Handler(Looper.getMainLooper()).postDelayed({ error("Said $SECRET") }, 500)
             "size" -> sooth.settings.size = Size.valueOf(intent.getStringExtra("size").orEmpty())
             "spot" -> {
-                val spot = Spot(intent.getBooleanExtra("right", true), intent.getFloatExtra("height", 0.45f))
+                val spot = Spot(right = true, intent.getStringExtra("height").orEmpty().toFloat())
                 for (landscape in listOf(true, false)) sooth.settings.rememberSpot(landscape, spot)
                 sooth.bubble?.dictation?.bubble?.recreate()
             }
