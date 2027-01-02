@@ -50,6 +50,13 @@ const has =
   (...parts: string[]) =>
   (text: string) =>
     parts.every((part) => text.toLowerCase().includes(part.toLowerCase()))
+/** In paragraphs that each have one of these, in this order. */
+const paragraphs =
+  (...parts: string[]) =>
+  (text: string) => {
+    const all = text.split(/\n\s*\n/)
+    return all.length === parts.length && all.every((one, i) => one.toLowerCase().includes(parts[i]!.toLowerCase()))
+  }
 const prose = (text: string) => linesOf(text).length === 1 && !ITEM.test(text)
 const is =
   (...texts: string[]) =>
@@ -59,6 +66,11 @@ const all =
   (...checks: Case["right"][]) =>
   (text: string) =>
     checks.every((check) => check(text))
+
+const either =
+  (...checks: Case["right"][]) =>
+  (text: string) =>
+    checks.some((check) => check(text))
 
 const PHRASES = ["my email address", "the standard reply", "my booking link", "my home address", PASTE_HERE]
 const LEARNED = [
@@ -575,6 +587,62 @@ const CASES: Case[] = [
     mishearings: LEARNED,
     said: "the wrestler lost his match so he went home early",
     right: all(has("the wrestler lost"), (text) => !text.includes("Vässla")),
+  },
+  {
+    name: "paragraphs: a long message about several things",
+    said: "all right so i tried the new oven last night and it was a little bit faster than the old one it felt like ten minutes or something which i think is pretty good the bread came out fine and the crust was nice so i think we can keep it but i agree that we could be smarter about when we turn it on so that it's warm by the time the dough is ready and nobody has to stand there and wait if we could borrow the big mixer from Hedda that would be great does that mean we have to drive out to the farm or can she bring it on tuesday and one more thing i feel like the labels aren't good enough i don't think anyone can read them from the other side of the counter could you draw one the way you think it should look before we print any",
+    right: all(
+      either(
+        paragraphs("new oven", "big mixer", "labels"),
+        paragraphs("new oven", "be smarter", "big mixer", "labels"),
+      ),
+      has("the crust was nice", "stand there and wait"),
+    ),
+  },
+  {
+    name: "paragraphs: with punctuation already",
+    said: "The boat is back in the water and the engine starts on the first try. I changed the oil and both filters, so that's done for this year. The sail still has a tear near the top, though. I called the man in Nynäshamn and he can take it on Thursday if we bring it ourselves. Oh, and the harbour fee went up again. It's four thousand now, and they want it before the end of the month. Can you pay it, and I'll send you my half?",
+    right: all(
+      either(paragraphs("engine starts", "harbour fee"), paragraphs("engine starts", "sail still", "harbour fee")),
+      has("both filters", "my half"),
+    ),
+  },
+  {
+    name: "paragraphs: in Swedish",
+    said: "hej jag har varit och tittat på lägenheten nu och den är jättefin köket är nytt och det finns balkong mot gården sen undrar jag om du har hört något från Torsten han skulle ju höra av sig om cyklarna förra veckan och förresten så blir det ingen middag på lördag eftersom mamma är sjuk vi får ta det helgen efter istället",
+    right: paragraphs("lägenheten", "Torsten", "middag på lördag"),
+  },
+  {
+    name: "paragraphs: a short message",
+    said: "hey i'm on my way but the bus is late so start without me i should be there around seven",
+    right: prose,
+  },
+  {
+    name: "paragraphs: a longer one about one thing",
+    said: "so the way the lock works is that you turn the key twice to the left and then you lift the handle a little if you don't lift it the bolt gets stuck and then you have to start over it took me a week to get used to it but now i don't even think about it",
+    right: prose,
+  },
+  {
+    name: "paragraphs: two sentences with a question",
+    said: "the meeting moved to three is that okay with you",
+    right: prose,
+  },
+  {
+    name: "paragraphs: something else after what was said before",
+    previous: "The roof is done and they took all the old tiles with them. It looks much better now.",
+    said: "as for the garden i think we should wait until spring the ground is frozen and nothing will grow anyway",
+    right: (text) => text.startsWith("¶") && prose(text),
+  },
+  {
+    name: "paragraphs: more of what was said before",
+    previous: "The roof is done and they took all the old tiles with them. It looks much better now.",
+    said: "they even cleaned the gutters which i didn't ask for and it didn't cost anything extra",
+    right: (text) => !text.startsWith("¶") && prose(text),
+  },
+  {
+    name: "paragraphs: said out loud",
+    said: "thanks for the flowers new paragraph i will call you tomorrow",
+    right: paragraphs("thanks for the flowers", "I will call you"),
   },
 ]
 
