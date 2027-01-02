@@ -26,6 +26,8 @@ beforeEach(async () => {
   await phone.until(({ state }) => state !== "None", "the bubble", 90_000)
   await phone.tell("sign-out")
   await phone.tell("sign-in", { email: backend.email, token: backend.user.token })
+  // Without the key it can't tell whether words come while someone talks, and shows none.
+  await phone.tell("unlock", { user: backend.user.id, key: backend.user.recoveryKey })
   await phone.until(({ state }) => state === "Rest", "a bubble at rest")
 }, 120_000)
 
@@ -118,8 +120,6 @@ test("should show more or less when the mouth or the words are tapped, and remem
 })
 
 test("should stay small while what listens shows no words, whatever size was chosen", async () => {
-  // Without the key it can't tell which one they chose.
-  await phone.tell("unlock", { user: backend.user.id, key: backend.user.recoveryKey })
   const settings = await backend.settings()
   await settings.change({ transcriptionModel: "deepgram/nova-3-prerecorded" })
   try {
@@ -328,7 +328,6 @@ test("should learn a name that someone corrects, until they undo it", async () =
   const words = async () => (await backend.settings()).get()
   openRouter.answer = () => completion("Post it in 4 of a.")
   openRouter.lesson = () => "<meaning>A name.</meaning><word>Zorva</word>"
-  await phone.tell("unlock", { user: backend.user.id, key: backend.user.recoveryKey })
   await phone.openField("text")
   await record(42)
   await phone.tap("tick")

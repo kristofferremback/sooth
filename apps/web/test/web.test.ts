@@ -508,6 +508,7 @@ test("should keep words and settings after a reload, and put back what couldn't 
   await level("Light").and(page.locator(":checked")).waitFor({ state: "attached" })
 
   const onlyMyVoice = page.getByRole("checkbox", { name: "Only my voice" })
+  await (await visitor.settings(key)).change({ transcriptionModel: "soniox/stt-rt-v6" })
   await page.getByText("Only my voice").click()
   while (!(await saved()).onlyMyVoice) await Bun.sleep(20)
   await page.getByText("Listens").click()
