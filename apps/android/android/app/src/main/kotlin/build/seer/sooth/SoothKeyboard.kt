@@ -24,6 +24,8 @@ class SoothKeyboard : InputMethodService() {
 
         override fun delete() = sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
 
+        override fun space() = sendKeyChar(' ')
+
         /** Sends or searches where the field asks for that, and otherwise begins a new line. */
         override fun enter() = sendKeyChar('\n')
 

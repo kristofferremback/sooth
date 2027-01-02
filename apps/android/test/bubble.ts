@@ -249,6 +249,9 @@ test("should lie in the Sooth keyboard while that is open, and type from there",
   await phone.press("Delete")
   await Bun.sleep(500)
   expect(await phone.typed()).toBe(written(46, 47).slice(0, -1))
+  await phone.press("Space")
+  await Bun.sleep(500)
+  expect(await phone.typed()).toBe(`${written(46, 47).slice(0, -1)} `)
   await record(48)
   await phone.press("Back")
   await phone.until(({ targets }) => targets.tick?.[1] === y, "the stone on its own again")
@@ -257,6 +260,31 @@ test("should lie in the Sooth keyboard while that is open, and type from there",
   await phone.press("Other keyboard")
   await phone.until(({ targets }) => targets.stone?.[1] === y, "the stone back in its place")
   await phone.shell(`ime disable ${APP}/.SoothKeyboard`)
+})
+
+test("should move into the Sooth keyboard in the middle of a recording, from the menu", async () => {
+  // Or it closes before an emulator has found what is in it.
+  await phone.shell("settings put secure accessibility_interactive_ui_timeout_ms 30000")
+  await phone.shell(`ime enable ${APP}/.SoothKeyboard`)
+  await phone.openField("text")
+  await record(46, 47)
+  const beside = (await phone.whereRests("tick"))[1]
+  await phone.hold("mouth")
+  await phone.see("Open Sooth")
+  await phone.tap("mouth")
+  await phone.hold("tick")
+  await phone.press("Sooth keyboard")
+  await phone.see("Other keyboard")
+  expect((await phone.whereRests("tick"))[1]).toBeGreaterThan(beside)
+  expect((await phone.look()).settled).toBe(said(46, 47))
+  await phone.hold("mouth")
+  await phone.press("Other keyboard")
+  await phone.until(({ targets }) => targets.tick?.[1] === beside, "the stone on its own again")
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Rest", "rest")
+  expect(await phone.typed()).toBe(written(46, 47))
+  await phone.shell(`ime disable ${APP}/.SoothKeyboard`)
+  await phone.shell("settings delete secure accessibility_interactive_ui_timeout_ms")
 })
 
 test("should copy the text and say so when no field has the focus any more", async () => {

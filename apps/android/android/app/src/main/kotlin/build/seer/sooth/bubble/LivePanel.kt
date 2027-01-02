@@ -73,6 +73,8 @@ class LivePanel(
 
         fun finish()
 
+        fun openMenu()
+
         fun nextSize()
 
         fun closeProblem()
@@ -144,7 +146,13 @@ class LivePanel(
         setOnClickListener { actions.finish() }
     }
     private val buttons = LinearLayout(context).apply {
-        for (button in listOf(cross, mouth, tick)) addView(button, LinearLayout.LayoutParams(0, -1, 1f))
+        for (button in listOf(cross, mouth, tick)) {
+            button.setOnLongClickListener {
+                actions.openMenu()
+                true
+            }
+            addView(button, LinearLayout.LayoutParams(0, -1, 1f))
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -199,13 +207,6 @@ class LivePanel(
             // It can't move between its two places.
             if (Size.MINIMAL in listOf(was, value)) now.note = 0f
             if (was == Size.MINIMAL) line.settle()
-            mouth.contentDescription = context.getString(
-                when (value) {
-                    Size.MINIMAL -> R.string.show_words
-                    Size.SMALL -> R.string.show_everything
-                    Size.FULL -> R.string.hide_words
-                },
-            )
             requestLayout()
         }
 
@@ -221,7 +222,15 @@ class LivePanel(
 
     fun show(state: BubbleState.Recording) {
         val words = state.words
-        mouth.visibility = if (state.showsWords) VISIBLE else INVISIBLE
+        mouth.contentDescription = context.getString(
+            when {
+                state.menu != null -> R.string.close
+                !state.showsWords -> R.string.menu
+                size == Size.MINIMAL -> R.string.show_words
+                size == Size.SMALL -> R.string.show_everything
+                else -> R.string.hide_words
+            },
+        )
         line.hint = state.problem == null
         val written = words.tidied?.text ?: words.settled
         line.show(lineWords(words), isRightToLeft(written + words.partial))

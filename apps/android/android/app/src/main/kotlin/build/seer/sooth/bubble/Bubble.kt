@@ -62,6 +62,7 @@ sealed interface BubbleState {
         val problem: String? = null,
         /** Or there are none to choose how many to see of. */
         val showsWords: Boolean = true,
+        val menu: Notice? = null,
     ) : BubbleState
 
     data object Waiting : BubbleState
@@ -70,6 +71,13 @@ sealed interface BubbleState {
 
     data class Noticing(val notice: Notice) : BubbleState
 }
+
+private val BubbleState.notice: Notice?
+    get() = when (this) {
+        is BubbleState.Noticing -> notice
+        is BubbleState.Recording -> menu
+        else -> null
+    }
 
 interface BubbleActions {
     fun start()
@@ -140,7 +148,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private val size: Size
         get() = if (showsWords) settings.size else Size.MINIMAL
     private val menuOpen: Boolean
-        get() = (state as? BubbleState.Noticing)?.notice?.isMenu == true
+        get() = state.notice?.isMenu == true
 
     fun show(next: BubbleState) {
         val old = state
@@ -153,7 +161,13 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             val isNew = problem != (old as? BubbleState.Recording)?.problem
             if (isNew) say(problem)
             update()
-            if (isNew) place()
+            val turnsMenu = next.notice !== old.notice
+            if (turnsMenu) {
+                closePanel()
+                openNotice()
+                say(next.notice?.labels)
+            }
+            if (isNew || turnsMenu) place()
             return
         }
         closePanels()
@@ -327,12 +341,17 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
         override fun closeProblem() = actions.closeProblem()
 
+        override fun openMenu() {
+            if (typing) actions.openMenu()
+        }
+
         override fun nextSize() {
-            if (tappedJustNow() || !showsWords) return
+            if (menuOpen) return actions.closeNotice()
+            if (tappedJustNow()) return
+            if (!showsWords) return openMenu()
             val size = settings.size.next
             settings.size = size
-            live?.size = size
-            place()
+            update()
             say(
                 context.getString(
                     when (size) {
@@ -364,7 +383,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         say(
             when {
                 cancelled -> context.getString(R.string.state_cancelled)
-                state is BubbleState.Noticing -> state.notice.text ?: state.notice.actions.joinToString { it.label }
+                state is BubbleState.Noticing -> state.notice.text ?: state.notice.labels
                 else -> stone.stateDescription
             },
         )
@@ -377,14 +396,15 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     }
 
     private fun openPanel() {
-        when (val state = state) {
-            is BubbleState.Recording -> {
-                removeLive()
-                live = LivePanel(context, look, motion, liveActions).also { it.size = size }
-            }
-            is BubbleState.Noticing -> panel = NoticePanel(context, look, state.notice, actions::closeNotice)
-            else -> {}
+        if (state is BubbleState.Recording) {
+            removeLive()
+            live = LivePanel(context, look, motion, liveActions).also { it.size = size }
         }
+        openNotice()
+    }
+
+    private fun openNotice() {
+        panel = state.notice?.let { NoticePanel(context, look, it, actions::closeNotice) }
     }
 
     private fun closeLive(eat: Boolean) {
@@ -427,6 +447,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun closePanels() {
         closeLive(eat = state is BubbleState.Waiting)
+        closePanel()
+    }
+
+    private fun closePanel() {
         val closing = panel ?: return
         panel = null
         // A touch on its way out would land on a button that no longer means anything.
@@ -553,12 +577,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun placePanel(free: Rect, side: Side, stoneX: Int, stoneY: Int) {
         val panel = panel ?: return
         val gap = look.dp(GAP_DP)
-        val room = when (side) {
-            Side.LEFT -> free.right - stoneX - stoneSize - gap
-            Side.MIDDLE -> free.width()
-            Side.RIGHT -> stoneX - gap - free.left
-        }
-        val notice = (state as? BubbleState.Noticing)?.notice
+        val recording = state is BubbleState.Recording
+        val length = if (recording) look.dp(LONG_VIEW_DP) else stoneSize
+        val room = free.width() - if (side == Side.MIDDLE) 0 else length + gap
+        val notice = state.notice
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(
                 minOf(look.dp(PANEL_DP), room),
@@ -570,13 +592,22 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val at = panel.layoutParams as? LayoutParams ?: layoutParams("Sooth panel", width, 0)
         at.width = width
         at.height = panel.measuredHeight
-        at.x = when (side) {
-            Side.LEFT -> stoneX + stoneSize + gap
-            Side.MIDDLE -> stoneX + (stoneSize - width) / 2
-            Side.RIGHT -> stoneX - gap - width
-        }
         val bottom = free.bottom - if (notice?.copied == true) look.dp(CLIPBOARD_PREVIEW_DP) else 0
-        val y = if (side == Side.MIDDLE) stoneY - gap - at.height else stoneY + (stoneSize - at.height) / 2
+        val above = stoneY - gap - at.height
+        val below = stoneY + stoneSize + gap
+        // The long stone has the words beside it, which it only covers where there is no other room.
+        val beside = side != Side.MIDDLE && !(recording && (above >= free.top || below + at.height <= bottom))
+        val past = if (beside) length + gap else 0
+        at.x = when (side) {
+            Side.LEFT -> stoneX + past
+            Side.MIDDLE -> stoneX + (stoneSize - width) / 2
+            Side.RIGHT -> stoneX + stoneSize - past - width
+        }
+        val y = when {
+            beside -> stoneY + (stoneSize - at.height) / 2
+            above >= free.top -> above
+            else -> below
+        }
         at.y = y.coerceIn(free.top, maxOf(free.top, bottom - at.height))
         if (panel.parent != null) return windows.updateViewLayout(panel, at)
         windows.addView(panel, at)
