@@ -19,6 +19,7 @@ import {
   cleanupPrompt,
   FULL_PROMPTS,
   INSTRUCTIONS_REMINDER,
+  NEW_PARAGRAPH,
   PHRASES_IN_ORDER_REMINDER,
   PHRASES_REMINDER,
   readChange,
@@ -158,7 +159,12 @@ export async function cleanTranscript(
   const ask = (task: string, system: string, user: string) =>
     complete(service, { task, system, user, told, inputLength }, options, timeoutMs, cancel)
   const { system, user } = cleaningOf(service, input, options, phrases, misheard)
-  const cleaning = ask("clean", system, user).then((text) => text && tidyMarks(text, phrases))
+  const cleaning = ask("clean", system, user).then((text) => {
+    const own = text?.startsWith(NEW_PARAGRAPH) ? text.slice(NEW_PARAGRAPH.length).trim() : text
+    if (!own) return null
+    // Only what comes after something can begin a new paragraph.
+    return tidyMarks(text !== own && input.previous ? `${NEW_PARAGRAPH}${own}` : own, phrases)
+  })
   if (!context.selected.trim()) return cleaning
   // Two questions at the same time. In one, models explained what they chose, in the text itself.
   const answer = await ask(
@@ -502,5 +508,6 @@ function isFull({ raw }: Window): boolean {
 }
 
 function joinTexts(text: string, next: string): string {
+  if (next.startsWith(NEW_PARAGRAPH)) return `${text}\n\n${next.slice(NEW_PARAGRAPH.length).trim()}`
   return /^(- |\d+\. )/.test(next) ? `${text}\n${next}` : joinPieces([text, next])
 }

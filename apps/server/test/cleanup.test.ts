@@ -336,9 +336,22 @@ test("should show a window that failed as heard in the tidied text", async () =>
   })
 })
 
+test("should begin a new paragraph between windows only where the model does", async () => {
+  const server = new TestServer()
+  const user = await server.createUser()
+  server.openRouter.answer = ({ transcript }) => completion(`¶ ${transcript.toUpperCase()}`)
+  const words = range(100, 399)
+  const audio = joinAudio(speak(...words), PAUSE, speak(1), PAUSE)
+  const take = await server.openTake(user.token, { takeId: newTakeId() })
+  take.sendAudio(audio)
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).text).toBe(`${said(...words).toUpperCase()}\n\nZEBRA1`)
+})
+
 test.each([
   ["is cut off", () => completion("ZEBRA1", "length")],
   ["is empty", () => completion("  ")],
+  ["only begins a paragraph", () => completion("¶")],
   ["is an error in a 200", () => Response.json({ error: { message: "zebra1" } })],
   ["is not JSON", () => new Response("zebra1 zebra1")],
   ["never comes", () => Bun.sleep(400).then(() => completion("late"))],
