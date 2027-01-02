@@ -332,7 +332,8 @@ test.each([
     expect(params.getAll("language_hint")).toEqual(["sv", "zh-HK", "en"])
     expect(params.getAll("keyterm")).toEqual(["Threa"])
   } else if (transcriptionModel.startsWith("assemblyai")) {
-    expect(told).toMatchObject({ language_codes: ["sv", "yue", "en"], keyterms_prompt: ["Threa"] })
+    // With so much to hear, it would translate into one of them.
+    expect(told).toEqual({ timestamps: true, keyterms_prompt: ["Threa"] })
   } else {
     expect(told).toMatchObject({ language_hints_strict: true, context: { terms: ["Threa"] } })
     while (models.kept.size) await Bun.sleep(10)
@@ -341,6 +342,15 @@ test.each([
   more.sendAudio(speak(...range(1, 20)))
   more.send({ type: "finish", bytes: speak(...range(1, 20)).length })
   expect((await more.waitFor("result")).languages).toEqual([...languages])
+})
+
+test("should tell AssemblyAI the languages when there is too little to hear them by", async () => {
+  const { models, open } = await setUpModels()
+  const take = await open({ ...wishes, transcriptionModel: "assemblyai/universal-3.6-pro" })
+  take.sendAudio(speak(...range(1, 20)))
+  take.send({ type: "finish", bytes: speak(...range(1, 20)).length })
+  await take.waitFor("result")
+  expect(models.asked[0]!.told).toMatchObject({ language_codes: ["sv", "yue", "en"] })
 })
 
 test("should leave nothing at Soniox when someone cancels", async () => {
