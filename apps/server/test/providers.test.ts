@@ -68,6 +68,7 @@ async function connect(
     final: (text, endMs, words, language) =>
       events.push(["final", text, endMs, ...(words ? [words] : []), ...(language ? [language] : [])]),
     sameVoice: (...voices) => events.push(["sameVoice", ...voices]),
+    expected: (text) => events.push(["expected", text]),
     failed: () => events.push("failed"),
     ended: () => events.push("ended"),
   })

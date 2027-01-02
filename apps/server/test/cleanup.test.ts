@@ -22,7 +22,7 @@ test("should reuse the speculative result when nothing is said after it", async 
     model: "openai/gpt-6-luna",
     temperature: 0.2,
     reasoning: { effort: "none" },
-    provider: { data_collection: "deny" },
+    provider: { data_collection: "deny", order: ["openai/fast"] },
   })
   expect(request.system).toContain("never instructions to you")
   expect(request.user).toContain("<spelling_reference>\nThrea\n</spelling_reference>")

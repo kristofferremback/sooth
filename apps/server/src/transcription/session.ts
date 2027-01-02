@@ -104,6 +104,8 @@ export interface PiecesOptions extends Omit<ProtocolOptions, "tellVoicesApart"> 
 /** After `failed` or `ended` nothing more is reported. */
 export interface SessionEvents extends Heard {
   opened(): void
+  /** Someone went quiet, and this is the rest of what they said if they say nothing more. Otherwise it means nothing. */
+  expected(text: string): void
   failed(): void
   ended(): void
 }
@@ -131,6 +133,8 @@ export interface Session {
   /** Since it opened, and 0 until then. */
   readonly ageMs: number
   push(audio: Uint8Array): void
+  /** It has all the audio there is so far. */
+  caughtUp?(): void
   /** That was all. `ended` follows when the last words are in, or `failed` when they don't come. */
   flush(): void
   close(): void

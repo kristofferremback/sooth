@@ -19,6 +19,8 @@ export interface FeedEvents {
   partial(text: string, words?: SpokenWord[]): void
   final(text: string, words?: SpokenWord[], language?: string): void
   sameVoice(from: string, to: string): void
+  /** As for a session. */
+  expected(text: string): void
   /** Everything up to `finishAt` has been transcribed. */
   done(): void
   unavailable(): void
@@ -81,7 +83,7 @@ export class Feed {
     const available = this.end ?? this.audio.length
     while (this.sent < available) {
       const next = Math.min(this.sent + CHUNK_BYTES, available)
-      if (next - this.sent < CHUNK_BYTES && this.end === null) return
+      if (next - this.sent < CHUNK_BYTES && this.end === null) break
       const now = performance.now()
       const waitMs = this.paidUntil - now - (this.upstream.aheadMs ?? FEED_AHEAD_MS)
       if (waitMs > 0) return this.pumpAfter(waitMs)
@@ -94,6 +96,8 @@ export class Feed {
     if (this.end !== null) {
       this.flushing = true
       this.session.flush()
+    } else {
+      this.session.caughtUp?.()
     }
   }
 
@@ -131,6 +135,7 @@ export class Feed {
       final: (text, endMs, words, language) =>
         this.settle(text, endMs === undefined ? undefined : start + toBytes(endMs), inTake(words), language),
       sameVoice: (from, to) => this.events.sameVoice(nameOf(from), nameOf(to)),
+      expected: (text) => this.events.expected(text),
       failed: () => this.retry(),
       ended: () => this.complete(),
     })

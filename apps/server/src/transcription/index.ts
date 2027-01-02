@@ -77,14 +77,15 @@ export function createTranscription(
     const codes = wanted.languages.codes.filter((code) => understood.has(code))
     const languages = { ...wanted.languages, codes: codes.toSorted((a, b) => Number(a === "en") - Number(b === "en")) }
     const options = { url, apiKey, model, terms, languages, tellVoicesApart }
-    const used = (audioMs: number, usdPerHour: number) =>
-      meter({ kind: "speech", model: transcriptionModel, audioMs, costUsd: (audioMs / HOUR_MS) * usdPerHour })
+    const used = (audioMs: number, usdPerHour: number, paidMs = audioMs) =>
+      meter({ kind: "speech", model: transcriptionModel, audioMs, costUsd: (paidMs / HOUR_MS) * usdPerHour })
     if (inPieces) {
       const { hear, usdPerHour } = pieces({ ...options, url: piecesUrl, log })
       return {
         maxSpeed: PIECES_MAX_SPEED,
         tellsVoicesApart: false,
-        connect: (events) => new PieceSession(name, hear, events, (ms) => used(ms, usdPerHour), timing, log),
+        connect: (events) =>
+          new PieceSession(name, hear, events, (ms, paidMs) => used(ms, usdPerHour, paidMs), timing, log),
       }
     }
     return {

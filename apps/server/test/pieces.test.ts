@@ -74,7 +74,9 @@ test("should hear a long take in pieces that overlap, without losing or repeatin
   expect(take.find("result")).toMatchObject({ raw: all, languages: ["sv"] })
   expect(take.finals()).toBe(all)
   expect(take.find("partial")).toBeUndefined()
-  const pieces = scribe.asked.map(({ words }) => words).toSorted((a, b) => a[0]! - b[0]!)
+  // Without what it may have heard in the pause already, in case that was all.
+  const asked = scribe.asked.map(({ words }) => words).filter((words) => words.at(-1) !== 300)
+  const pieces = asked.toSorted((a, b) => a[0]! - b[0]!)
   expect(pieces.length).toBeGreaterThanOrEqual(3)
   expect(pieces[0]!.at(-1)).toBeGreaterThan(310)
   expect(pieces[1]![0]).toBeLessThan(300)
@@ -88,6 +90,87 @@ test("should hear the rest again when a piece fails", async () => {
   expect(take.find("result")!.raw).toBe(said(...range(1, 20)))
   expect(scribe.asked).toHaveLength(2)
   expect(JSON.stringify(server.logs)).toContain("piece_failed")
+})
+
+/** What is said so far, and then a pause. */
+async function pauseAfter(...words: number[]) {
+  const { scribe, server } = await setUp()
+  const user = await server.createUser()
+  const take = await server.openTake(user.token, {
+    takeId: newTakeId(),
+    settings: { transcriptionModel: "elevenlabs/scribe-v3" },
+  })
+  let sent = 0
+  const send = (audio: Uint8Array) => {
+    take.sendAudio(audio, sent)
+    sent += audio.length
+  }
+  const finish = async () => {
+    take.send({ type: "finish", bytes: sent })
+    return take.waitFor("result")
+  }
+  send(joinAudio(speak(...words), PAUSE))
+  await take.until(() => scribe.asked.length === 1)
+  return { scribe, server, take, send, finish }
+}
+
+test("should have the text ready when someone pauses before they finish", async () => {
+  const { scribe, server, take, send, finish } = await pauseAfter(...range(101, 120))
+  await take.until(() => server.openRouter.requests.length === 1)
+  expect(take.finals()).toBe("")
+  // The tap on the button.
+  send(joinAudio(PAUSE, speak(900).subarray(0, 2_560), PAUSE.subarray(0, 6_400)))
+  const all = said(...range(101, 120))
+  expect(await finish()).toMatchObject({ raw: all, text: all.toUpperCase() })
+  expect(scribe.asked).toHaveLength(1)
+  expect(server.openRouter.requests).toHaveLength(1)
+})
+
+test("should not lose or repeat what someone says after a pause", async () => {
+  const { scribe, take, send, finish } = await pauseAfter(...range(101, 120))
+  send(joinAudio(speak(...range(121, 130)), PAUSE))
+  await take.until(() => scribe.asked.length === 2)
+  send(speak(...range(131, 140)))
+  const all = said(...range(101, 140))
+  expect(await finish()).toMatchObject({ raw: all, text: all.toUpperCase() })
+  expect(take.finals()).toBe(all)
+})
+
+test("should hear a word again that is as short as a tap, but comes earlier", async () => {
+  const { scribe, take, send, finish } = await pauseAfter(...range(101, 120))
+  await take.until(() => scribe.asked.length === 1)
+  send(joinAudio(speak(900).subarray(0, 2_560), PAUSE))
+  await finish()
+  expect(scribe.asked).toHaveLength(2)
+})
+
+test("should use what it heard in a long pause at the end of a piece", async () => {
+  const { scribe, send, finish } = await pauseAfter(...range(101, 400))
+  for (let i = 0; i < 6; i++) send(PAUSE)
+  expect((await finish()).raw).toBe(said(...range(101, 400)))
+  expect(scribe.asked).toHaveLength(1)
+})
+
+test("should go on with a new piece after a long pause", async () => {
+  const { send, take, finish } = await pauseAfter(...range(101, 400))
+  for (let i = 0; i < 6; i++) send(PAUSE)
+  send(speak(...range(401, 420)))
+  expect((await finish()).raw).toBe(said(...range(101, 420)))
+  expect(take.finals()).toBe(said(...range(101, 420)))
+})
+
+test("should hear it again when hearing it in the pause failed", async () => {
+  const { scribe, server } = await setUp()
+  scribe.failures = 1
+  const user = await server.createUser()
+  const settings = { transcriptionModel: "elevenlabs/scribe-v3" } as const
+  const take = await server.openTake(user.token, { takeId: newTakeId(), settings })
+  const audio = joinAudio(speak(...range(101, 120)), PAUSE)
+  take.sendAudio(audio)
+  await take.until(() => JSON.stringify(server.logs).includes("piece_failed"))
+  take.send({ type: "finish", bytes: audio.length })
+  expect((await take.waitFor("result")).raw).toBe(said(...range(101, 120)))
+  expect(scribe.asked).toHaveLength(2)
 })
 
 test("should send only words that the model takes, and the languages that someone speaks", async () => {
