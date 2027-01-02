@@ -58,6 +58,8 @@ export class Take {
   private readonly feed: Feed
   private readonly transcribed = Promise.withResolvers<void>()
   private settled: string[] = []
+  /** What is being tidied up also has something that isn't settled, in case nothing more is said. */
+  private expecting = false
   private readonly languages = new Set<string>()
   private shownPartial = ""
   private finishBytes: number | null = null
@@ -90,10 +92,14 @@ export class Take {
         ;(mine ?? words).final(text, spoken)
       },
       sameVoice: (from, to) => mine?.sameVoice(from, to),
+      // No model that does this tells voices apart.
+      expected: (text) => this.expect(text),
       done: () => this.transcribed.resolve(),
       unavailable: () => this.fail("transcription_unavailable", "The transcription service isn't responding"),
     })
-    deps.cleanup.onTidied = (tidied) => this.send({ type: "tidied", ...tidied })
+    deps.cleanup.onTidied = (tidied) => {
+      if (!this.expecting) this.send({ type: "tidied", ...tidied })
+    }
   }
 
   /** Resolves when a finished take has been delivered and saved. */
@@ -115,7 +121,7 @@ export class Take {
     if (this.limited) this.send({ type: "limit" })
     if (!this.result) {
       const { tidied } = this.deps.cleanup
-      if (tidied) this.send({ type: "tidied", ...tidied })
+      if (tidied && !this.expecting) this.send({ type: "tidied", ...tidied })
       // What the client has tidied may have been taken back while it was away.
       else if (this.options.onlyMyVoice && this.settled.length)
         this.send({ type: "changed", settled: joinPieces(this.settled) })
@@ -191,8 +197,20 @@ export class Take {
   private settle(text: string): void {
     this.settled.push(text)
     this.shownPartial = ""
-    this.deps.cleanup.add(text)
     this.send({ type: "final", text })
+    if (this.expecting) this.expectNothing()
+    else this.deps.cleanup.add(text)
+  }
+
+  private expect(text: string): void {
+    this.expecting = true
+    this.deps.cleanup.replace([...this.settled, text], { atOnce: true })
+  }
+
+  /** Keeps what was tidied up of what is settled by now. */
+  private expectNothing(): void {
+    this.expecting = false
+    this.deps.cleanup.replace(this.settled)
   }
 
   private noteLanguage(text: string, heardAs?: string): void {
@@ -218,6 +236,7 @@ export class Take {
     await this.transcribed.promise
     if (this.gone) return
     const transcribedAt = performance.now()
+    if (this.expecting) this.expectNothing()
 
     const raw = joinPieces(this.settled)
     if (!raw) {

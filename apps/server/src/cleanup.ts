@@ -66,7 +66,11 @@ export interface CleanupService {
 }
 export const OPENROUTER = {
   url: "https://openrouter.ai/api/v1/chat/completions",
-  extra: { reasoning: { effort: "none" }, provider: { data_collection: "deny" } },
+  extra: {
+    reasoning: { effort: "none" },
+    // OpenAI answers sooner there, for twice as much. Any other goes too, and Claude isn't there at all.
+    provider: { data_collection: "deny", order: ["openai/fast"] },
+  },
   prompts: FULL_PROMPTS,
 }
 
@@ -387,7 +391,7 @@ export class TakeCleanup {
     this.hasReadAhead = readAhead(this.service, this.input, this.options, signal)
   }
 
-  add(final: string): void {
+  add(final: string, waitMs = this.timing.speculateMs): void {
     clearTimeout(this.timer)
     const last = this.windows.at(-1)
     const open = last && !isFull(last) ? this.windows.pop()! : null
@@ -398,18 +402,21 @@ export class TakeCleanup {
     if (!this.options) return
     const clean = () => (window.attempt = this.cleanLive(window))
     if (isFull(window)) void clean()
-    else this.timer = setTimeout(clean, this.timing.speculateMs)
+    else this.timer = setTimeout(clean, waitMs)
   }
 
-  /** Takes these in place of those that were added before, and keeps what was cleaned up to where they differ. */
-  replace(finals: string[]): void {
+  /**
+   * Takes these in place of those that were added before, and keeps what was cleaned up to where they differ. `atOnce`
+   * doesn't wait for whether more is said.
+   */
+  replace(finals: string[], { atOnce = false } = {}): void {
     clearTimeout(this.timer)
     let rest = finals
     let kept = 0
     for (const window of this.windows) {
       let count = 1
       while (count < rest.length && joinPieces(rest.slice(0, count)).length < window.raw.length) count++
-      if (!isFull(window) || joinPieces(rest.slice(0, count)) !== window.raw) break
+      if (!(isFull(window) || window.attempt) || joinPieces(rest.slice(0, count)) !== window.raw) break
       rest = rest.slice(count)
       kept++
     }
@@ -417,7 +424,7 @@ export class TakeCleanup {
     this.tidied = null
     const cleaned = this.windows.findLast((window) => window.cleaned)
     if (cleaned) this.showTidied(cleaned)
-    for (const final of rest) this.add(final)
+    for (const final of rest) this.add(final, atOnce ? 0 : undefined)
   }
 
   /** Reuses what is already cleaned and gives the rest, and what failed, one last attempt within one deadline. */
