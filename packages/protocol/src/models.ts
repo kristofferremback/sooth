@@ -60,7 +60,7 @@ export const EXAMPLES_MAX = 5
 export const DEFAULT_SETTINGS: Settings = {
   words: [],
   mishearings: [],
-  transcriptionModel: "elevenlabs/scribe-v3-live",
+  transcriptionModel: "assemblyai/universal-3.6-pro",
   onlyMyVoice: false,
   languages: [],
   onlyLanguages: false,

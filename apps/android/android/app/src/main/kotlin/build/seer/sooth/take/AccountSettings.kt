@@ -34,12 +34,12 @@ private const val HEARD_AS_MAX = 3
 /** A model now and then takes one language for another. */
 private const val SURE_AFTER_TAKES = 3
 
-/** Those that aren't `live` in packages/protocol/src/models.ts. */
-private val WORDLESS_MODELS = setOf(
-    "elevenlabs/scribe-v3",
-    "assemblyai/universal-3.6-pro",
-    "soniox/stt-async-v6",
-    "deepgram/nova-3-prerecorded",
+/** The `live` ones in packages/protocol/src/models.ts. What the server uses when nobody has chosen isn't one. */
+private val LIVE_MODELS = setOf(
+    "elevenlabs/scribe-v3-live",
+    "assemblyai/stt-3.7-realtime",
+    "soniox/stt-rt-v6",
+    "deepgram/nova-3",
 )
 
 /** Another device would have to change the same word again and again. */
@@ -122,7 +122,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
     @Serializable
     private class Lesson(val word: String?, val heard: String?)
 
-    private val withWords = MutableStateFlow(true)
+    private val withWords = MutableStateFlow(false)
 
     /** What hears someone may have no words until they have stopped talking. */
     val showsWords: Flow<Boolean> = withWords.onStart { known() }.flowOn(Dispatchers.IO)
@@ -173,7 +173,7 @@ class AccountSettings(private val file: File, private val sealer: Sealer, privat
         .build()
 
     private fun open(): Known = (vault.userId?.let { open(read(it)) } ?: Known()).also {
-        withWords.value = it.own != null || it.settings.transcriptionModel !in WORDLESS_MODELS
+        withWords.value = it.own != null || it.settings.transcriptionModel in LIVE_MODELS
     }
 
     /** Without the recovery key nobody can tell what they say. */

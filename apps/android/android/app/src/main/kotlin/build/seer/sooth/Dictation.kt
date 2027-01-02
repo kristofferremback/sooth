@@ -87,7 +87,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     private var noticeTimer: Job? = null
     private var done: Job? = null
     private var closed = false
-    private var showsWords = true
+    private var showsWords = false
 
     /** Nobody can see the bubble, or anybody can: the screen is off or the phone is locked. */
     private val away: Boolean
