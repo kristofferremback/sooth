@@ -192,6 +192,21 @@ test("should go to the nearer edge when the round stone is let go", async () => 
   expect(left.targets.stone![1]).toBeWithin(y - 150, y - 50)
 })
 
+test("should stay at the top of the screen, where it was put, while someone talks", async () => {
+  await phone.tell("spot", { height: "0" })
+  await phone.openField("text")
+  const [, top] = await phone.whereRests("stone")
+  await phone.tell("size", { size: "FULL" })
+  await record(44, 45)
+  expect(top).toBeLessThan(250)
+  expect((await phone.whereRests("tick"))[1]).toBe(top)
+  await phone.tap("cross")
+  await phone.until(({ state }) => state === "Rest", "rest")
+  expect((await phone.whereRests("stone"))[1]).toBe(top)
+  await phone.tell("size", { size: "SMALL" })
+  await phone.tell("spot", { height: "0.45" })
+})
+
 test("should open the app from the menu when the bubble is held", async () => {
   await phone.openField("text")
   await phone.hear(spoken(43))

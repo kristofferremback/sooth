@@ -31,7 +31,7 @@ private const val SIDE_DP = 18f
 private const val GAP_DP = 8f
 private const val NOTE_TOP_DP = 12f
 
-/** What the largest size adds even before anything is written. */
+/** What the largest size adds even before anything is written, or nothing where there isn't the room. */
 private const val LEAST_RISE_DP = 60f
 
 private const val ICON_DP = 24f
@@ -192,8 +192,6 @@ class LivePanel(
             field = value
             // It can't move between its two places.
             if (Size.MINIMAL in listOf(was, value)) now.note = 0f
-            // Out of sight nothing has to change.
-            if (value != Size.MINIMAL) line.hasTextAbove = value == Size.FULL
             if (was == Size.MINIMAL) line.settle()
             mouth.contentDescription = context.getString(
                 when (value) {
@@ -298,10 +296,13 @@ class LivePanel(
         val room = maxOf(0, row.top - free.top - noteSpace())
         // On its way out it stays as it was.
         if (size == Size.FULL) {
-            pane.measure(exactly(cardWidth), MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
-            val least = minOf(look.dp(LEAST_RISE_DP), room)
-            if (pane.measuredHeight < least) pane.measure(exactly(cardWidth), exactly(least))
+            val least = look.dp(LEAST_RISE_DP)
+            val most = if (room < least) 0 else room
+            pane.measure(exactly(cardWidth), MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
+            if (pane.measuredHeight < minOf(least, most)) pane.measure(exactly(cardWidth), exactly(least))
         }
+        // Out of sight nothing has to change.
+        if (!closing && size != Size.MINIMAL) line.hasTextAbove = size == Size.FULL && pane.measuredHeight > 0
     }
 
     private fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(maxOf(0, size), MeasureSpec.EXACTLY)
