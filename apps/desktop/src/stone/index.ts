@@ -96,12 +96,6 @@ document.getElementById("notice")!.addEventListener("mouseleave", () => sooth.ke
 
 let from: Point | null = null
 let dragging = false
-/** What is pressed while control is held, as it is in the shortcut. A Mac never makes a click of that. */
-let pressed: HTMLElement | null = null
-document.addEventListener("contextmenu", (event) => {
-  event.preventDefault()
-  pressed = (event.target as Element).closest("button, #problem, #card, #notice")
-})
 document.addEventListener("pointerdown", () => (dragging = false), { capture: true })
 for (const id of ["rest", "buttons"]) {
   const grip = document.getElementById(id)!
@@ -136,7 +130,6 @@ for (const end of ["pointerup", "pointercancel"]) {
       sooth.dragEnd()
       panel.hold(false)
     }
-    if (end === "pointerup" && !dragging) pressed?.click()
-    from = pressed = null
+    from = null
   })
 }

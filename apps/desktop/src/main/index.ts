@@ -161,7 +161,12 @@ function start(): void {
     () => capturing && capture(false),
   )
 
-  const stone = new StoneWindow(prefs, () => account.showsWords, `${PAGES}/stone/index.html`)
+  const stone = new StoneWindow(
+    prefs,
+    () => account.showsWords,
+    (atStone) => helper.point(atStone),
+    `${PAGES}/stone/index.html`,
+  )
   // It has to be there already. See helper/mac/panel.m.
   if (isMac) process.dlopen({ exports: {} }, builtPath("sooth-panel.node"))
   const page = stone.window.webContents

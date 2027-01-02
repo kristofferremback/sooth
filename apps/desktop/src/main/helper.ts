@@ -68,6 +68,11 @@ export class Helper {
     this.send({ do: "capture", on })
   }
 
+  /** On a Mac, where a click on the stone may not look like one with the keys of the shortcut. */
+  point(atStone: boolean): void {
+    this.send({ do: "point", atStone })
+  }
+
   /** Lets the system ask for permission. */
   ask(): void {
     this.send({ do: "ask" })

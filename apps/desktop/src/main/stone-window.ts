@@ -23,10 +23,13 @@ export class StoneWindow {
   private rehearsing = process.platform === "darwin"
   /** From the pointer to the middle of the stone, while it is dragged. */
   private grip: Point | null = null
+  private over = false
 
   constructor(
     private readonly prefs: PrefsFile,
     private readonly showsWords: () => boolean,
+    /** Whether the pointer is on something that can be clicked, on a Mac. */
+    private readonly pointed: (atStone: boolean) => void,
     url: string,
   ) {
     this.window = new BrowserWindow({
@@ -67,7 +70,14 @@ export class StoneWindow {
     if (process.platform === "darwin") {
       const letThrough = (through: boolean) => this.window.setIgnoreMouseEvents(through, { forward: true })
       letThrough(true)
-      ipc.on("hover", (_, over: boolean) => letThrough(!over))
+      ipc.on("hover", (_, over: boolean) => {
+        letThrough(!over)
+        this.over = over
+        this.pointed(over && this.window.isVisible())
+      })
+      // The page doesn't notice, and says that the pointer is where it was.
+      this.window.on("show", () => this.pointed(this.over))
+      this.window.on("hide", () => this.pointed(false))
       ipc.on("rehearsed", () => {
         this.rehearsing = false
         this.update()
