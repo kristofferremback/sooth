@@ -13,6 +13,10 @@ export interface SoothState {
   accessibility: string
   batteryExempt: boolean
   bubbleShown: boolean
+  /** The Sooth keyboard is among those that someone can switch to. */
+  keyboard: boolean
+  /** Of the Sooth keyboard. */
+  keysOnLeft: boolean
   /** The server may get to know what is on the screen. */
   readScreen: boolean
   /** With `readScreen`, it watches what it typed for words that someone corrects. */
@@ -134,6 +138,9 @@ export interface Spec extends TurboModule {
   setPendingSignIn(value: string | null): Promise<void>
 
   setBubbleShown(shown: boolean): void
+  /** Opens Android's list of keyboards when the bubble isn't there to do it. */
+  setKeyboard(on: boolean): void
+  setKeysOnLeft(on: boolean): void
   setReadScreen(on: boolean): void
   setLearns(on: boolean): void
   setPasteCopied(on: boolean): void

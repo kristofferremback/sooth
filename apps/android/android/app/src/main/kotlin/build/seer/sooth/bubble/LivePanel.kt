@@ -29,6 +29,10 @@ private const val SIDE_DP = 18f
 
 /** Between the stone and the words beside it. */
 private const val GAP_DP = 8f
+
+/** Of the words above it, and between them and the stone. */
+private const val ROW_DP = 44f
+private const val ABOVE_DP = 10f
 private const val NOTE_TOP_DP = 12f
 
 /** What the largest size adds even before anything is written, or nothing where there isn't the room. */
@@ -39,6 +43,8 @@ private const val ICON_UNITS = 24f
 
 /** Of what closes something. */
 const val SMALL_ICON_DP = 18f
+
+const val PROBLEM_TEXT_SP = 15f
 
 /** As high as a line of the note. */
 private const val NOTE_LINE_DP = 20f
@@ -232,9 +238,9 @@ class LivePanel(
      * [x] and [y] are where the round stone is, from which the long one grows away from its edge. All of it is in this
      * view, where [y] is always the same.
      */
-    fun place(free: Rect, right: Boolean, x: Int, y: Int) {
-        if (motion.onRight != right) now.spread = 0f
-        motion.onRight = right
+    fun place(free: Rect, side: Side, x: Int, y: Int) {
+        if (motion.side != side) now.spread = 0f
+        motion.side = side
         val left = longLeft(x)
         if (laidOut) now.shift += stoneAt.left - left
         carried = false
@@ -243,7 +249,14 @@ class LivePanel(
         requestLayout()
     }
 
-    private fun longLeft(x: Int) = if (motion.onRight) x + look.dp(STONE_VIEW_DP) - look.dp(LONG_VIEW_DP) else x
+    private fun longLeft(x: Int): Int {
+        val growth = look.dp(LONG_VIEW_DP) - look.dp(STONE_VIEW_DP)
+        return when (motion.side) {
+            Side.LEFT -> x
+            Side.MIDDLE -> x - growth / 2
+            Side.RIGHT -> x - growth
+        }
+    }
 
     /** Of the long stone, when the round one's place is [x]. */
     fun middle(x: Int) = longLeft(x) + stoneAt.width() / 2
@@ -283,12 +296,15 @@ class LivePanel(
         val gap = look.dp(GAP_DP)
         val top = stoneAt.top + look.dp(STONE_TOP_DP)
         val bottom = stoneAt.bottom - look.dp(STONE_TOP_DP)
-        if (motion.onRight) {
-            row.set(free.left + rim + side, top, stoneAt.left - gap, bottom)
-        } else {
-            row.set(stoneAt.right + gap, top, free.right - rim - side, bottom)
+        when (motion.side) {
+            Side.LEFT -> row.set(stoneAt.right + gap, top, free.right - rim - side, bottom)
+            Side.MIDDLE -> {
+                val above = top - look.dp(ABOVE_DP)
+                row.set(free.left + rim + side, above - look.dp(ROW_DP), free.right - rim - side, above)
+            }
+            Side.RIGHT -> row.set(free.left + rim + side, top, stoneAt.left - gap, bottom)
         }
-        val cardWidth = if (motion.onRight) stoneAt.right - free.left else free.right - stoneAt.left
+        val cardWidth = cardRight() - cardLeft()
         grip.measure(exactly(stoneAt.width()), exactly(stoneAt.height()))
         line.measure(exactly(row.width()), exactly(row.height()))
         val noteWidth = if (size == Size.MINIMAL) row.width() else cardWidth - 2 * side
@@ -301,9 +317,11 @@ class LivePanel(
             pane.measure(exactly(cardWidth), MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
             if (pane.measuredHeight < minOf(least, most)) pane.measure(exactly(cardWidth), exactly(least))
         }
-        // Out of sight nothing has to change.
-        if (!closing && size != Size.MINIMAL) line.hasTextAbove = size == Size.FULL && pane.measuredHeight > 0
     }
+
+    private fun cardLeft() = if (motion.side == Side.LEFT) stoneAt.left else free.left
+
+    private fun cardRight() = if (motion.side == Side.RIGHT) stoneAt.right else free.right
 
     private fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(maxOf(0, size), MeasureSpec.EXACTLY)
 
@@ -317,7 +335,7 @@ class LivePanel(
         val beside = size == Size.MINIMAL
         val noteRise = if (beside) maxOf(0, note.measuredHeight + 2 * look.dp(NOTE_TOP_DP) - row.height()) else 0
         val noteTop = if (beside) (row.top - noteRise + row.bottom - note.measuredHeight) / 2 else row.top - noteSpace()
-        val cardLeft = if (motion.onRight) free.left else stoneAt.left
+        val cardLeft = cardLeft()
         val noteLeft = if (beside) row.left else cardLeft + look.dp(SIDE_DP)
         put(note, noteLeft, noteTop + if (beside) 0 else look.dp(NOTE_TOP_DP))
         put(pane, cardLeft, row.top - noteSpace() - pane.measuredHeight)
@@ -327,6 +345,8 @@ class LivePanel(
             Rect(note.left, note.top - around, note.right + look.dp(SIDE_DP), note.bottom + around), note,
         ).takeIf { note.visibility == VISIBLE }
 
+        // Out of sight nothing has to change.
+        if (!closing && !beside) line.hasTextAbove = size == Size.FULL && pane.measuredHeight > 0
         to.line = if (beside) 0f else 1f
         to.note = if (note.visibility == VISIBLE) 1f else 0f
         to.noteSpace = noteSpace().toFloat()
@@ -371,21 +391,35 @@ class LivePanel(
         buttons.alpha = (2 * now.stretch - 1).coerceIn(0f, 1f)
         // They come and go with the end of the stone that moves.
         val short = (1 - now.stretch) * look.px(GROWTH_DP)
-        cross.translationX = if (motion.onRight) short else 0f
-        tick.translationX = if (motion.onRight) 0f else -short
+        cross.translationX = when (motion.side) {
+            Side.LEFT -> 0f
+            Side.MIDDLE -> short / 2
+            Side.RIGHT -> short
+        }
+        tick.translationX = cross.translationX - short
         // They come out of the stone with the card, and go back into it.
-        line.translationX = farEdge() - farEnd()
+        val sunk = sunk()
+        if (motion.side == Side.MIDDLE) {
+            line.translationX = 0f
+            line.scaleX = now.spread
+        } else {
+            line.translationX = farEdge() - farEnd()
+            line.scaleX = 1f
+        }
+        line.scaleY = line.scaleX
+        line.translationY = sunk
+        note.translationY = sunk
         line.alpha = now.line
         note.alpha = now.note
         pane.alpha = now.pane
         // Its top is the card's, so that what was written before moves up with it when there is more.
-        pane.translationY = pane.height + now.noteSpace - now.height
+        pane.translationY = pane.height + now.noteSpace - now.height + sunk
         invalidate()
     }
 
     /** Why the words may be missing. A tap anywhere on it closes it. */
     private inner class Note : LinearLayout(context) {
-        val words = look.text(15f).apply { setTextColor(look.quiet) }
+        val words = look.text(PROBLEM_TEXT_SP).apply { setTextColor(look.quiet) }
         val cross = IconButton(context, look, CROSS, look.quiet, SMALL_ICON_DP).apply {
             contentDescription = context.getString(R.string.close)
             setOnClickListener { actions.closeProblem() }
@@ -402,9 +436,7 @@ class LivePanel(
     private fun limitTouches() {
         val region = Region(stoneAt)
         if (to.spread > 0) {
-            val left = if (motion.onRight) free.left else stoneAt.left
-            val right = if (motion.onRight) stoneAt.right else free.right
-            region.op(left, row.top - cardRise, right, row.bottom, Region.Op.UNION)
+            region.op(cardLeft(), row.top - cardRise, cardRight(), row.bottom, Region.Op.UNION)
         }
         if (region == touchable) return
         touchable = region
@@ -427,40 +459,60 @@ class LivePanel(
         if (now.spread == 0f) return false
         val before = canvas.save()
         canvas.clipPath(card)
-        if (child === pane) canvas.clipRect(cardAt.left, cardAt.top, cardAt.right, row.top - now.noteSpace)
+        if (child === pane) canvas.clipRect(cardAt.left, cardAt.top, cardAt.right, row.top - now.noteSpace + sunk())
         val more = super.drawChild(canvas, child, drawingTime)
         canvas.restoreToCount(before)
         return more
     }
 
     /** The side of the screen that the card reaches for. */
-    private fun farEnd() = if (motion.onRight) free.left + look.px(RIM_DP) else free.right - look.px(RIM_DP)
+    private fun farEnd() =
+        if (motion.side == Side.RIGHT) free.left + look.px(RIM_DP) else free.right - look.px(RIM_DP)
 
     /** Where the card's end is now. It comes out of the middle of the stone, long or round. */
     private fun farEdge(): Float {
         val middle = look.px(mix(STONE_VIEW_DP, LONG_VIEW_DP, now.stretch)) / 2
-        val stone = if (motion.onRight) stoneAt.right - middle else stoneAt.left + middle
+        val stone = when (motion.side) {
+            Side.LEFT -> stoneAt.left + middle
+            Side.MIDDLE -> stoneAt.exactCenterX()
+            Side.RIGHT -> stoneAt.right - middle
+        }
         return mix(stone, farEnd(), now.spread)
     }
 
+    /** How far a card that lies above the stone still is from there, as it comes out of the stone's middle too. */
+    private fun sunk() =
+        if (motion.side == Side.MIDDLE) (1 - now.spread) * (stoneAt.exactCenterY() - row.exactCenterY()) else 0f
+
     /** At the stone's end it lies just inside of the stone's outline, and at the other end it is round. */
     private fun shapeCard() {
+        val round = look.px(CORNER_DP)
+        corners.fill(round)
+        card.rewind()
+        if (motion.side == Side.MIDDLE) {
+            val half = farEdge() - stoneAt.exactCenterX()
+            val sunk = sunk()
+            cardAt.set(
+                stoneAt.exactCenterX() - half, row.top - now.height + sunk,
+                stoneAt.exactCenterX() + half, row.bottom + sunk,
+            )
+            card.addRoundRect(cardAt, corners, Path.Direction.CW)
+            return
+        }
+        val onRight = motion.side == Side.RIGHT
         // Behind the round stone, which has no flat side to lie against, it ends in the middle.
         val inset = look.px(mix(STONE_VIEW_DP / 2, LONG_INSET_DP, now.stretch))
-        val near = if (motion.onRight) stoneAt.right - inset else stoneAt.left + inset
+        val near = if (onRight) stoneAt.right - inset else stoneAt.left + inset
         val edge = farEdge()
         cardAt.set(minOf(near, edge), row.top - now.height, maxOf(near, edge), row.bottom.toFloat())
-        val round = look.px(CORNER_DP)
         val risen = (now.height / round).coerceIn(0f, 1f)
         val bend = look.px(mix(STONE_DP / 2, LONG_BEND_DP, now.stretch))
-        val nearTop = if (motion.onRight) 2 else 0
-        val nearBottom = if (motion.onRight) 4 else 6
-        corners.fill(round)
+        val nearTop = if (onRight) 2 else 0
+        val nearBottom = if (onRight) 4 else 6
         corners[nearTop] = mix(bend, round, risen)
         corners[nearTop + 1] = mix(look.px(BEND_TOP_DP), round, risen)
         corners[nearBottom] = bend
         corners[nearBottom + 1] = look.px(BEND_BOTTOM_DP)
-        card.rewind()
         card.addRoundRect(cardAt, corners, Path.Direction.CW)
     }
 }

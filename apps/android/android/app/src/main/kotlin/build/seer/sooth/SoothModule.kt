@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
+import android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS
 import android.provider.Settings.Secure
 import android.util.Base64
 import build.seer.sooth.bubble.BubbleState
@@ -68,6 +69,8 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
             putString("accessibility", accessibility())
             putBoolean("batteryExempt", isBatteryExempt())
             putBoolean("bubbleShown", sooth.settings.bubbleShown)
+            putBoolean("keyboard", context.hasSoothKeyboard())
+            putBoolean("keysOnLeft", sooth.settings.keysOnLeft)
             putBoolean("readScreen", sooth.settings.readScreen)
             putBoolean("learns", sooth.settings.learns)
             putBoolean("pasteCopied", sooth.settings.pasteCopied)
@@ -222,6 +225,24 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
 
     override fun setBubbleShown(shown: Boolean) {
         sooth.scope.launch { sooth.settings.bubbleShown = shown }
+    }
+
+    /** The service may, as the keyboard is Sooth's own. Without it only the person can. */
+    override fun setKeyboard(on: Boolean) {
+        sooth.scope.launch {
+            val service = sooth.bubble?.takeUnless { it.stuck }
+            if (service == null) {
+                val intent = Intent(ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } else {
+                service.softKeyboardController.setInputMethodEnabled(context.soothKeyboard(), on)
+                sooth.changed()
+            }
+        }
+    }
+
+    override fun setKeysOnLeft(on: Boolean) {
+        sooth.scope.launch { sooth.settings.keysOnLeft = on }
     }
 
     override fun setReadScreen(on: Boolean) {

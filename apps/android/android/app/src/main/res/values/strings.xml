@@ -5,6 +5,11 @@
     <string name="service_summary">Dictate into any app</string>
     <string name="service_description">Shows a bubble while the keyboard is open. Tap it to dictate, and Sooth types the text where your cursor is.\n\nWhile you dictate, Sooth reads names on the screen, the text around your cursor and what you’ve selected. It sends them with your voice to the Sooth server, so that names are spelled right and you can say how to change what you selected. For up to three minutes after it typed something, it watches the field you typed in, to learn the names you correct. You can switch both off in Sooth. It never reads password fields, and otherwise reads nothing when you aren’t dictating.</string>
 
+    <string name="sooth_keyboard">Sooth keyboard</string>
+    <string name="key_leave">Other keyboard</string>
+    <string name="key_delete">Delete</string>
+    <string name="key_enter">Enter</string>
+
     <string name="stone_start">Dictate</string>
     <string name="finish">Finish</string>
     <string name="cancel">Throw away</string>

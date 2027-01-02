@@ -3,7 +3,7 @@ import { readLinkKey } from "@sooth/protocol"
 import { completion, joinAudio, PAUSE, said, speak } from "../../server/test/test-server"
 import { talk, TestGateway } from "../../gateway/test/test-gateway"
 import { Backend, DEVICE_PORT } from "./backend"
-import { Phone } from "./phone"
+import { APP, Phone } from "./phone"
 
 const CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/
 
@@ -463,6 +463,12 @@ test("should change words, settings and devices from the phone", async () => {
   await phone.paste("Never end with a period.")
   await phone.closeKeyboard()
   await phone.press("Save instructions")
+  await phone.scrollTo("Sooth keyboard")
+  for (const on of [true, false]) {
+    await phone.press("Sooth keyboard")
+    await Bun.sleep(1_000)
+    expect((await phone.shell("ime list -s")).includes(APP)).toBe(on)
+  }
   await phone.scrollTo(/^Remove, /)
   await phone.press(/^Remove, /)
   await phone.see(/^Remove for good, /)
@@ -481,6 +487,30 @@ test("should change words, settings and devices from the phone", async () => {
     cleanupInstructions: "Never end with a period.",
   })
 })
+
+test("should put the Sooth keyboard's keys on the side that someone picks", async () => {
+  await signIn()
+  await phone.openApp()
+  await phone.press("Settings")
+  await phone.scrollTo("Sooth keyboard")
+  await phone.press("Sooth keyboard")
+  await phone.scrollTo("Its keys on the left")
+  await phone.shell(`ime set ${APP}/.SoothKeyboard`)
+  const enter = async () => {
+    await phone.openField("text")
+    return (await phone.see("Enter")).at[0]
+  }
+  const right = await enter()
+  const stone = (await phone.whereRests("stone"))[0]
+  await phone.openApp()
+  await phone.press("Its keys on the left")
+  await Bun.sleep(500)
+  const left = await enter()
+  expect(right).toBeGreaterThan(stone)
+  expect(left).toBeLessThan(stone)
+  expect((await phone.whereRests("stone"))[0]).toBe(stone)
+  await phone.press("Other keyboard")
+}, 120_000)
 
 test("should try instructions on a pinned recording before they are saved", async () => {
   await signIn()

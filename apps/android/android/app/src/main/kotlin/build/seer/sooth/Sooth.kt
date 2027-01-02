@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import build.seer.sooth.bubble.Dock
 import build.seer.sooth.take.AccountSettings
 import build.seer.sooth.take.Change
 import build.seer.sooth.take.Credentials
@@ -99,6 +100,13 @@ class Sooth(private val context: Context) {
         set(value) {
             field = value
             changed()
+        }
+
+    /** Set while the Sooth keyboard is open. */
+    var dock: Dock? = null
+        set(value) {
+            field = value
+            bubble?.dictation?.bubble?.dock = value
         }
 
     fun start() {
@@ -238,7 +246,7 @@ class Sooth(private val context: Context) {
         listeners -= listener
     }
 
-    private fun changed() {
+    fun changed() {
         scope.launch(Dispatchers.Main) { listeners.toList().forEach { it() } }
     }
 
