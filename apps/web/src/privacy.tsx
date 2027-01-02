@@ -69,7 +69,7 @@ export function Privacy() {
             Your recordings: the sound, what you said, what was written, and the words and screen text used for it.
           </li>
           <li>
-            Your words and what they were misheard as, your snippets, instructions, prompts, pinned recordings and
+            Your words and what they were misheard as, your languages, snippets, instructions, prompts, pinned recordings and
             choice of models, and how your devices reach your own models if you connected any.
           </li>
           <li>
@@ -110,13 +110,14 @@ export function Privacy() {
       <Section title="Who else gets data">
         <ul className="points">
           <li>
-            The speech company whose model you chose gets the sound, your words and names from the screen. That’s one of{" "}
+            The speech company whose model you chose gets the sound, your words, your languages and names from the screen. That’s one of{" "}
             <a href="https://elevenlabs.io/privacy-policy">ElevenLabs</a>,{" "}
             <a href="https://deepgram.com/privacy">Deepgram</a>,{" "}
             <a href="https://www.assemblyai.com/legal/privacy-policy">AssemblyAI</a> and{" "}
             <a href="https://soniox.com/policies/privacy-policy">Soniox</a>. When you switch on “Only my voice”, we also ask
             it to tell the voices in a recording apart. We compare how loud each word is ourselves, and don’t keep
-            anything that could recognise you or someone else by voice.
+            anything that could recognise you or someone else by voice. Soniox’s standard model takes the sound as a file,
+            which we delete there as soon as the text is ready.
           </li>
           <li>
             The company that runs the tidy-up model you chose gets the text, your words, instructions and phrases, and

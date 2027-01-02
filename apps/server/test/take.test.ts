@@ -35,7 +35,7 @@ test("should stream live words, then the result, then a recording only the recov
   expect(take.messages[0]).toEqual({ type: "ready", received: 0, settled: "" })
   expect(take.finals()).toBe(raw)
   expect(take.messages.slice(-2)).toEqual([
-    { type: "result", text: raw.toUpperCase(), raw, cleanup: "cleaned" },
+    { type: "result", text: raw.toUpperCase(), raw, cleanup: "cleaned", languages: [] },
     { type: "saved", recordingId: takeId },
   ])
   const { searchParams } = server.provider.urls[0]!
@@ -383,7 +383,7 @@ test("should deliver the raw transcript when cleanup fails", async () => {
   take.sendAudio(speak(1, 2))
   take.send({ type: "finish", bytes: 6400 })
   const raw = said(1, 2)
-  expect(await take.waitFor("result")).toEqual({ type: "result", text: raw, raw, cleanup: "failed" })
+  expect(await take.waitFor("result")).toEqual({ type: "result", text: raw, raw, cleanup: "failed", languages: [] })
   await take.waitFor("saved")
 })
 

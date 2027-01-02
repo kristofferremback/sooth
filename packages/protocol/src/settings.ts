@@ -37,6 +37,10 @@ export const settingsSchema = z.object({
   transcriptionModel: transcriptionModelSchema,
   /** Leaves out what quieter people say, and the TV. Only for models that tell voices apart. */
   onlyMyVoice: z.boolean(),
+  /** The codes of those that someone speaks, see languages.ts. */
+  languages: z.array(z.string().regex(/^[a-z]{2,3}$/)).max(200),
+  /** They said so themselves, so nothing is heard as another one. Otherwise Sooth found out, and there may be more. */
+  onlyLanguages: z.boolean(),
   cleanupModel: cleanupModelSchema,
   cleanupLevel: cleanupLevelSchema,
   /** What the user wants from the tidy-up, in their own words. It wins over the level's rules. */
@@ -48,7 +52,7 @@ export const settingsSchema = z.object({
 })
 export type Settings = z.infer<typeof settingsSchema>
 export type Mishearing = Settings["mishearings"][number]
-export type SettingsPatch = Partial<Omit<Settings, "words" | "mishearings">>
+export type SettingsPatch = Partial<Omit<Settings, "words" | "mishearings" | "languages" | "onlyLanguages">>
 
 /** What `GET /api/prompts` answers: what the models are told when someone hasn't written their own. */
 export interface Prompts {

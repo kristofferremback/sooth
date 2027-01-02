@@ -125,7 +125,8 @@ export type ServerMessage =
   | { type: "changed"; settled: string }
   /** The hour is up: the server finishes the take with what it has. */
   | { type: "limit" }
-  | ({ type: "result" } & TakeResult)
+  /** `languages` has the codes of those that it heard enough of to be sure. */
+  | ({ type: "result"; languages: string[] } & TakeResult)
   | { type: "saved"; recordingId: string }
   | { type: "error"; code: TakeErrorCode; message: string }
 

@@ -3,12 +3,19 @@ import { DEVICE_ICONS, describeDevice } from "@sooth/client/devices"
 import { EXAMPLE } from "@sooth/client/example"
 import type { IconName } from "@sooth/client/icons"
 import type { LiveAccount } from "@sooth/client/live-account"
+import { describeSpokenLanguages, WAYS, wayOf } from "@sooth/client/listens"
 import { describeOnlyMyVoice } from "@sooth/client/my-voice"
 import { describePrompts, type PromptDrafts } from "@sooth/client/prompts"
 import { describeWordCount } from "@sooth/client/word-count"
 import type { SettingsPatch, TranscriptionModel } from "@sooth/protocol"
 import { describeLanguages, findLanguage, languagesOf } from "@sooth/protocol/languages"
-import { CLEANUP_LEVELS, CLEANUP_MODELS, tellsVoicesApart, TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
+import {
+  CLEANUP_LEVELS,
+  CLEANUP_MODELS,
+  tellsVoicesApart,
+  TRANSCRIPTION_MAKERS,
+  TRANSCRIPTION_MODELS,
+} from "@sooth/protocol/models"
 import { releaseUrl, SOURCE_URL, sourceVersion } from "@sooth/protocol/source"
 import {
   useEffect,
@@ -23,6 +30,7 @@ import { StyleSheet, View } from "react-native"
 import { never, useConnection, type Account } from "./account"
 import { Icon } from "./icon"
 import { Instructions } from "./instructions"
+import { Languages } from "./languages"
 import { useColors } from "./look"
 import NativeSooth, { type SoothState } from "./NativeSooth"
 import { useNotice } from "./notice"
@@ -215,6 +223,7 @@ export function SignOut({
 }
 
 const ear: Named = { id: "ear", icon: "ear", name: "Listens" }
+const spoken: Named = { id: "languages", icon: "languages", name: "Languages" }
 const note: Named = { id: "note", icon: "note", name: "Your instructions" }
 const whole: Named = { id: "prompts", icon: "code", name: "Whole prompts" }
 const own: Named = { id: "own", icon: "computer", name: "Your own models" }
@@ -297,6 +306,16 @@ function useChoices(props: {
         <Held key={ear.id} id={ear.id} order={order} foot={false} close={close}>
           <Name {...ear} close={close} />
           <Listens value={transcriptionModel} onChange={(to) => void change({ transcriptionModel: to })} />
+        </Held>
+      ),
+    },
+    {
+      id: spoken.id,
+      row: opens(spoken, describeSpokenLanguages(settings)),
+      held: (order) => (
+        <Held key={spoken.id} id={spoken.id} order={order} foot={false} close={close}>
+          <Name {...spoken} close={close} />
+          <Languages live={live.settings} settings={settings} save={save} />
         </Held>
       ),
     },
@@ -402,6 +421,7 @@ interface Option<T> {
   id: T
   name: string
   description?: string
+  way?: { icon: IconName; aloud: string }
 }
 
 function Opens({ icon, name, value, open, press }: Named & { value?: string; open: boolean; press: () => void }) {
@@ -424,14 +444,41 @@ function Listens({ value, onChange }: { value: TranscriptionModel; onChange: (va
   const [all, setAll] = useState(false)
   const language = findLanguage(typed)
   const languages = languagesOf(value)
-  const options = TRANSCRIPTION_MODELS.map(({ id, name }) => ({
-    id,
-    name,
-    description: describeLanguages(id, language),
-  }))
   return (
     <>
-      <Options label={ear.name} options={options} value={value} onChange={onChange} />
+      <View style={styles.ways}>
+        {WAYS.map(({ icon, name, about }) => (
+          <View key={name} style={styles.way}>
+            <Icon name={icon} size={20} />
+            <Words size="small" voice="firm" style={styles.fill}>
+              {name}{" "}
+              <Words size="small" voice="firm" color="quiet">
+                {about}
+              </Words>
+            </Words>
+          </View>
+        ))}
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel={ear.name} style={styles.options}>
+        {TRANSCRIPTION_MAKERS.map(({ maker, models }) => (
+          <View key={maker}>
+            <View style={styles.maker}>
+              <Words accessibilityRole="header">{maker}</Words>
+              <Words size="small" voice="firm" color="quiet" style={styles.shrinks}>
+                {describeLanguages(models[0]!.id, language)}
+              </Words>
+            </View>
+            {models.map((model) => (
+              <OptionRow
+                key={model.id}
+                option={{ id: model.id, name: model.name, way: wayOf(model) }}
+                value={value}
+                onChange={onChange}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
       <View style={styles.languages}>
         <Input
           value={typed}
@@ -473,33 +520,40 @@ function Options<T extends string>(props: {
   onChange: (value: T) => void
 }) {
   const { label, options, value, onChange } = props
-  const { hollow } = useColors()
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.options}>
-      {options.map(({ id, name, description }) => {
-        const checked = id === value
-        return (
-          <Press
-            key={id}
-            style={[styles.option, checked && { backgroundColor: hollow }]}
-            onPress={() => onChange(id)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked }}
-          >
-            <View style={styles.fill}>
-              <Words color={checked ? "ink" : "quiet"}>{name}</Words>
-              {description && (
-                <Words size="small" voice="firm" color="quiet">
-                  {description}
-                </Words>
-              )}
-            </View>
-            {/* Its place is kept, so that no line breaks elsewhere when someone chooses. */}
-            <View style={styles.sign}>{checked && <Spot width={24} />}</View>
-          </Press>
-        )
-      })}
+      {options.map((option) => (
+        <OptionRow key={option.id} option={option} value={value} onChange={onChange} />
+      ))}
     </View>
+  )
+}
+
+function OptionRow<T extends string>(props: { option: Option<T>; value: T; onChange: (value: T) => void }) {
+  const { option, value, onChange } = props
+  const { id, name, description, way } = option
+  const { hollow } = useColors()
+  const checked = id === value
+  return (
+    <Press
+      style={[styles.option, checked && { backgroundColor: hollow }]}
+      onPress={() => onChange(id)}
+      accessibilityRole="radio"
+      accessibilityLabel={way && name + way.aloud}
+      accessibilityState={{ checked }}
+    >
+      {way && <Icon name={way.icon} color={checked ? "ink" : "quiet"} size={20} />}
+      <View style={styles.fill}>
+        <Words color={checked ? "ink" : "quiet"}>{name}</Words>
+        {description && (
+          <Words size="small" voice="firm" color="quiet">
+            {description}
+          </Words>
+        )}
+      </View>
+      {/* Its place is kept, so that no line breaks elsewhere when someone chooses. */}
+      <View style={styles.sign}>{checked && <Spot width={24} />}</View>
+    </Press>
   )
 }
 
@@ -577,6 +631,18 @@ const styles = StyleSheet.create({
     marginTop: -14,
   },
   options: { marginHorizontal: -14 },
+  ways: { gap: 6, paddingHorizontal: 4, paddingBottom: 4 },
+  way: { flexDirection: "row", gap: 12 },
+  shrinks: { flexShrink: 1 },
+  maker: {
+    flexDirection: "row",
+    gap: 12,
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 2,
+  },
   languages: { paddingTop: 10, gap: 6 },
   all: { alignSelf: "flex-start", justifyContent: "center", minHeight: 44, paddingHorizontal: 4 },
   sign: { width: 24 },

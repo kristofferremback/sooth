@@ -71,6 +71,7 @@ test("should hear live, settle at a pause, and tidy up", async () => {
     raw: said(1, 2, 3, 4, 5),
     text: said(1, 2, 3, 4, 5).toUpperCase(),
     cleanup: "cleaned",
+    languages: [],
   })
   expect(gateway.models.heard[0]!.prompt).toBe("Threa, Seer.")
   expect(gateway.models.asked[0]).toMatchObject({ model: "tiny" })

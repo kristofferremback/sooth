@@ -11,6 +11,10 @@ export interface Timing {
   openTimeoutMs: number
   /** How long to wait for the last words once the provider has all audio. */
   flushWaitMs: number
+  /** How long a model that isn't live may take for one piece. It mostly needs one to three seconds. */
+  pieceWaitMs: number
+  /** How often to look for pieces that are left at a provider. */
+  leftPiecesMs: number
   /** One entry per attempt to reopen a failed provider session. */
   reopenDelaysMs: readonly number[]
   speculateMs: number
@@ -36,6 +40,8 @@ export const DEFAULT_TIMING: Timing = {
   idleMs: 2 * 60 * 1000,
   openTimeoutMs: 5_000,
   flushWaitMs: 3_000,
+  pieceWaitMs: 10_000,
+  leftPiecesMs: 5 * 60 * 1000,
   reopenDelaysMs: [250, 500, 1_000],
   speculateMs: 300,
   cleanupLiveMs: 6_500,

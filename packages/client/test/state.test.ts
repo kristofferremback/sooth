@@ -150,6 +150,32 @@ test("should learn what a word was heard as, and take that back", async () => {
   expect(await phone.learn("Bo", "bow").catch(({ code }) => code)).toBe("too_many_words")
 })
 
+test("should learn a language that was heard in several takes, unless they removed it or said which ones they speak", async () => {
+  const { settings } = await setUp()
+  const [phone, laptop] = [await settings(), await settings()]
+  const known = async () => {
+    const { languages, onlyLanguages } = (await settings()).get()
+    return [languages.toSorted(), onlyLanguages]
+  }
+  await phone.hearLanguages(["sv", "en"])
+  await laptop.hearLanguages(["sv", "fr"])
+  expect(await known()).toEqual([[], false])
+  for (const device of [phone, laptop, phone]) await device.hearLanguages(["sv", "fr"])
+  expect(await known()).toEqual([["fr", "sv"], false])
+
+  await laptop.removeLanguage("fr")
+  for (let i = 0; i < 3; i++) await phone.hearLanguages(["fr"])
+  expect(await known()).toEqual([["sv"], false])
+
+  const adding = laptop.addLanguage("en")
+  expect(laptop.get()).toMatchObject({ languages: ["sv", "en"], onlyLanguages: true })
+  await adding
+  for (let i = 0; i < 3; i++) await laptop.hearLanguages(["de"])
+  expect(await known()).toEqual([["en", "sv"], true])
+  await laptop.removeLanguage("en")
+  expect(await known()).toEqual([["sv"], false])
+})
+
 test("should keep snippets on every device, apart from what goes to the server with a take", async () => {
   const { settings } = await setUp()
   const [phone, laptop] = [await settings(), await settings()]

@@ -3,12 +3,25 @@ import type { Settings, TranscriptionModel, WordsChange } from "./settings"
 
 // Without the schemas, so that the Android app can have the lists without loading them.
 
+/** One that isn't `live` mishears less, but shows no words while someone talks. */
 export const TRANSCRIPTION_MODELS = [
-  { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3", tellsVoicesApart: true },
-  { id: "deepgram/nova-3", name: "Deepgram Nova-3", tellsVoicesApart: false },
-  { id: "assemblyai/stt-3.7-realtime", name: "AssemblyAI 3.7", tellsVoicesApart: false },
-  { id: "soniox/stt-rt-v6", name: "Soniox v6", tellsVoicesApart: true },
+  { id: "elevenlabs/scribe-v3-live", name: "ElevenLabs Scribe v3 Live", live: true, tellsVoicesApart: true },
+  { id: "elevenlabs/scribe-v3", name: "ElevenLabs Scribe v3", live: false, tellsVoicesApart: false },
+  { id: "assemblyai/stt-3.7-realtime", name: "AssemblyAI 3.7 Live", live: true, tellsVoicesApart: false },
+  { id: "assemblyai/universal-3.6-pro", name: "AssemblyAI Universal 3.6 Pro", live: false, tellsVoicesApart: false },
+  { id: "soniox/stt-rt-v6", name: "Soniox v6 Live", live: true, tellsVoicesApart: true },
+  { id: "soniox/stt-async-v6", name: "Soniox v6", live: false, tellsVoicesApart: false },
+  { id: "deepgram/nova-3", name: "Deepgram Nova-3 Live", live: true, tellsVoicesApart: false },
+  { id: "deepgram/nova-3-prerecorded", name: "Deepgram Nova-3", live: false, tellsVoicesApart: false },
 ] as const
+/** The same ones under who makes them, where their names don't have to say that. */
+export const TRANSCRIPTION_MAKERS = ["ElevenLabs", "AssemblyAI", "Soniox", "Deepgram"].map((maker) => ({
+  maker,
+  models: TRANSCRIPTION_MODELS.filter(({ name }) => name.startsWith(maker)).map((model) => ({
+    ...model,
+    name: model.name.slice(maker.length + 1),
+  })),
+}))
 export const CLEANUP_MODELS = [
   { id: "openai/gpt-6-luna", name: "GPT-6 Luna" },
   { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
@@ -49,6 +62,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mishearings: [],
   transcriptionModel: "elevenlabs/scribe-v3-live",
   onlyMyVoice: false,
+  languages: [],
+  onlyLanguages: false,
   cleanupModel: "openai/gpt-6-luna",
   cleanupLevel: "full",
   cleanupInstructions: "",
@@ -57,9 +72,12 @@ export const DEFAULT_SETTINGS: Settings = {
   learnPrompt: "",
 }
 
+export const isLive = (model: TranscriptionModel) => TRANSCRIPTION_MODELS.some(({ id, live }) => id === model && live)
 /** Without this, `onlyMyVoice` does nothing. */
 export const tellsVoicesApart = (model: TranscriptionModel) =>
   TRANSCRIPTION_MODELS.some(({ id, tellsVoicesApart }) => id === model && tellsVoicesApart)
+/** Only what some of them say about a take can be learned from it. */
+export const tellsLanguage = (model: TranscriptionModel) => model !== "assemblyai/universal-3.6-pro"
 
 /** Capitals don't tell words apart: adding one that is there changes how it is spelled. */
 export function changeWords(words: string[], { add = [], remove = [] }: WordsChange): string[] {

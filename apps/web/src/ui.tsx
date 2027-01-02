@@ -366,17 +366,19 @@ export function ConfirmButton({
 /** The selected one of a few has the stone's mouth. */
 export function Option<T extends string>(props: {
   group: string
-  option: { id: T; name: string; description?: string }
+  option: { id: T; name: string; description?: string; way?: { icon: IconName; aloud: string } }
   value: T
   onChange: (value: T) => void
 }) {
   const { group, option, value, onChange } = props
-  const { id, name, description } = option
+  const { id, name, description, way } = option
   return (
     <label className="option">
       <input className="unseen" type="radio" name={group} checked={id === value} onChange={() => onChange(id)} />
+      {way && <Icon name={way.icon} size={20} />}
       <span className="name">
         {name}
+        {way && <span className="unseen">{way.aloud}</span>}
         {description && <span className="about">{description}</span>}
       </span>
       <MouthPlace on={id === value} />
