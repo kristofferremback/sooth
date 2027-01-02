@@ -1,7 +1,10 @@
-import { codeOfLanguage, findLanguage, languageCodesOf, nameOfLanguage } from "@sooth/protocol/languages"
+import { codeOfLanguage, findLanguages, languageCodesOf, nameOfLanguage } from "@sooth/protocol/languages"
 import { tellsLanguage, type TRANSCRIPTION_MODELS } from "@sooth/protocol/models"
 import type { Settings } from "@sooth/protocol"
 import type { IconName } from "./icons"
+
+/** As many as there is room for between the field and a phone's keyboard. */
+const SUGGESTIONS = 5
 
 interface Way {
   icon: IconName
@@ -47,13 +50,13 @@ export function aboutSpokenLanguages({ onlyLanguages, transcriptionModel }: Sett
     : `The model that listens now doesn’t tell which language it hears, so Sooth can’t add them for you. ${add}`
 }
 
-/** What someone is adding, with why it can't be if it can't. */
-export function readLanguage(typed: string, { languages }: Settings) {
-  const name = findLanguage(typed)
-  if (!typed.trim()) return { language: null, problem: null }
-  if (!name) return { language: null, problem: "None of them lists that language." }
-  const code = codeOfLanguage(name)
-  return languages.includes(code)
-    ? { language: null, problem: `${name} is there already.` }
-    : { language: { code, name }, problem: null }
+/** What someone who types the name of a language may want to add, with why there is nothing if there isn't. */
+export function suggestLanguages(typed: string, { languages }: Settings) {
+  const found = findLanguages(typed)
+  const suggestions = found
+    .map((name) => ({ name, code: codeOfLanguage(name) }))
+    .filter(({ code }) => !languages.includes(code))
+    .slice(0, SUGGESTIONS)
+  if (!typed.trim() || suggestions.length) return { suggestions, problem: null }
+  return { suggestions, problem: found[0] ? `${found[0]} is there already.` : "None of them lists that language." }
 }

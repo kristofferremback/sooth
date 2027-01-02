@@ -587,14 +587,37 @@ textarea {
   align-self: start;
 }
 
-.language {
-  display: grid;
-  justify-items: start;
-  gap: 10px;
+.suggestions {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.language .field {
-  width: 100%;
+.suggestions:empty {
+  display: none;
+}
+
+.suggestions > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 8px 11px 8px 18px;
+  border-radius: 24px 26px 22px 25px / 30px 29px 18px 19px;
+  cursor: pointer;
+
+  &[aria-selected="true"] {
+    background: var(--field);
+  }
+}
+
+/* In line with what is typed in the field. */
+.suggestions ~ * {
+  padding-left: 18px;
+}
+
+.suggestions + p {
+  margin-top: 14px;
 }
 
 .secret {
