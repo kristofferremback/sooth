@@ -400,14 +400,20 @@ test("should stay small, with no sizes to choose from, while what listens shows 
   await computer.click(desk, "#cancel")
 })
 
-test("should take a click while the keys of the shortcut are held", async () => {
+test("should take a click while the keys of the shortcut are held, and leave the cursor where it is", async () => {
   const computer = await Computer.ready()
+  await desk.write("text")
   await desk.holdShortcut()
   await computer.hears()
   for (const size of ["full", "minimal", "small"]) {
     await computer.click(desk, "#size")
     await until(async () => (await computer.state()).prefs.size === size, size)
   }
+  await desk.letGoOfShortcut()
+  await typed()
+
+  await desk.holdShortcut()
+  await computer.hears()
   await computer.click(desk, "#cancel")
   await until(() => computer.stone.shows("#pebble"), "the end")
   await desk.letGoOfShortcut()

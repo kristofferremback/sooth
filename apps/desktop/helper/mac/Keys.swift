@@ -47,6 +47,7 @@ final class Keys {
   private var shortcut = Shortcut()
   private var held = CGEventFlags()
   private var isDown = false
+  private var isOverStone = false
   /** Its going down was kept from the app in front, so its going up has to be too. */
   private var swallowed: Int?
   private var capturing = false
@@ -96,6 +97,10 @@ final class Keys {
     }
   }
 
+  func pointed(atStone isOver: Bool) {
+    perform { [self] in isOverStone = isOver }
+  }
+
   private func perform(_ work: @escaping () -> Void) {
     CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, work)
     CFRunLoopWakeUp(loop)
@@ -131,7 +136,7 @@ final class Keys {
   }
 
   private func start() {
-    let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
+    let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp]
     tap = CGEvent.tapCreate(
       tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
       eventsOfInterest: types.reduce(0) { $0 | 1 << $1.rawValue },
@@ -160,6 +165,13 @@ final class Keys {
       if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
       held = CGEventSource.flagsState(.hidSystemState).intersection(ALL)
       letGo()
+      return false
+    }
+    if type == .leftMouseDown || type == .leftMouseUp {
+      // With control and option, as in the shortcut that someone may be holding, a click on the stone would make Sooth the
+      // app in front, which takes the cursor from the one that they write in. The system does that before Sooth gets the
+      // click. With control alone it would be one of the right button.
+      if isOverStone { event.flags.subtract(ALL) }
       return false
     }
     if event.getIntegerValueField(.eventSourceUserData) == OURS { return false }

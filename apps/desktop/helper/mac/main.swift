@@ -19,6 +19,7 @@ func obey(_ command: [String: Any]) {
   switch command["do"] as? String {
   case "watch": keys.watch(Shortcut(command))
   case "capture": keys.capture(command["on"] as? Bool ?? false)
+  case "point": keys.pointed(atStone: command["atStone"] as? Bool ?? false)
   case "ask": askToType()
   case "read":
     let app = NSWorkspace.shared.frontmostApplication
