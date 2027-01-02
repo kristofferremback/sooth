@@ -354,6 +354,8 @@ test("should replace the selected text, but not with an order that went wrong", 
 test("should learn a name that someone corrects, until they undo it", async () => {
   const { openRouter } = backend.server
   const words = async () => (await backend.settings()).get()
+  // Deleting with the Sooth keyboard looked like a correction too.
+  openRouter.requests.length = 0
   openRouter.answer = () => completion("Post it in 4 of a.")
   openRouter.lesson = () => "<meaning>A name.</meaning><word>Zorva</word>"
   await phone.openField("text")
