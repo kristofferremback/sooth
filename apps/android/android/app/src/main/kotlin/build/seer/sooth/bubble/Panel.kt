@@ -43,8 +43,13 @@ open class Panel(context: Context, look: Look) : LinearLayout(context) {
     }
 }
 
-/** What happened, and at most one thing to do about it. Without a text it is the stone's menu. */
-class Notice(val text: String?, val action: Action? = null, val copied: Boolean = false, val learned: List<Learned>? = null) {
+/** What happened, and what to do about it. Without a text it is the stone's menu. */
+class Notice(
+    val text: String?,
+    val actions: List<Action> = emptyList(),
+    val copied: Boolean = false,
+    val learned: List<Learned>? = null,
+) {
     class Action(val label: String, val run: () -> Unit)
     class Learned(val word: String, val undo: () -> Unit)
 
@@ -73,9 +78,9 @@ class NoticePanel(context: Context, look: Look, notice: Notice, close: () -> Uni
             row.addView(cross, LayoutParams(side, side).apply { topMargin = look.dp(CROSS_TOP_DP) })
             addView(row, LayoutParams(-1, -2))
         }
-        if (notice.action != null) {
+        for (action in notice.actions) {
             val button = Button(context, null, 0).apply {
-                text = notice.action.label
+                text = action.label
                 typeface = if (notice.isMenu) look.plain else look.strong
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
@@ -84,17 +89,21 @@ class NoticePanel(context: Context, look: Look, notice: Notice, close: () -> Uni
                     setColor(look.stone)
                     cornerRadius = look.px(BUTTON_DP)
                 }
-                gravity = Gravity.CENTER
+                gravity = if (notice.isMenu) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
                 minHeight = look.dp(BUTTON_DP)
                 setPadding(look.dp(22f), 0, look.dp(22f), 0)
                 setOnClickListener {
                     close()
-                    notice.action.run()
+                    action.run()
                 }
             }
             addView(
                 button,
-                LayoutParams(-2, -2).apply { if (!notice.isMenu) setMargins(padding, 0, padding, padding) },
+                if (notice.isMenu) {
+                    LayoutParams(-1, -2)
+                } else {
+                    LayoutParams(-2, -2).apply { setMargins(padding, 0, padding, padding) }
+                },
             )
         }
     }

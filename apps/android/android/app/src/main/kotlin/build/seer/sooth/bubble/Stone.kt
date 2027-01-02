@@ -71,6 +71,9 @@ private const val EYES_MS = 45f
 /** What the stone needs above its view to stretch and hop. */
 const val HEADROOM_DP = 8f
 
+/** Where on the screen it is, from which the long stone grows towards where there is room. */
+enum class Side { LEFT, MIDDLE, RIGHT }
+
 enum class Expression { REST, LISTENING, EATING, CHEWING, WRITTEN, LEARNING }
 
 fun mix(from: Float, to: Float, part: Float) = from + (to - from) * part
@@ -110,8 +113,7 @@ class StoneMotion(private val look: Look) {
     /** From 0 for the pebble to 1 for the long stone. */
     var stretch = 0f
 
-    /** The end that stays where it is while the stone grows. */
-    var onRight = true
+    var side = Side.RIGHT
 
     /** The microphone's, from 0 to 1. */
     var level = 0f
@@ -215,9 +217,17 @@ class StoneMotion(private val look: Look) {
     private val chews: Boolean
         get() = expression == Expression.CHEWING && look.moves
 
-    /** Towards the words, which are on the other side of the screen. */
+    /** Towards the words, which are on the other side of the screen, or above it. */
     private val ahead: Int
-        get() = if (onRight) -1 else 1
+        get() = when (side) {
+            Side.LEFT -> 1
+            Side.MIDDLE -> 0
+            Side.RIGHT -> -1
+        }
+
+    /** To which side it chews first. */
+    private val chewsTo: Int
+        get() = if (side == Side.RIGHT) -1 else 1
 
     private fun moveBody(ms: Long) {
         lean.goal = 0f
@@ -233,7 +243,7 @@ class StoneMotion(private val look: Look) {
             if (gulp > 0) {
                 height.goal = 1 + 0.1f * gulp
             } else {
-                lean.goal = -2.5f * ahead * sin(bite())
+                lean.goal = -2.5f * chewsTo * sin(bite())
                 height.goal = 0.97f + 0.055f * cos(bite())
             }
         }
@@ -260,7 +270,7 @@ class StoneMotion(private val look: Look) {
         val depth = mix(7f, 11f, stretch) * smile
         val gulp = if (chews) gulp() else 0f
         val jaw = if (chews) cos(bite()) else 0f
-        val side = if (chews) -6 * ahead * sin(bite()) else 0f
+        val side = if (chews) -6 * chewsTo * sin(bite()) else 0f
         val lesson = lesson
         val open = when {
             expression == Expression.EATING -> 15f
@@ -405,7 +415,12 @@ class Stone(context: Context, private val look: Look, val motion: StoneMotion = 
         val scale = height / VIEW
         val stretch = motion.stretch
         val middle = mix(INSET + HALF, LONG_INSET + LONG_HALF, stretch) * scale
-        canvas.translate(if (motion.onRight) width - middle else middle, height / 2f)
+        val x = when (motion.side) {
+            Side.LEFT -> middle
+            Side.MIDDLE -> width / 2f
+            Side.RIGHT -> width - middle
+        }
+        canvas.translate(x, height / 2f)
         canvas.scale(scale, scale)
         canvas.translate(0f, -MIDDLE_Y)
         motion.pose(canvas)

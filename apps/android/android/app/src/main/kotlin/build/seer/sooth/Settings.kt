@@ -1,6 +1,7 @@
 package build.seer.sooth
 
 import android.content.Context
+import android.view.View
 import androidx.core.content.edit
 
 /** Where the bubble rests, as a part of the free height so that it survives another screen size. */
@@ -15,13 +16,24 @@ enum class Size {
         get() = entries[(ordinal + 1) % entries.size]
 }
 
-class Settings(context: Context, private val onChange: () -> Unit) {
+class Settings(private val context: Context, private val onChange: () -> Unit) {
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var bubbleShown: Boolean
         get() = preferences.getBoolean("bubble_shown", true)
         set(value) {
             preferences.edit { putBoolean("bubble_shown", value) }
+            onChange()
+        }
+
+    /** The Sooth keyboard's. Until someone chooses they are where lines end in the phone's language. */
+    var keysOnLeft: Boolean
+        get() {
+            val direction = context.resources.configuration.layoutDirection
+            return preferences.getBoolean("keys_on_left", direction == View.LAYOUT_DIRECTION_RTL)
+        }
+        set(value) {
+            preferences.edit { putBoolean("keys_on_left", value) }
             onChange()
         }
 

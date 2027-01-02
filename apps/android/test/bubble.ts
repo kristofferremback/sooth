@@ -227,6 +227,38 @@ test("should open the app from the menu when the bubble is held", async () => {
   await phone.until(({ state }) => state === "Rest", "the menu to go with the field", 3_000)
 })
 
+test("should lie in the Sooth keyboard while that is open, and type from there", async () => {
+  await phone.shell(`ime enable ${APP}/.SoothKeyboard`)
+  await phone.openField("text")
+  const y = (await phone.whereRests("stone"))[1]
+  await phone.hold("stone")
+  await phone.press("Sooth keyboard")
+  await phone.see("Other keyboard")
+  const docked = await phone.whereRests("stone")
+  const enter = (await phone.see("Enter")).at
+  expect(docked[1]).toBe(enter[1])
+  expect(enter[0]).toBe((await phone.see("Delete")).at[0])
+  await phone.drag("stone", -400, -300)
+  expect(await phone.whereRests("stone")).toEqual(docked)
+  await record(46, 47)
+  expect(await phone.whereRests("mouth")).toEqual(docked)
+  expect((await phone.whereRests("words"))[1]).toBeLessThan(docked[1])
+  await phone.tap("tick")
+  await phone.until(({ state }) => state === "Rest", "rest")
+  expect(await phone.typed()).toBe(written(46, 47))
+  await phone.press("Delete")
+  await Bun.sleep(500)
+  expect(await phone.typed()).toBe(written(46, 47).slice(0, -1))
+  await record(48)
+  await phone.press("Back")
+  await phone.until(({ targets }) => targets.tick?.[1] === y, "the stone on its own again")
+  await phone.tap("cross")
+  await phone.openField("text")
+  await phone.press("Other keyboard")
+  await phone.until(({ targets }) => targets.stone?.[1] === y, "the stone back in its place")
+  await phone.shell(`ime disable ${APP}/.SoothKeyboard`)
+})
+
 test("should copy the text and say so when no field has the focus any more", async () => {
   await phone.openField("text")
   await record(4, 5)

@@ -74,7 +74,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         // Together with what is still in view, or nobody could take that back.
         val learned = notice?.learned.orEmpty() + Notice.Learned(word, undo)
         val text = service.getString(R.string.notice_learned, learned.joinToString(" and ") { "“${it.word}”" })
-        notice(Notice(text, Notice.Action(text(R.string.undo)) { learned.forEach { it.undo() } }, learned = learned))
+        notice(Notice(text, listOf(Notice.Action(text(R.string.undo)) { learned.forEach { it.undo() } }), learned = learned))
     }
     val bubble = Bubble(service, sooth.settings, this)
     private var recording: Recording? = null
@@ -109,6 +109,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         changes.addAction(Intent.ACTION_USER_PRESENT)
         service.registerReceiver(awayListener, changes)
         sooth.takes.showOn(this)
+        bubble.dock = sooth.dock
         settingsChanged()
         refresh()
         sooth.refreshSettings()
@@ -184,7 +185,12 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         return withTimeoutOrNull(CONTEXT_WITHIN_MS) { reading.await() } ?: TakeContext()
     }
 
-    override fun openMenu() = notice(Notice(text = null, Notice.Action(text(R.string.open_app), ::openApp)))
+    override fun openMenu() {
+        val switch = Notice.Action(text(R.string.sooth_keyboard)) {
+            service.softKeyboardController.switchToInputMethod(service.soothKeyboard())
+        }.takeIf { sooth.dock == null && service.hasSoothKeyboard() }
+        notice(Notice(text = null, listOfNotNull(switch, Notice.Action(text(R.string.open_app), ::openApp))))
+    }
 
     override fun finish() {
         val spoken = recording ?: return
@@ -286,7 +292,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         notice(
             Notice(
                 refusal.text(service),
-                refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } },
+                listOfNotNull(refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } }),
             ),
         )
     }
@@ -309,7 +315,8 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         notice = null
     }
 
-    private fun notice(message: Int, action: Notice.Action? = null) = notice(Notice(text(message), action))
+    private fun notice(message: Int, action: Notice.Action? = null) =
+        notice(Notice(text(message), listOfNotNull(action)))
 
     private fun notice(next: Notice) {
         clearNotice()

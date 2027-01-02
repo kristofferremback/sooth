@@ -91,6 +91,33 @@ export function SettingsScreen(props: {
       row: () => <ToggleRow icon="stone" name="Bubble" on={state.bubbleShown} change={NativeSooth.setBubbleShown} />,
     },
     {
+      id: "keyboard",
+      row: () => (
+        <ToggleRow
+          icon="keyboard"
+          name="Sooth keyboard"
+          about="A low one, with the stone in it and no letters. Hold the bubble to switch to it."
+          on={state.keyboard}
+          change={NativeSooth.setKeyboard}
+        />
+      ),
+    },
+    ...(state.keyboard
+      ? [
+          {
+            id: "keys",
+            row: () => (
+              <ToggleRow
+                icon="side"
+                name="Its keys on the left"
+                on={state.keysOnLeft}
+                change={NativeSooth.setKeysOnLeft}
+              />
+            ),
+          },
+        ]
+      : []),
+    {
       id: "screen",
       row: () => (
         <ToggleRow

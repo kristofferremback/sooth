@@ -18,6 +18,7 @@ val MORPH = PathInterpolator(0.3f, 0f, 0.2f, 1f)
 
 /** The values of apps/web/src/tokens.css. */
 class Look(private val context: Context) {
+    val ground = 0xff05070b.toInt()
     val lifted = 0xff121722.toInt()
     val edge = 0xff2b3549.toInt()
     val ink = 0xffe6e9ef.toInt()

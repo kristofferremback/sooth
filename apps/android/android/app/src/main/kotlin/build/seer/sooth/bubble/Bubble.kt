@@ -35,8 +35,9 @@ private const val PANEL_DP = 320f
 /** Enough for the panel with one line. Over a keyboard that leaves less, as some do in landscape, it is drawn. */
 private const val ROOM_DP = 112f
 
-/** For what is wrong with the recording, in two lines above the long stone. */
-private const val PROBLEM_DP = 56f
+/** For what is wrong with the recording, in two lines above the long stone, and what is around them. */
+private const val PROBLEM_LINES = 2.6f
+private const val AROUND_PROBLEM_DP = 16f
 
 /**
  * OxygenOS and ColorOS take a window over nearly the whole screen for a fraud, and switch the service off two seconds
@@ -99,6 +100,9 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     /** The round stone's place, without the room to move that its window has. */
     private val stoneAt = Point()
+
+    /** Where it is on its way to. Null while that isn't a place of its own. */
+    private var goal: Point? = null
     private val stoneSize: Int
         get() = look.dp(STONE_VIEW_DP)
     private var live: LivePanel? = null
@@ -114,13 +118,23 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     /** Where the keyboard begins, if there is one. */
     private var keyboardTop: Int? = null
     private var fieldFocused = false
+
+    /** While the Sooth keyboard is open. Setting it again also follows one that moved. */
+    var dock: Dock? = null
+        set(value) {
+            // What is known of the keyboard is about the one that closes, unless the next is there already.
+            val closing = field?.takeIf { value == null }
+            if (closing != null) keyboardTop = keyboardTop?.takeIf { it < closing.startsAt }
+            field = value
+            typingChanged()
+        }
     private var hidden = false
 
     /** At rest it is only there for someone who types: with a field for words in use and the keyboard open. */
     private val wanted: Boolean
-        get() = state !is BubbleState.Rest || !hidden && typing
+        get() = state !is BubbleState.Rest || typing && (!hidden || dock != null)
     private val typing: Boolean
-        get() = fieldFocused && keyboardTop != null
+        get() = fieldFocused && (keyboardTop != null || dock != null)
     private val showsWords: Boolean
         get() = (state as? BubbleState.Recording)?.showsWords != false
     private val size: Size
@@ -165,7 +179,10 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         live?.stone?.expression = expression
         if (state is BubbleState.Recording) {
             val size = size
-            live?.takeIf { it.size != size }?.size = size
+            live?.takeIf { it.size != size }?.let {
+                it.size = size
+                place()
+            }
             live?.show(state)
         }
     }
@@ -223,7 +240,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         sliding?.cancel()
         stone.animate().cancel()
         removeLive()
-        panel?.let(windows::removeViewImmediate)
+        panel?.takeIf { it.parent != null }?.let(windows::removeViewImmediate)
         panel = null
         if (added) windows.removeViewImmediate(stoneWindow)
         added = false
@@ -315,6 +332,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             val size = settings.size.next
             settings.size = size
             live?.size = size
+            place()
             say(
                 context.getString(
                     when (size) {
@@ -346,7 +364,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         say(
             when {
                 cancelled -> context.getString(R.string.state_cancelled)
-                state is BubbleState.Noticing -> state.notice.text ?: state.notice.action?.label
+                state is BubbleState.Noticing -> state.notice.text ?: state.notice.actions.joinToString { it.label }
                 else -> stone.stateDescription
             },
         )
@@ -371,6 +389,8 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun closeLive(eat: Boolean) {
         val closing = live?.takeIf { !it.closing } ?: return
+        // It had no place yet.
+        if (closing.parent == null) return removeLive()
         makeUntouchable(closing)
         closing.close(eat)
     }
@@ -391,7 +411,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val old = live ?: return
         live = null
         old.animate().cancel()
-        windows.removeViewImmediate(old)
+        if (old.parent != null) windows.removeViewImmediate(old)
     }
 
     private fun View.onceDrawn(act: () -> Unit) {
@@ -436,7 +456,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             bounds.left + taken.left + margin, bounds.top + taken.top + margin,
             bounds.right - taken.right - margin, bounds.bottom - taken.bottom - margin,
         )
-        val aboveKeyboard = keyboardTop?.minus(margin) ?: return free
+        val aboveKeyboard = keyboardTop?.takeIf { dock == null }?.minus(margin) ?: return free
         val needed = if (panel == null) stoneSize else look.dp(ROOM_DP)
         if (aboveKeyboard - free.top >= needed) free.bottom = minOf(free.bottom, aboveKeyboard)
         return free
@@ -444,36 +464,51 @@ class Bubble(private val context: Context, private val settings: Settings, priva
 
     private fun place() {
         if (!wanted) return leave()
+        val dock = dock
+        val docked = dock?.middle
+        // It tells when it has a place.
+        if (dock != null && docked == null) return
         val free = free()
         val spot = settings.spot(landscape())
-        val x = if (spot.right) free.right - stoneSize else free.left
+        val side = if (docked != null) Side.MIDDLE else if (spot.right) Side.RIGHT else Side.LEFT
+        val x = when (side) {
+            Side.LEFT -> free.left
+            Side.MIDDLE -> free.centerX() - stoneSize / 2
+            Side.RIGHT -> free.right - stoneSize
+        }
         // A keyboard that closes under an open panel leaves both where they are.
         val recording = state as? BubbleState.Recording
         // Otherwise he stays where someone put him, and shows as many words as fit above him there.
-        val top = if (recording?.problem != null && size != Size.MINIMAL) free.top + look.dp(PROBLEM_DP) else free.top
+        val hasProblem = recording?.problem != null && size != Size.MINIMAL
+        val above = if (hasProblem) look.px(AROUND_PROBLEM_DP) + PROBLEM_LINES * look.sp(PROBLEM_TEXT_SP) else 0f
+        val top = free.top + above.roundToInt()
         val lowest = maxOf(free.top, free.bottom - stoneSize)
         val open = recording != null || panel != null
-        val stays = added && open && stoneAt.y in top..lowest && stoneAt.x == x
-        val y = if (stays) {
-            stoneAt.y
+        val stays = goal?.takeIf { added && open && it.y in top..lowest && it.x == x }
+        val y = if (docked != null) {
+            docked - stoneSize / 2
+        } else if (stays != null) {
+            stays.y
         } else {
             val whole = (windows.currentWindowMetrics.bounds.height() - stoneSize) * spot.height
             whole.roundToInt().coerceIn(minOf(top, lowest), lowest)
         }
+        goal = Point(x, y).takeIf { dock == null }
+        if (live == null) motion.side = side
         if (added) slideTo(x, y) else addStone(x, y)
         stay()
-        placeLive(free, spot.right, x, y)
-        placePanel(free, spot.right, x, y)
+        placeLive(free, side, x, y)
+        placePanel(free, side, x, y)
     }
 
     /** Its window goes up and down with the round stone's, which is at its bottom. */
-    private fun placeLive(free: Rect, right: Boolean, x: Int, y: Int) {
+    private fun placeLive(free: Rect, side: Side, x: Int, y: Int) {
         val live = live ?: return
         val bounds = windows.currentWindowMetrics.bounds
         val height = (bounds.height() * LIVE_PART_OF_SCREEN).roundToInt()
         val inWindow = Rect(free).apply { offset(0, height - stoneSize - y) }
         inWindow.top = maxOf(0, inWindow.top)
-        live.place(inWindow, right, x, height - stoneSize)
+        live.place(inWindow, side, x, height - stoneSize)
         if (live.parent != null) return
         val at = layoutParams("Sooth panel", bounds.width(), height)
         at.y = liveTop(height)
@@ -515,10 +550,14 @@ class Bubble(private val context: Context, private val settings: Settings, priva
     private fun fade(alpha: Float) = (live ?: stone).animate().alpha(alpha).setStartDelay(0).withEndAction(null)
         .setDuration(MORPH_MS).setInterpolator(MORPH)
 
-    private fun placePanel(free: Rect, stoneOnRight: Boolean, stoneX: Int, stoneY: Int) {
+    private fun placePanel(free: Rect, side: Side, stoneX: Int, stoneY: Int) {
         val panel = panel ?: return
         val gap = look.dp(GAP_DP)
-        val room = if (stoneOnRight) stoneX - gap - free.left else free.right - stoneX - stoneSize - gap
+        val room = when (side) {
+            Side.LEFT -> free.right - stoneX - stoneSize - gap
+            Side.MIDDLE -> free.width()
+            Side.RIGHT -> stoneX - gap - free.left
+        }
         val notice = (state as? BubbleState.Noticing)?.notice
         panel.measure(
             View.MeasureSpec.makeMeasureSpec(
@@ -531,12 +570,21 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         val at = panel.layoutParams as? LayoutParams ?: layoutParams("Sooth panel", width, 0)
         at.width = width
         at.height = panel.measuredHeight
-        at.x = if (stoneOnRight) stoneX - gap - width else stoneX + stoneSize + gap
+        at.x = when (side) {
+            Side.LEFT -> stoneX + stoneSize + gap
+            Side.MIDDLE -> stoneX + (stoneSize - width) / 2
+            Side.RIGHT -> stoneX - gap - width
+        }
         val bottom = free.bottom - if (notice?.copied == true) look.dp(CLIPBOARD_PREVIEW_DP) else 0
-        at.y = (stoneY + (stoneSize - at.height) / 2).coerceIn(free.top, maxOf(free.top, bottom - at.height))
+        val y = if (side == Side.MIDDLE) stoneY - gap - at.height else stoneY + (stoneSize - at.height) / 2
+        at.y = y.coerceIn(free.top, maxOf(free.top, bottom - at.height))
         if (panel.parent != null) return windows.updateViewLayout(panel, at)
         windows.addView(panel, at)
-        panel.pivotX = if (stoneOnRight) width.toFloat() else 0f
+        panel.pivotX = when (side) {
+            Side.LEFT -> 0f
+            Side.MIDDLE -> width / 2f
+            Side.RIGHT -> width.toFloat()
+        }
         panel.pivotY = (stoneY + stoneSize / 2f - at.y).coerceIn(0f, at.height.toFloat())
         panel.alpha = 0f
         panel.scaleX = SHUT
@@ -584,7 +632,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
         title = name
     }
 
-    /** Moves the stone with the finger, and lets it go to the nearer edge. */
+    /** Moves the stone with the finger, and lets it go to the nearer edge. In a dock it stays. */
     private inner class Drag {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var downX = 0f
@@ -607,7 +655,7 @@ class Bubble(private val context: Context, private val settings: Settings, priva
                 }
                 MotionEvent.ACTION_MOVE -> {
                     // While a notice is open the stone stays where it was tapped.
-                    if (panel == null && beyondSlop(event)) dragging = true
+                    if (panel == null && dock == null && beyondSlop(event)) dragging = true
                     if (dragging) {
                         val x = fromX + (event.rawX - downX).roundToInt()
                         val y = fromY + (event.rawY - downY).roundToInt()
@@ -629,14 +677,17 @@ class Bubble(private val context: Context, private val settings: Settings, priva
             val bounds = windows.currentWindowMetrics.bounds
             val height = stoneAt.y.toFloat() / (bounds.height() - stoneSize)
             val middle = live?.middle(stoneAt.x) ?: (stoneAt.x + stoneSize / 2)
-            settings.rememberSpot(landscape(), Spot(middle > bounds.width() / 2, height.coerceIn(0f, 1f)))
+            goal = null
+            val spot = Spot(middle > bounds.width() / 2, height.coerceIn(0f, 1f))
+            // A dock may have opened under the finger.
+            if (dock == null) settings.rememberSpot(landscape(), spot)
             place()
         }
     }
 
     /** How long a notice stays, which is longer for people who told Android that they need it. */
     fun noticeMs(notice: Notice): Int {
-        val controls = if (notice.action == null) 0 else AccessibilityManager.FLAG_CONTENT_CONTROLS
+        val controls = if (notice.actions.isEmpty()) 0 else AccessibilityManager.FLAG_CONTENT_CONTROLS
         return accessibility.getRecommendedTimeoutMillis(6_000, AccessibilityManager.FLAG_CONTENT_TEXT or controls)
     }
 
