@@ -59,30 +59,12 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
 
         fun enter()
 
-        fun finishSetUp()
-
         /** The stone has to follow. */
         fun moved()
     }
 
-    private val finishSetUp = look.text(16f).apply {
-        setText(R.string.finish_set_up)
-        setTextColor(look.onStone)
-        gravity = Gravity.CENTER
-        setPadding(look.dp(KEY_DP / 3), 0, look.dp(KEY_DP / 3), 0)
-        accessibilityDelegate = AsButton
-        setOnClickListener { actions.finishSetUp() }
-    }
-
     private val stoneRow = FrameLayout(context)
     private val space = key(SPACE, R.string.key_space)
-
-    /** False while Android doesn't let the bubble onto the screen. Only the app can change that. */
-    var hasStone = true
-        set(value) {
-            field = value
-            finishSetUp.visibility = if (value) GONE else VISIBLE
-        }
 
     override val startsAt: Int
         get() = heightOf(this)
@@ -122,7 +104,6 @@ class KeyboardBar(context: Context, private val look: Look, private val actions:
         val wordsRow = LinearLayout(context).apply { gravity = Gravity.END }
         for (key in listOf(leave, delete)) wordsRow.addView(key, LayoutParams(look.dp(KEY_DP), -1))
         addView(wordsRow, LayoutParams(-1, look.dp(WORDS_ROW_DP)))
-        stoneRow.addView(finishSetUp, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         stoneRow.addView(
             space,
             FrameLayout.LayoutParams(0, look.dp(SPACE_HIGH_DP), Gravity.START or Gravity.CENTER_VERTICAL),

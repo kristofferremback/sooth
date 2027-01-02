@@ -1,6 +1,5 @@
 package build.seer.sooth.screen
 
-import android.accessibilityservice.InputMethod
 import android.view.inputmethod.SurroundingText
 import build.seer.sooth.take.PASTE_MARK
 import build.seer.sooth.take.areUnspaced
@@ -27,13 +26,12 @@ enum class Typed { YES, NO, WITHOUT_PASTE }
  * Other selected text than [replaces] stays, and nothing is typed: "make this shorter" may not take its place. Null
  * replaces any.
  */
-suspend fun insert(input: InputMethod?, text: String, replaces: String?): Typed {
-    val connection = input?.currentInputConnection ?: return Typed.NO
-    val editor = input.currentInputEditorInfo
+suspend fun insert(input: Input?, text: String, replaces: String?): Typed {
+    val editor = (input ?: return Typed.NO).editor
     // Whoever dictates doesn't dictate a password: the focus moved here since.
     if (editor != null && editor.isPassword()) return Typed.NO
     val read = {
-        if (editor.isReadable()) connection.getSurroundingText(COMPARED_LENGTH, COMPARED_LENGTH, 0)?.state() else null
+        if (editor.isReadable()) input.read(COMPARED_LENGTH)?.state() else null
     }
     val old = read()
     val selected = old?.selected.orEmpty()
@@ -55,11 +53,11 @@ suspend fun insert(input: InputMethod?, text: String, replaces: String?): Typed 
     var pasted = true
     for ((i, part) in fitted(text, old?.before.orEmpty(), selected).split(PASTE_MARK).withIndex()) {
         if (i > 0) {
-            connection.performContextMenuAction(android.R.id.paste)
+            input.paste()
             if (!changes(PASTE_WITHIN_MS)) pasted = false
         }
         if (part.isEmpty()) continue
-        connection.commitText(part, 1, null)
+        input.type(part)
         // A field with one line leaves out line breaks.
         if (old != null && !changes(CHANGE_WITHIN_MS) && part.isNotBlank()) return Typed.NO
     }

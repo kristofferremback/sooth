@@ -49,10 +49,10 @@ private const val DONE_MS = 1_000L
 private const val WAKE_MARGIN_MS = 5_000L
 
 /**
- * What the bubble does: records the take being spoken, and shows the ones that someone waits for. Belongs to the
- * service. What happens to a take after its recording is up to [Sooth.takes].
+ * What the bubble does: records the take being spoken, and shows the ones that someone waits for. Goes with its
+ * [Host]. What happens to a take after its recording is up to [Sooth.takes].
  */
-class Dictation(private val service: BubbleService, private val sooth: Sooth) : BubbleActions, TakeFront {
+class Dictation(val host: Host, private val sooth: Sooth) : BubbleActions, TakeFront {
     private class Recording(val id: String, val recorder: Recorder) {
         var words = Words()
         var trouble: Problem? = null
@@ -69,14 +69,15 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             logFailure("The bubble", error)
             notice(R.string.notice_failed)
         }
-    private val screen = ScreenReader(service)
-    private val learning = Learning(sooth, scope, { service.inputMethod }) { word, undo ->
+    private val context = host.context
+    private val screen = ScreenReader(host)
+    private val learning = Learning(sooth, scope, host::input) { word, undo ->
         // Together with what is still in view, or nobody could take that back.
         val learned = notice?.learned.orEmpty() + Notice.Learned(word, undo)
-        val text = service.getString(R.string.notice_learned, learned.joinToString(" and ") { "“${it.word}”" })
+        val text = context.getString(R.string.notice_learned, learned.joinToString(" and ") { "“${it.word}”" })
         notice(Notice(text, listOf(Notice.Action(text(R.string.undo)) { learned.forEach { it.undo() } }), learned = learned))
     }
-    val bubble = Bubble(service, sooth.settings, this)
+    val bubble = Bubble(host, sooth.settings, this)
     private var recording: Recording? = null
 
     /** Told to stop, but its last frame isn't in the file yet. */
@@ -98,8 +99,13 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     /** Nobody can see the bubble, or anybody can: the screen is off or the phone is locked. */
     private val away: Boolean
         get() = !power.isInteractive || keyguard.isKeyguardLocked
-    private val power = service.getSystemService(PowerManager::class.java)
-    private val keyguard = service.getSystemService(KeyguardManager::class.java)
+
+    /** Or the keyboard that the stone lies in is closed. */
+    private val unseen: Boolean
+        get() = away || !host.floats && bubble.dock == null
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    private val settingsListener: () -> Unit = { bubble.hide(!sooth.settings.bubbleShown) }
     private val awayListener = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
     }
@@ -113,10 +119,11 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val changes = IntentFilter(Intent.ACTION_SCREEN_OFF)
         changes.addAction(Intent.ACTION_SCREEN_ON)
         changes.addAction(Intent.ACTION_USER_PRESENT)
-        service.registerReceiver(awayListener, changes)
+        context.registerReceiver(awayListener, changes)
         sooth.takes.showOn(this)
         bubble.dock = sooth.dock
-        settingsChanged()
+        sooth.addListener(settingsListener)
+        settingsListener()
         refresh()
         sooth.refreshSettings()
         scope.launch {
@@ -127,19 +134,24 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         }
     }
 
-    /** The service is going away. What was said so far is still turned into text. */
+    fun dockChanged() {
+        val wasUnseen = unseen
+        bubble.dock = sooth.dock
+        if (unseen != wasUnseen) refresh()
+    }
+
+    /** The host is going away. What was said so far is still turned into text. */
     fun close() {
         recording?.let(::end)
         learning.stop()
         sooth.takes.hide()
         closed = true
         scope.cancel()
-        service.unregisterReceiver(awayListener)
+        context.unregisterReceiver(awayListener)
+        sooth.removeListener(settingsListener)
         wakeLock.release()
         bubble.remove()
     }
-
-    fun settingsChanged() = bubble.hide(!sooth.settings.bubbleShown)
 
     fun stopForSignOut() {
         learning.stop()
@@ -150,13 +162,13 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     override fun start() {
         if (away) return
         val account = sooth.credentials.signedIn ?: return openApp()
-        if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return notice(R.string.notice_no_microphone_permission, Notice.Action(text(R.string.open_app), ::openApp))
         }
         val (file, start) = sooth.takes.begin(account)
         val id = file.id
         val recorder = Recorder(
-            { openAudioInput(service) { silenced -> onMain { change(id) { this.silenced = silenced } } } },
+            { openAudioInput(context) { silenced -> onMain { change(id) { this.silenced = silenced } } } },
             file, start,
             onFrame = { level ->
                 onMain {
@@ -169,7 +181,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         learning.stop()
         recorder.start()
         recording = Recording(id, recorder)
-        RecordingService.start(service) { change(id) { unprotected = true } }
+        RecordingService.start(context) { change(id) { unprotected = true } }
         bubble.vibrate(Haptics.START)
         done?.cancel()
         done = null
@@ -179,10 +191,11 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     }
 
     private suspend fun readScreen(): TakeContext {
+        val input = host.input
         // Not a child of the timeout, which would wait for a screen that doesn't answer.
         val reading = scope.async(Dispatchers.IO) {
             try {
-                screen.read()
+                screen.read(input)
             } catch (error: RuntimeException) {
                 logFailure("Reading the screen", error)
                 TakeContext()
@@ -194,10 +207,11 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     override fun openMenu() {
         val dock = sooth.dock
         val switch = when {
-            // Its key for this is under the words of someone who talks.
+            // Its key for this is under the words of someone who talks. Without the service that would be the end of it.
             dock != null -> Notice.Action(text(R.string.key_leave), dock::leave)
-            service.hasSoothKeyboard() -> Notice.Action(text(R.string.sooth_keyboard)) {
-                service.softKeyboardController.switchToInputMethod(service.soothKeyboard())
+                .takeIf { host.floats || recording == null }
+            context.hasSoothKeyboard() -> Notice.Action(text(R.string.sooth_keyboard)) {
+                sooth.bubble?.softKeyboardController?.switchToInputMethod(context.soothKeyboard())
             }
             else -> null
         }
@@ -258,7 +272,8 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val replaced = replaces.takeIf { sooth.settings.readScreen }
         val typed = try {
             // While the phone is locked, the field with the focus may be the one for its PIN.
-            if (away) Typed.NO else withContext(Dispatchers.IO) { insert(service.inputMethod, text.text, replaced) }
+            val input = host.input.takeIf { !away }
+            withContext(Dispatchers.IO) { insert(input, text.text, replaced) }
         } catch (error: RuntimeException) {
             logFailure("Typing", error)
             Typed.NO
@@ -266,17 +281,17 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         if (typed == Typed.WITHOUT_PASTE) {
             notice(if (text.text == PASTE_MARK) R.string.notice_no_paste else R.string.notice_paste_missing)
         } else if (typed == Typed.YES) {
-            if (!filledIn) learning.follow(text.text)
+            if (!filledIn && host.floats) learning.follow(text.text)
             done?.cancel()
             done = scope.launch {
                 delay(DONE_MS)
                 done = null
                 refresh()
             }
-        } else if (recording != null || closed || away) {
+        } else if (recording != null || closed || unseen) {
             // Nobody would see it now, and a copy nobody hears about would only replace what they had copied.
-            if (canNotifyReady(service)) {
-                notifyReady(service, text)
+            if (canNotifyReady(context)) {
+                notifyReady(context, text)
             } else if (!closed) {
                 notice(R.string.notice_not_typed, Notice.Action(text(R.string.open_app), ::openApp))
             }
@@ -284,7 +299,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
             // A copy would take the place of what belongs in it.
             notice(R.string.notice_not_typed, Notice.Action(text(R.string.open_app), ::openApp))
         } else {
-            copyText(service, text.text)
+            copyText(context, text.text)
             notice(Notice(text(R.string.notice_copied), copied = true))
         }
     }
@@ -294,10 +309,10 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     override fun late(problem: Problem?) {
         val why = when (problem?.code) {
             null -> text(R.string.late_slow)
-            UNREACHABLE -> service.getString(R.string.late_unreachable, problem.gateway ?: "the server")
-            else -> service.getString(R.string.late_trouble, problem.gateway ?: "Sooth")
+            UNREACHABLE -> context.getString(R.string.late_unreachable, problem.gateway ?: "the server")
+            else -> context.getString(R.string.late_trouble, problem.gateway ?: "Sooth")
         }
-        val then = if (canNotifyReady(service)) R.string.late_notified else R.string.late_in_app
+        val then = if (canNotifyReady(context)) R.string.late_notified else R.string.late_in_app
         notice(Notice("$why ${text(then)}"))
     }
 
@@ -309,7 +324,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val refusal = Refusal.of(problem)
         notice(
             Notice(
-                refusal.text(service),
+                refusal.text(context),
                 listOfNotNull(refusal.action?.let { Notice.Action(text(it.label)) { openPage(it.path) } }),
             ),
         )
@@ -356,8 +371,9 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val spoken = recording
         if (spoken != null && problem(spoken) == null) spoken.closed = null
         val away = away
-        val menu = menu.takeIf { !away }
-        val notice = menu ?: notice.takeIf { spoken == null && !away }
+        val unseen = unseen
+        val menu = menu.takeIf { !unseen }
+        val notice = menu ?: notice.takeIf { spoken == null && !unseen }
         val waiting = ending != null || sooth.takes.waiting
         if (waiting) wakeLock.acquire(GIVE_UP_MS + WAKE_MARGIN_MS) else wakeLock.release()
         if (notice != null && notice !== shown) {
@@ -401,30 +417,30 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val isAway = problem.code == UNREACHABLE
         if (isAway && problem.gateway == null) return text(R.string.problem_offline)
         val what = if (isAway) R.string.problem_away else R.string.problem_trouble
-        return service.getString(what, problem.gateway ?: "Sooth")
+        return context.getString(what, problem.gateway ?: "Sooth")
     }
 
-    private fun text(id: Int) = service.getString(id)
+    private fun text(id: Int) = context.getString(id)
 
     private fun openApp() {
-        service.startActivity(Intent(service, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun openPage(path: String) {
         if (path != Refusal.SETTINGS) return openWeb(path)
-        service.startActivity(MainActivity.settings(service).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(MainActivity.settings(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun openWeb(path: String) {
         val page = Uri.parse(BuildConfig.SERVER + path)
         try {
-            service.startActivity(Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
-            notice(Notice(service.getString(R.string.notice_no_browser, page.toString())))
+            notice(Notice(context.getString(R.string.notice_no_browser, page.toString())))
         }
     }
 
-    /** On the process's scope: a recorder ends after the service has gone. */
+    /** On the process's scope: a recorder ends after the host has gone. */
     private fun onMain(block: () -> Unit) {
         sooth.scope.launch(Dispatchers.Main) { block() }
     }

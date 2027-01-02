@@ -66,7 +66,7 @@
 
     <string name="recording_channel">Recording</string>
     <string name="recording_notification">Sooth is recording</string>
-    <string name="recording_notification_text">Use the bubble to finish or throw it away.</string>
+    <string name="recording_notification_text">Use the stone to finish or throw it away.</string>
     <string name="ready_channel">Finished texts</string>
     <string name="ready_notification">Your text is ready. Tap to copy it.</string>
     <string name="ready_in_app">Your text is ready. It’s in Sooth.</string>

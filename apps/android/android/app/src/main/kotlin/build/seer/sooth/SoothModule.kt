@@ -277,7 +277,7 @@ class SoothModule(private val context: ReactApplicationContext) : NativeSoothSpe
     }
 
     override fun finishUpdate(promise: Promise) = answer(promise) {
-        val state = sooth.bubble?.dictation?.bubble?.state
+        val state = sooth.dictation?.bubble?.state
         val isBusy = state is BubbleState.Recording || state is BubbleState.Waiting
         if (!isBusy) sooth.updates.finish()
         !isBusy

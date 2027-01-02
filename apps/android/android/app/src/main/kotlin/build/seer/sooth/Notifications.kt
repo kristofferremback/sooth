@@ -71,6 +71,6 @@ class CopyReceiver : BroadcastReceiver() {
 /** The button on the notification of a recording, which also works while the phone is locked. */
 class FinishReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        context.sooth.bubble?.dictation?.finish()
+        context.sooth.dictation?.finish()
     }
 }

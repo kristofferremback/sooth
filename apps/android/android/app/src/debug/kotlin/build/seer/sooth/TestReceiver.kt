@@ -64,7 +64,7 @@ class TestReceiver : BroadcastReceiver() {
             "spot" -> {
                 val spot = Spot(right = true, intent.getStringExtra("height").orEmpty().toFloat())
                 for (landscape in listOf(true, false)) sooth.settings.rememberSpot(landscape, spot)
-                sooth.bubble?.dictation?.bubble?.recreate()
+                sooth.dictation?.bubble?.recreate()
             }
         }
         setResultData(describe(sooth).toString())
@@ -106,13 +106,12 @@ class TestReceiver : BroadcastReceiver() {
     }
 
     private fun describe(sooth: Sooth): JSONObject {
-        val service = sooth.bubble
-        val bubble = service?.dictation?.bubble
+        val bubble = sooth.dictation?.bubble
         val state = bubble?.state
         val targets = bubble?.targets().orEmpty().mapValues { (_, at) -> JSONArray(listOf(at.first, at.second)) }
         return JSONObject()
             .put("state", state?.javaClass?.simpleName ?: "None")
-            .put("stuck", service?.stuck ?: false)
+            .put("stuck", sooth.bubble?.stuck ?: false)
             .put("size", sooth.settings.size.name)
             .put("settled", (state as? BubbleState.Recording)?.words?.settled)
             .put("tidied", (state as? BubbleState.Recording)?.words?.tidied?.text)
