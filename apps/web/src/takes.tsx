@@ -260,7 +260,7 @@ export function NoTakes() {
   return (
     <Beginning>
       <p>
-        <Link href="/download">Get Sooth for your computer</Link>, or tap the Sooth bubble on your phone and talk.
+        <Link href="/download">Get Sooth for your computer</Link>, or tap the stone on your phone and talk.
       </p>
       <p>From a terminal, with the sooth command installed:</p>
       <ol className="steps">

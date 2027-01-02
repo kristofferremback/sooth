@@ -42,8 +42,9 @@ export function Home(props: {
   reopened: Account | null
   signIn: SignIn
   firstTab: Tab
+  addBubble: () => void
 }) {
-  const { state, recent, reopened, signIn, firstTab } = props
+  const { state, recent, reopened, signIn, firstTab, addBubble } = props
   const { signedIn, unlocked } = state
   const wide = useWide()
   const { right, bottom, left } = useInsets()
@@ -112,7 +113,10 @@ export function Home(props: {
                 {unlocking && <Unlock close={() => setUnlocking(false)} />}
                 {!unlocking && tab === "words" && <WordsScreen {...{ state, unlock, draft, setDraft }} {...open} />}
                 {!unlocking && tab === "settings" && (
-                  <SettingsScreen {...{ state, signIn, unlock, note, setNote, prompts, setPrompts }} {...open} />
+                  <SettingsScreen
+                    {...{ state, signIn, unlock, addBubble, note, setNote, prompts, setPrompts }}
+                    {...open}
+                  />
                 )}
                 <NoticePlace />
               </View>

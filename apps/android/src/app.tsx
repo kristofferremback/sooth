@@ -70,14 +70,14 @@ function useFirstTab() {
     const comings = Linking.addEventListener("url", () => setTab("settings"))
     return () => comings.remove()
   }, [])
-  return tab
+  return [tab, setTab] as const
 }
 
 /** What there is to do before the app can be used, or else the app. */
 function Shown() {
   const { phone, failed, refresh } = usePhone()
   const signIn = useSignIn()
-  const firstTab = useFirstTab()
+  const [firstTab, setFirstTab] = useFirstTab()
   const { kind } = signIn.state
   if (!phone && failed) return <Unreadable />
   if (!phone || !firstTab || kind === "loading") return null
@@ -85,8 +85,12 @@ function Shown() {
   const { state, recent, reopened } = phone
   if (!state.email) return <Welcome signIn={signIn} />
   const step = state.signedIn ? missingStep(state) : null
-  if (step) return <SetUp step={step} stuck={state.accessibility === "stuck"} refresh={refresh} />
-  return <Home {...{ state, recent, reopened, signIn, firstTab }} />
+  if (step) return <SetUp {...{ step, state, refresh }} />
+  const addBubble = () => {
+    setFirstTab("settings")
+    NativeSooth.setBubbleShown(true)
+  }
+  return <Home {...{ state, recent, reopened, signIn, firstTab, addBubble }} />
 }
 
 /** Not the same as being signed out, and usually over in a moment. */
