@@ -8,11 +8,13 @@
     <string name="sooth_keyboard">Sooth keyboard</string>
     <string name="key_leave">Other keyboard</string>
     <string name="key_delete">Delete</string>
+    <string name="key_space">Space</string>
     <string name="key_enter">Enter</string>
 
     <string name="stone_start">Dictate</string>
     <string name="finish">Finish</string>
     <string name="cancel">Throw away</string>
+    <string name="menu">Menu</string>
     <string name="show_words">Show words</string>
     <string name="show_everything">Show everything</string>
     <string name="hide_words">Hide words</string>

@@ -54,6 +54,8 @@ class Notice(
     class Learned(val word: String, val undo: () -> Unit)
 
     val isMenu = text == null
+    val labels: String
+        get() = actions.joinToString { it.label }
 }
 
 @SuppressLint("ViewConstructor")

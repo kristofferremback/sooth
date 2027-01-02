@@ -213,8 +213,8 @@ in the field. It works without the app being open: the bubble, recording and typ
 draws the app's own screens.
 
 Settings also has a Sooth keyboard, for more room to read while you talk. It has the stone in the middle with your words
-above it, and delete, enter and a way back to your other keyboard in the right corner, or the left one if you prefer.
-Hold the bubble to switch to it.
+above it, and a spacebar, delete, enter and a way back to your other keyboard around it. Hold the bubble to switch to it,
+also in the middle of a recording.
 
 You need JDK 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`). From `apps/android/android`:
 

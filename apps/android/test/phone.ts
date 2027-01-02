@@ -151,7 +151,7 @@ export class Phone {
 
   async hold(target: Target): Promise<void> {
     const at = (await this.whereRests(target)).join(" ")
-    await this.shell(`input swipe ${at} ${at} 800`)
+    await this.shell(`input swipe ${at} ${at} 1200`)
   }
 
   async drag(target: Target, dx: number, dy: number): Promise<void> {

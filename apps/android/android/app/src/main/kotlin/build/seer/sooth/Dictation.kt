@@ -82,9 +82,15 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     /** Told to stop, but its last frame isn't in the file yet. */
     private var ending: String? = null
 
-    /** Waits until there is someone to see it. Its time begins when it shows. */
+    /** Waits until there is someone to see it. */
     private var notice: Notice? = null
-    private var noticeTimer: Job? = null
+
+    /** The stone's. Unlike a notice it also opens while someone talks. */
+    private var menu: Notice? = null
+
+    /** The one of both that showed last, and how long it stays. */
+    private var shown: Notice? = null
+    private var shownTimer: Job? = null
     private var done: Job? = null
     private var closed = false
     private var showsWords = false
@@ -186,10 +192,17 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     }
 
     override fun openMenu() {
-        val switch = Notice.Action(text(R.string.sooth_keyboard)) {
-            service.softKeyboardController.switchToInputMethod(service.soothKeyboard())
-        }.takeIf { sooth.dock == null && service.hasSoothKeyboard() }
-        notice(Notice(text = null, listOfNotNull(switch, Notice.Action(text(R.string.open_app), ::openApp))))
+        val dock = sooth.dock
+        val switch = when {
+            // Its key for this is under the words of someone who talks.
+            dock != null -> Notice.Action(text(R.string.key_leave), dock::leave)
+            service.hasSoothKeyboard() -> Notice.Action(text(R.string.sooth_keyboard)) {
+                service.softKeyboardController.switchToInputMethod(service.soothKeyboard())
+            }
+            else -> null
+        }
+        menu = Notice(text = null, listOfNotNull(switch, Notice.Action(text(R.string.open_app), ::openApp)))
+        refresh()
     }
 
     override fun finish() {
@@ -201,6 +214,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
 
     private fun end(spoken: Recording) {
         recording = null
+        menu = null
         ending = spoken.id
         spoken.recorder.stop()
     }
@@ -209,6 +223,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val spoken = recording ?: return
         bubble.vibrate(Haptics.CANCEL)
         recording = null
+        menu = null
         spoken.recorder.stop()
         sooth.takes.cancel(spoken.id)
         refresh()
@@ -217,7 +232,10 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     /** The recorder has stopped, by itself or because it was told to. Also comes after [close]. */
     private fun recorded(id: String, hasAudio: Boolean, error: Exception?) {
         val unasked = recording?.id == id
-        if (unasked) recording = null
+        if (unasked) {
+            recording = null
+            menu = null
+        }
         if (ending == id) ending = null
         if (recording == null) RecordingService.stop()
         if (error != null) logFailure("Recording", error)
@@ -305,21 +323,25 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
     }
 
     override fun closeNotice() {
-        clearNotice()
+        shown?.let(::close)
+    }
+
+    private fun close(notice: Notice) {
+        if (menu === notice) menu = null
+        if (this.notice === notice) this.notice = null
         refresh()
     }
 
     private fun clearNotice() {
-        noticeTimer?.cancel()
-        noticeTimer = null
         notice = null
+        menu = null
     }
 
     private fun notice(message: Int, action: Notice.Action? = null) =
         notice(Notice(text(message), listOfNotNull(action)))
 
     private fun notice(next: Notice) {
-        clearNotice()
+        if (recording == null) menu = null
         notice = next
         refresh()
     }
@@ -334,13 +356,16 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
         val spoken = recording
         if (spoken != null && problem(spoken) == null) spoken.closed = null
         val away = away
-        val notice = notice.takeIf { spoken == null && !away }
+        val menu = menu.takeIf { !away }
+        val notice = menu ?: notice.takeIf { spoken == null && !away }
         val waiting = ending != null || sooth.takes.waiting
         if (waiting) wakeLock.acquire(GIVE_UP_MS + WAKE_MARGIN_MS) else wakeLock.release()
-        if (notice != null && noticeTimer == null) {
-            noticeTimer = scope.launch {
+        if (notice != null && notice !== shown) {
+            shown = notice
+            shownTimer?.cancel()
+            shownTimer = scope.launch {
                 delay(bubble.noticeMs(notice).toLong())
-                closeNotice()
+                close(notice)
             }
         }
         bubble.show(
@@ -350,6 +375,7 @@ class Dictation(private val service: BubbleService, private val sooth: Sooth) : 
                     if (away) Words() else spoken.words,
                     shownProblem(spoken),
                     showsWords,
+                    menu,
                 )
                 notice != null -> BubbleState.Noticing(notice)
                 waiting -> BubbleState.Waiting
